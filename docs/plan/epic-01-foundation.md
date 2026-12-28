@@ -1,0 +1,104 @@
+# Epic 01: Foundation
+
+**Goal.** A repository in which the following epics can be built and proven: a build, conventions, CI, an engine
+that tests can start, and the two logs.
+
+**Done when.** `./mvnw verify` builds every module on JDK 17 and 21, a test reads the status of the pinned engine
+from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
+
+**Contract references.** D1, D2, D3, D6, D33, D35, D36, D37. Questions 9, 10, 11.
+
+## F1.1 Repository and build
+
+### S1.1.1 Root build and modules
+
+- [ ] **Depends on:** nothing. The coordinates are settled (D2; answer to question 11). The root POM is the project's own and has no parent (D37; answer to question 10).
+
+**Instructions**
+
+1. Create the root `pom.xml` with the module tree of D3: `engine-adapter/zenbpm-client`, `engine-adapter/zenbpm-core`, `engine-adapter/zenbpm-testing`, `engine-adapter/zenbpm-spring-boot-starter`, `engine-adapter/adapter-testing`, `bom`; `examples` in a profile, as in the Camunda 8 adapter.
+2. Take the Kotlin, JaCoCo and dependency-management setup from `process-engine-adapters-camunda-8/pom.xml`. Pin `process-engine-api` 1.8, `process-engine-api-lifecycle-spring-boot` and `process-engine-api-testing` to the versions that adapter uses.
+3. Add the Maven wrapper.
+
+**Tests**
+
+- `./mvnw verify` succeeds with empty modules.
+- The effective POM of each published module has the coordinates of D2.
+
+### S1.1.2 Conventions, licence headers and `AGENTS.md`
+
+- [ ] **Depends on:** S1.1.1. The licence is Apache-2.0 (D36; answer to question 9).
+
+**Instructions**
+
+1. Add `LICENSE` (Apache-2.0), a `NOTICE` file and a header check for Kotlin and Java sources. `NOTICE` says that `api.yaml` and `zenbpm.proto` are copies of interface files of the ZenBPM engine, which is under the AGPL or an enterprise licence, and that the Process Builders Initiative distributes the two copies and the classes generated from the proto here under Apache-2.0 (D36). Package `LICENSE` and `NOTICE` into `META-INF` of every published jar. Exempt the generated classes from the header check.
+2. Write `AGENTS.md` after the Camunda 8 adapter's: overview, folder structure, patterns, conventions, working agreements. Add the rules of D35: what code may cite, how a decision is replaced, that a behaviour claim names its test.
+3. Add the Kotlin code style of the Camunda 8 adapter (two spaces, no wildcard imports).
+
+**Tests**
+
+- The build fails on a source file without a header.
+- Every published jar has `META-INF/LICENSE` and `META-INF/NOTICE`.
+
+### S1.1.3 CI
+
+- [ ] **Depends on:** S1.1.1.
+
+**Instructions**
+
+1. A workflow for pull requests and the main branch: `./mvnw clean verify -U -B -ntp` on JDK 17 and JDK 21. Docker is needed from S1.2.1 on.
+2. A nightly workflow that runs the engine tests against the `dev` image and may fail without failing the repository's status. That image follows the engine's `main`: add the workflow when `main` contains the pinned changes (D6).
+3. Dependency updates for Maven and Actions; the engine pin is moved by hand (D6).
+
+**Tests**
+
+- A pull request shows both JDK jobs.
+
+## F1.2 The engine under test
+
+### S1.2.1 Engine pin and container
+
+- [ ] **Depends on:** S1.1.1.
+
+**Instructions**
+
+1. Put `zenbpm.version`, `zenbpm.commit` and `zenbpm.image` into the root POM, with the values in [../README.md](../README.md). While the pin is a commit without a published image, `zenbpm.image` is the local tag `zenbpm:<first 12 characters of the commit>`.
+2. Write `bin/build-engine-image.sh`: fetch the engine at `zenbpm.commit` into a temporary folder and build that tag with the engine's `make docker-build-local`, passing `BUILD_COMMIT`, `BUILD_BRANCH` and `LOCAL_DOCKER_IMAGE`; do nothing when the tag exists. CI runs it before the tests and caches the image by the commit (D6). It goes away when the pin is a release.
+3. Port `EngineUnderTest` from `zenbpm-vanillabp-adapter/engine-test-support` into `zenbpm-testing` as `ZenBpmEngineContainer`: the image from a build property, `REST_API_ADDR`, `GRPC_API_ADDR`, `CLUSTER_RAFT_BOOTSTRAP_EXPECT=1`, `POLL_TIMER_DELAY_SECONDS=1`, `CLUSTER_ENGINE_TEST_MODE=true` (D33), wait for `/system/health/ready`.
+4. Start it once per test JVM.
+5. Allow `-Dzenbpm.image=` and `-Dzenbpm.commit=` to override the pin from the command line.
+
+**Tests**
+
+- On a machine without the image, the build script produces an engine that reports the pinned commit.
+- A test reads `/system/status` and asserts the pinned commit. `git.commitId` holds its first 12 characters; `build.version` says `v1.11.0` for the branch too and proves nothing.
+
+### S1.2.2 Contract copies
+
+- [ ] **Depends on:** S1.2.1.
+
+**Instructions**
+
+1. Copy `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto` from the engine at that commit into `zenbpm-client`. Start each copy with comment lines that name the commit and image it came from and say that the copy is under Apache-2.0 here (D36). The VanillaBP adapter's copies show the form; theirs name MIT.
+2. Port `bin/check-engine-copies.sh`, and `bin/resolve-latest-engine.sh` once the pin is a release again, from the VanillaBP adapter. The check allows two differences: the leading comment lines, and the `java_package` line of the proto.
+3. Describe in the README how the pin is moved, and how the image is built.
+
+**Tests**
+
+- The check script passes on the copies and fails when one line of a copy is changed.
+
+## F1.3 The logs
+
+### S1.3.1 `DECISIONS.md` and `GAPS.md`
+
+- [ ] **Depends on:** S1.1.2.
+
+**Instructions**
+
+1. Create `DECISIONS.md` with the header rules of D35 and the entries stories of this epic rely on (1, 2, 3, 6, 33, 35, 36), copied from the draft and adjusted to what was built.
+2. Create `GAPS.md` with the table header and no rows; a row enters with the story that measures it.
+3. State in both files that numbers follow the drafts in `docs/architecture/` and are never reused.
+
+**Tests**
+
+- A convention test fails when a decision number cited in the sources is missing from `DECISIONS.md`.

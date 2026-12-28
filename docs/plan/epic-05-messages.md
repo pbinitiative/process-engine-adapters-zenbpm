@@ -1,0 +1,94 @@
+# Epic 05: Messages
+
+**Goal.** `CorrelationApi`, start by message, and a `SignalApi` that refuses.
+
+**Done when.** A waiting instance is moved on by a correlated message, a process is started by message and its
+instance id returned, and `sendSignal` fails as documented.
+
+**Contract references.** D25, D26, D27, D38. G1, G6, G7.
+
+**Model to follow.** `CorrelationApiImpl.kt`, `SignalApiImpl.kt` and `StartProcessApiImpl.kt` of the Camunda 8
+adapter. Its `MessageStartInstanceResolver.kt` has no counterpart here, because the engine's answer names the
+instance.
+
+## F5.1 Correlation
+
+### S5.1.1 Correlate
+
+- [ ] **Depends on:** S3.2.1.
+
+**Instructions**
+
+1. Implement `CorrelationApiImpl.correlateMessage`: `POST /messages` with the message name, `cmd.correlation.get().correlationKey` and the payload.
+2. Supported restrictions: `tenantId` and `withoutTenantId`, which are ignored (D27). `messageId` and `messageTTL` are refused.
+
+**Tests**
+
+- An instance waiting at an intermediate catch event moves on and has the payload.
+- The same for a boundary event and a receive task.
+- `messageId` and `messageTTL` are refused; a `tenantId` is accepted and changes nothing.
+
+### S5.1.2 Nothing waits
+
+- [ ] **Depends on:** S5.1.1.
+
+**Instructions**
+
+1. Map `404` to `NoMatchingSubscriptionException` (D25).
+2. Implement `correlation.retry-window`: repeat a `404` with a pause until the window closes.
+3. When the answer says `started`, log a warning and complete the future (D25).
+
+**Tests**
+
+- Without a window: correlating before the instance waits fails the future. This measures G6.
+- With a window: the same call succeeds when the instance reaches its wait state within the window.
+- A key that matches nothing, with a start event of the same message name deployed, starts a new instance, completes the future and logs a warning that names the instance. This measures G7 and is the evidence for the warning on the reference page.
+
+## F5.2 Start by message
+
+### S5.2.1 Start by message
+
+- [ ] **Depends on:** S5.1.1.
+
+**Instructions**
+
+1. For `StartProcessByMessageCmd`: `POST /messages` without a correlation key. Publications are not serialised (D38).
+2. Map `404` to a permanent error whose text names the message and does not guess the cause (D38).
+
+**Tests**
+
+- An instance of the process with that start message exists after the call.
+- An unknown message name fails the future.
+- Fifty starts of one message name from parallel threads start fifty instances. v1.11.0 started seven; the test keeps the fix of G8 from being lost when the pin moves.
+
+### S5.2.2 Return the started instance
+
+- [ ] **Depends on:** S5.2.1. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).
+
+**Instructions**
+
+1. Return `processInstanceKey` of the answer as `instanceId` when `outcome` is `started`.
+2. Fail the future when `outcome` is `correlated`, or when the body or the key is missing, with the texts D38 describes.
+
+**Tests**
+
+- The returned `instanceId` is the key of the started instance, also for fifty parallel starts of the same message, and equals the instance id on the instance's first task.
+- The instance has the payload of the command and no other variable.
+- A message that only a waiting instance without a correlation key takes fails the future and names that instance.
+- Unit: an answer without a body fails the future, and the text says that the message was accepted.
+
+## F5.3 Signals
+
+### S5.3.1 Signal refusal
+
+- [ ] **Depends on:** S1.3.1.
+
+**Instructions**
+
+1. Implement `SignalApiImpl.sendSignal` to return a future failed with `UnsupportedOperationException` whose message names gap 1 (D26).
+2. `getSupportedRestrictions` returns an empty set.
+
+**Tests**
+
+- Unit: the future fails with the exception.
+- Engine: a model with a signal catch event is refused at deployment. This measures G1.

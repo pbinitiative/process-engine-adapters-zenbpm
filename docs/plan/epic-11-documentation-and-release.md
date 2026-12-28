@@ -1,0 +1,85 @@
+# Epic 11: Documentation and release
+
+**Goal.** User documentation in the shape the other adapters have, and a release on Maven Central.
+
+**Done when.** The three pages exist and name a test for every behaviour they state, and a consumer can build an
+application from the BOM on Maven Central.
+
+**Contract references.** D2, D6, D35, D36. Questions 9, 11, 13.
+
+**Model to follow.** `process-engine-adapters-camunda-8/docs/` and its `.github/workflows/`; the release steps of
+the VanillaBP adapter (`bin/release.sh`, its decisions 65, 66 and 75).
+
+## F11.1 Documentation
+
+### S11.1.1 Reference page
+
+- [ ] **Depends on:** S7.2.2, S8.2.2.
+
+**Instructions**
+
+1. Write `docs/reference-zenbpm.md` with the headings of `reference-c8.md`: delivery modes, lifecycle, configuration, message correlation, task subscription restrictions, task information.
+2. Add a section "Deviations" from [architecture 03, section 3](../architecture/03-deviations-and-gaps.md), one entry per row of `GAPS.md`, each naming the test that holds it.
+3. Add a section "Engine calls": every endpoint the adapter calls.
+4. Add a convention test: every property the code reads is on the page; every `GAPS.md` row has a deviation entry; every test a page names exists.
+
+**Tests**
+
+- The convention test passes, and fails when a property is removed from the page.
+
+### S11.1.2 Quickstart and testing pages
+
+- [ ] **Depends on:** S10.1.2.
+
+**Instructions**
+
+1. `docs/quickstart-zenbpm.md`: start the engine, add the starter, set the properties, deploy, start, handle a task.
+2. `docs/testing-zenbpm.md`: the testing dependency, the qualifier, what is and is not supported, what `timePasses` moves and what it does not (G20), the skipped contract scenario.
+3. Rewrite the repository README: purpose, compatibility table (adapter version, ZenBPM version, API version), usage, links.
+
+**Tests**
+
+- A new project that follows the quickstart word for word runs a process. Done by hand once per release.
+
+## F11.2 Release
+
+### S11.2.1 BOM
+
+- [ ] **Depends on:** S7.1.2.
+
+**Instructions**
+
+1. The `bom` module lists the published artifacts and the versions of `process-engine-api` they were built with.
+
+**Tests**
+
+- A sample consumer project builds with the BOM import and the starter without naming another version.
+
+### S11.2.2 Release pipeline
+
+- [ ] **Depends on:** S11.2.1. Questions 9, 11 and 17 are answered: Apache-2.0, coordinates of D2, the copies of the engine's files under Apache-2.0 as well.
+
+**Instructions**
+
+1. A release workflow on a tag: build, sign, publish to Maven Central under the namespace of D2.
+2. A release requires the engine pin to be a release tag of the engine (D6). The first adapter release therefore waits for an engine release that contains the branch `feature/process-engine-api-enablement`.
+3. Snapshots to GitHub Packages from the main branch.
+4. Version scheme: decide with the owners; the bpm-crafters adapters use `YYYY.MM.N`.
+
+**Tests**
+
+- A release candidate is staged and its POMs pass the Central validation.
+
+### S11.2.3 Listing
+
+- [ ] **Depends on:** S11.1.2. The answer to question 13 leaves the listing itself for later.
+
+**Instructions**
+
+1. Publish the three pages from this repository. Keep them in the shape `process-engine-api-docs` imports: its `mkdocs.yml` imports each adapter's `docs/` folder from its repository. The bpm-crafters maintainers can then include the adapter later without a change here.
+2. When the bpm-crafters maintainers agree to list an adapter from outside their organisation, open the pull request there and record it in question 13.
+3. Add ZenBPM to `awesome-bpm-tools` if the maintainers of that list agree.
+
+**Tests**
+
+- This repository's pages show the three pages.
