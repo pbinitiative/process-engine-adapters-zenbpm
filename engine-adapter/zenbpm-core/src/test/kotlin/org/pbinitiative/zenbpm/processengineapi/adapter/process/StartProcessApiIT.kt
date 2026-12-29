@@ -206,6 +206,19 @@ internal class StartProcessApiIT {
   }
 
   @Test
+  fun `a gateway no flow leaves fails the future at an element, though there is an instance, and not by definition`() {
+    val process = deployed("no-way-out")
+
+    val failure = failureAtElement(process.id, "gateway")
+    assertThat(failure.status).isEqualTo(500)
+    assertThat(failure).hasMessageContaining("An instance may exist all the same")
+    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+
+    val started = api.startProcess(StartProcessByDefinitionCmd(process.id)).get()
+    assertThat(instance(started)?.state).isEqualTo(ProcessInstanceState.FAILED)
+  }
+
+  @Test
   fun `a start that calls an archived process fails the future, though there is an instance`() {
     val called = archived()
     val process = TestModel.bpmn("calls-nobody").let { it.with("${it.id}-not-deployed", called.id) }

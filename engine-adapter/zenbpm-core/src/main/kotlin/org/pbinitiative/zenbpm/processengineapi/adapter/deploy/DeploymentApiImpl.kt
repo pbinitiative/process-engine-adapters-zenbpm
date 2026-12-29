@@ -18,7 +18,9 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import java.io.IOException
+import java.nio.charset.CharacterCodingException
 import java.util.concurrent.CompletableFuture
+import javax.xml.stream.XMLStreamException
 
 private val logger = KotlinLogging.logger {}
 
@@ -44,13 +46,16 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
 
   override fun meta(instance: MetaInfoAware): MetaInfo = EmptyMetaInfo
 
-  private fun EngineCalls.deploy(file: BpmnFile, before: List<BpmnFile>): Long = try {
-    call { deployProcess(file.content) }.key
-  } catch (e: ZenBpmException) {
-    // Only a refusal says that nothing happened. Another answer, or none, may follow a deployment.
-    val refused = e is ZenBpmException.Permanent && e.status in 400..499
-    val itself = "The resource '${file.name}' " + if (refused) "was not deployed" else "may be deployed all the same"
-    throw e.explained("$itself. Deployed before it: ${before.joinToString { "'${it.name}'" }.ifEmpty { "nothing" }}.")
+  private fun EngineCalls.deploy(file: BpmnFile, before: List<BpmnFile>): Long {
+    var attempts = 0
+    try {
+      return call { attempts++; deployProcess(file.content) }.key
+    } catch (e: ZenBpmException) {
+      // Only a refusal says that nothing happened, and only of its own attempt. One before it may have deployed the resource.
+      val refused = attempts == 1 && e is ZenBpmException.Permanent && e.status in 400..499
+      val itself = "The resource '${file.name}' " + if (refused) "was not deployed" else "may be deployed all the same"
+      throw e.explained("$itself. Deployed before it: ${before.joinToString { "'${it.name}'" }.ifEmpty { "nothing" }}.")
+    }
   }
 
   private class BpmnFile(val name: String, val content: ByteArray)
@@ -82,10 +87,23 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
 
   // The engine would take the elements of all processes for those of the last one, see decision 46 in the repository's DECISIONS.md.
   private fun requireOneProcess(file: BpmnFile) {
-    val processes = bpmnProcesses(file.content) ?: return
+    val processes = processes(file)
     require(processes.dropLast(1).all { it.empty }) {
       "The resource '${file.name}' has the processes ${processes.joinToString { "'${it.id}'" }}. ZenBPM deploys one process per file: it would " +
         "run the elements of all of them as '${processes.last().id}' and know none of the others. Put each process into a file of its own."
     }
+    require(processes.size < 2 || processes.last().id != null) {
+      "The last process of the resource '${file.name}' has no id. ZenBPM would run it under the id of a process in front of it: " +
+        "${processes.dropLast(1).joinToString { "'${it.id}'" }}."
+    }
+  }
+
+  // A file the check cannot read is refused, for the engine takes some of those, and all processes in them.
+  private fun processes(file: BpmnFile): List<BpmnProcess> = try {
+    bpmnProcesses(file.content)
+  } catch (e: XMLStreamException) {
+    throw IllegalArgumentException("The resource '${file.name}' is no well-formed XML: ${e.message?.replace(Regex("\\s+"), " ")}", e)
+  } catch (e: CharacterCodingException) {
+    throw IllegalArgumentException("The resource '${file.name}' is not encoded in UTF-8, the only encoding ZenBPM reads.", e)
   }
 }

@@ -142,3 +142,31 @@ unchecked; the first definition of the list, the lower key, the list of all vers
 answer in the meta; a `404` claimed; another element. Gap 25: a call activity as the chosen element is answered `404` when nobody deployed the process it
 calls, and `409` when that process is archived; each time the engine has one instance in state `failed`. By definition the first case is answered
 `201` and the second `409`. An unknown element is answered `500` and leaves none. Gaps 19 and 29 as planned.
+
+## Answers to the reviews of E03, 2026-12-29
+
+Three reviews of the head `eaf16c7`, no Blocker. Eleven findings, all valid:
+
+- *A file that is not well-formed passed the check for several processes.* The engine takes some that the JDK's parser refuses, with a line break in
+  front of the XML declaration or with text behind the root element, and merges their processes. Decision 46 had said that it answers `400`. The
+  adapter refuses every file it cannot parse. `DeploymentApiIT` shows what the engine does with them.
+- *An empty process in front of the last one is not without effect.* Its name shows where the last one has none, which is documented and tested. Its
+  id would become that of a last process without one, so such a file is refused.
+- *A command that was cancelled while it waited for its thread was executed.* It is skipped, as with `supplyAsync` (decision 41).
+- *"Was not deployed" could be wrong after a repetition*, whose first attempt may have deployed the resource. The text says so then (decision 28).
+- *The business key was read from the caller's map after the call had returned.* It is read before.
+- *A `500` behind a stored instance had no engine test.* A gateway that no flow leaves, in the new model `no-way-out.bpmn`, gives one at an
+  element. By definition the same model is answered `201` with a failed instance (gap 25).
+- *Three promises had no test*: that an explained failure keeps its class and its cause (`ZenBpmExceptionTest`), that the streams are not closed,
+  and the two seconds of the lookup.
+- *The JDK's parser printed to the standard error stream* for bytes that are not UTF-8. The file is decoded before, and one in another
+  encoding is refused; the engine answers `400` to it.
+- *`StartProcessApiImpl` had no constructor without the lookup time for Java.* It has one.
+
+22 mutants, 21 killed: the cancelled command run; the attempts not counted; a missing id accepted behind another process, and refused alone; the byte
+order mark kept; wrong bytes replaced; a malformed file and one in another encoding sent; the parser's reason with its line breaks; the streams
+closed; the key read late; a lookup of zero and of one second; four classes of an explained failure, and their causes. The one that survives lets the parser decode a
+file that was already checked to be UTF-8, which changes nothing.
+
+`TZ=Etc/UTC ./mvnw clean verify` on JDK 21 (eight projects): green, 83 unit tests and 29 engine tests in `zenbpm-core`, 222 and 64 in
+`zenbpm-client`, 28 and 8 in `zenbpm-test-container`, 77 in `adapter-testing`, none skipped.

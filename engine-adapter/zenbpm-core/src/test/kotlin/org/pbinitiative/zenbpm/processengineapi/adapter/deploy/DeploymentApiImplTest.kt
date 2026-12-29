@@ -37,6 +37,7 @@ import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.Executor
+import javax.xml.stream.XMLStreamException
 import kotlin.io.path.writeText
 
 internal class DeploymentApiImplTest {
@@ -114,6 +115,22 @@ internal class DeploymentApiImplTest {
     assertThat(sent()).containsExactly("<a/>")
   }
 
+  /** The stream may go on behind the resource, as that of an archive does. */
+  @Test
+  fun `the streams of the caller are not closed`() {
+    doReturn(DeployedResource(1, true)).whenever(client).deployProcess(any())
+    var closed = false
+    val stream = object : ByteArrayInputStream("<a/>".encodeToByteArray()) {
+      override fun close() {
+        closed = true
+      }
+    }
+
+    api.deploy(DeployBundleCommand(listOf(NamedResource("a.bpmn", stream)))).join()
+
+    assertThat(closed).isFalse()
+  }
+
   /** `NamedResource.fromFile` closes the stream before it returns the resource. */
   @Test
   fun `a file whose stream is closed already is named, with what to do instead`(@TempDir directory: Path) {
@@ -146,7 +163,7 @@ internal class DeploymentApiImplTest {
   }
 
   @Test
-  fun `an empty process does no harm in front of the last one, and takes its name behind it`() {
+  fun `an empty process is accepted in front of the last one, and refused behind it`() {
     doReturn(DeployedResource(1, true)).whenever(client).deployProcess(any())
     val empty = "<process id='partner'/>"
     val full = "<process id='own'><startEvent/></process>"
@@ -157,14 +174,41 @@ internal class DeploymentApiImplTest {
       .hasMessageContaining("'own', 'partner'")
   }
 
+  /** The engine would give it the id of the one in front. */
   @Test
-  fun `the engine judges a file that cannot be read`() {
-    doThrow(permanent(400)).whenever(client).deployProcess(any())
+  fun `a last process without an id is refused behind another one, and alone it is left to the engine`() {
+    doReturn(DeployedResource(1, true)).whenever(client).deployProcess(any())
+    val withoutId = "<process><startEvent/></process>"
 
-    val future = api.deploy(DeployBundleCommand(listOf(named("a.bpmn", "no bpmn"))))
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.bpmn", "<d><process id='partner'/>$withoutId</d>")))) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContainingAll("'a.bpmn'", "no id", "'partner'")
+    verifyNoInteractions(client)
 
-    assertThat(future.exceptionNow()).isInstanceOf(ZenBpmException.Permanent::class.java)
-    assertThat(sent()).containsExactly("no bpmn")
+    assertThat(api.deploy(DeployBundleCommand(listOf(named("a.bpmn", "<d>$withoutId</d>")))).join().deploymentKey).isEqualTo("1")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["no bpmn", "\n<?xml version='1.0'?><a/>", "<a/>behind the root"])
+  fun `a file that is not well-formed is refused before anything is sent, with the reason`(content: String) {
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.bpmn"), named("b.bpmn", content)))) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContainingAll("'b.bpmn'", "ParseError")
+      .hasMessageNotContaining("\n")
+      .hasCauseInstanceOf(XMLStreamException::class.java)
+
+    verifyNoInteractions(client)
+  }
+
+  @Test
+  fun `a file in another encoding is refused before anything is sent`() {
+    val content = "<a>\u00e9</a>".toByteArray(Charsets.ISO_8859_1)
+
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(NamedResource("a.bpmn", content.inputStream())))) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContainingAll("'a.bpmn'", "UTF-8")
+
+    verifyNoInteractions(client)
   }
 
   @Test
@@ -187,6 +231,19 @@ internal class DeploymentApiImplTest {
         .hasSameClassAs(failure)
         .hasMessageEndingWith("The resource 'a.bpmn' may be deployed all the same. Deployed before it: nothing.")
     }
+  }
+
+  /** The first attempt may have deployed it, and somebody archived it before the second. */
+  @Test
+  fun `a refusal of a repeated deployment does not claim that nothing happened`() {
+    doThrow(ZenBpmException.Unavailable("no answer", "POST", "/", null)).doThrow(permanent(409)).whenever(client).deployProcess(any())
+    val patient = DeploymentApiImpl(EngineCommands(client, ZenBpmCommandRetry()) { it.run() })
+
+    val failure = patient.deploy(DeployBundleCommand(listOf(named("a.bpmn")))).exceptionNow() as ZenBpmException.Permanent
+
+    assertThat(failure.status).isEqualTo(409)
+    assertThat(failure).hasMessageEndingWith("The resource 'a.bpmn' may be deployed all the same. Deployed before it: nothing.")
+    verify(client, times(2)).deployProcess(any())
   }
 
   @Test

@@ -111,6 +111,20 @@ internal class EngineCommandsTest {
     assertThat(future.exceptionNow()).isInstanceOf(RejectedExecutionException::class.java)
   }
 
+  /** As with `supplyAsync`. */
+  @Test
+  fun `a command that is cancelled before it begins does nothing`() {
+    val waiting = mutableListOf<Runnable>()
+    val done = mutableListOf<String>()
+
+    val future = EngineCommands(client, ZenBpmCommandRetry(), waiting::add).execute(command(), { }) { done += "worked" }
+    assertThat(future.cancel(false)).isTrue()
+    waiting.single().run()
+
+    assertThat(done).isEmpty()
+    assertThat(future).isCancelled()
+  }
+
   @Test
   fun `a callback may wait for a command of its own`() {
     // more than a machine has processors, so that the threads of a bounded pool would all wait

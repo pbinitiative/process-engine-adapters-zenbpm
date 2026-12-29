@@ -4,7 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.deploy
 
-import java.io.ByteArrayInputStream
+import java.io.StringReader
 import javax.xml.stream.XMLInputFactory
 import javax.xml.stream.XMLStreamConstants.END_ELEMENT
 import javax.xml.stream.XMLStreamConstants.START_ELEMENT
@@ -19,11 +19,18 @@ internal data class BpmnProcess(val id: String?, val empty: Boolean)
 
 /**
  * The processes of a BPMN file in their order, as the engine finds them: children of the root element named `process`, whatever their
- * namespace. `null` for a file that cannot be read. The engine refuses that one with a reason of its own.
+ * namespace.
+ *
+ * It is stricter than the engine, which also takes a file with something in front of the XML declaration or behind the root element.
+ *
+ * @throws XMLStreamException for a file that is not well-formed
+ * @throws java.nio.charset.CharacterCodingException for a file that is not UTF-8, the only encoding the engine reads
  */
-internal fun bpmnProcesses(file: ByteArray): List<BpmnProcess>? = try {
+internal fun bpmnProcesses(file: ByteArray): List<BpmnProcess> {
   val processes = mutableListOf<BpmnProcess>()
-  val reader = xml().createXMLStreamReader(ByteArrayInputStream(file))
+  // Decoded here, because the parser prints a line to the standard error stream when it meets a byte that is no UTF-8.
+  val text = file.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
+  val reader = xml().createXMLStreamReader(StringReader(text))
   var depth = 0
   var inProcess = false
   while (reader.hasNext()) {
@@ -38,9 +45,7 @@ internal fun bpmnProcesses(file: ByteArray): List<BpmnProcess>? = try {
       END_ELEMENT -> depth--
     }
   }
-  processes
-} catch (e: XMLStreamException) {
-  null
+  return processes
 }
 
 // The JDK's own, whatever else is on the classpath. It reads nothing but the file. Without namespaces a prefix nobody declared is no

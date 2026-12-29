@@ -29,7 +29,8 @@ instance.
 - `messageId` and `messageTTL` are refused; a `tenantId` is accepted and changes nothing.
 
 **Note from E03, 2026-12-29.** Commands run through `EngineCommands.execute`. A restriction that is not supported is thrown by the call and does not
-fail the future (decision 41); the same holds for S5.2.1 and S5.3.1.
+fail the future (decision 41); the same holds for S5.2.1 and S5.3.1. Whatever the command reads out of a map of the caller, as the restrictions, is read in `prepare`: the
+caller may change the map afterwards.
 
 ### S5.1.2 Nothing waits
 

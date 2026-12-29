@@ -74,6 +74,20 @@ internal class StartProcessApiImplTest {
     verify(client).startInstance("order", emptyMap(), "42")
   }
 
+  /** A caller may use its map again for the next start. */
+  @Test
+  fun `the business key is the one the command had when it was given`() {
+    startsAn(instance())
+    val restrictions = mutableMapOf(CommonRestrictions.BUSINESS_KEY to "42")
+    val waiting = mutableListOf<Runnable>()
+
+    StartProcessApiImpl(EngineCommands(client, ZenBpmCommandRetry(), waiting::add)).startProcess(StartProcessByDefinitionCmd("order", emptyMap(), restrictions))
+    restrictions[CommonRestrictions.BUSINESS_KEY] = "43"
+    waiting.single().run()
+
+    verify(client).startInstance("order", emptyMap(), "42")
+  }
+
   @Test
   fun `a restriction that is not supported is refused before anything is read or sent`() {
     val command = StartProcessByDefinitionCmd("order", UNREAD, mapOf(CommonRestrictions.CORRELATION_KEY to "secret"))
@@ -193,6 +207,18 @@ internal class StartProcessApiImplTest {
 
     assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("no process 'order'").hasMessageNotContaining("404")
     verify(client, never()).startInstanceAt(any(), any(), any())
+  }
+
+  /** The time the documents name. */
+  @Test
+  fun `a process is looked for two seconds unless told otherwise`() {
+    knows()
+    val patient = StartProcessApiImpl(EngineCommands(client, ZenBpmCommandRetry()) { it.run() })
+
+    val began = System.nanoTime()
+    patient.startProcess(StartProcessByDefinitionAtElementCmd("order", "task"))
+
+    assertThat(Duration.ofNanos(System.nanoTime() - began)).isBetween(Duration.ofMillis(1990), Duration.ofSeconds(20))
   }
 
   @Test

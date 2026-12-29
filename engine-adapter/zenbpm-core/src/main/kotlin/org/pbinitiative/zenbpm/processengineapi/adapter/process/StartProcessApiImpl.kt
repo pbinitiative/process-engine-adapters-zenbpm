@@ -37,7 +37,10 @@ private val logger = KotlinLogging.logger {}
  * @param lookupTime how long a start at an element looks for a process the engine does not know. A node of the engine may not have seen yet
  *   that it was deployed.
  */
-class StartProcessApiImpl(private val commands: EngineCommands, private val lookupTime: Duration = Duration.ofSeconds(2)) : StartProcessApi {
+class StartProcessApiImpl @JvmOverloads constructor(
+  private val commands: EngineCommands,
+  private val lookupTime: Duration = Duration.ofSeconds(2),
+) : StartProcessApi {
 
   /** @throws IllegalArgumentException for a command or a restriction that is not supported; nothing is started then */
   override fun startProcess(cmd: StartProcessCommand): CompletableFuture<ProcessInformation> = when (cmd) {
@@ -47,12 +50,12 @@ class StartProcessApiImpl(private val commands: EngineCommands, private val look
   }
 
   // see decision 22 in the repository's DECISIONS.md
-  private fun startByDefinition(cmd: StartProcessByDefinitionCmd) = commands.execute(cmd, { ensureSupported(cmd.restrictions) }) { restrictions ->
+  private fun startByDefinition(cmd: StartProcessByDefinitionCmd) = commands.execute(cmd, { businessKey(cmd.restrictions) }) { businessKey ->
     logger.debug { "PROCESS-ENGINE-ZENBPM-101: Starting an instance of the process '${cmd.definitionKey}'." }
     // once, and not again when the call is repeated
     val payload = cmd.payloadSupplier.get()
     // Not 404: a first step that fails like that is answered with the instance.
-    inDoubtAt(409, 500) { call { startInstance(cmd.definitionKey, payload, restrictions[CommonRestrictions.BUSINESS_KEY]) } }
+    inDoubtAt(409, 500) { call { startInstance(cmd.definitionKey, payload, businessKey) } }
       .toProcessInformation(cmd.definitionKey)
   }
 
@@ -70,6 +73,8 @@ class StartProcessApiImpl(private val commands: EngineCommands, private val look
       .maxWithOrNull(compareBy({ it.version }, { it.key }))
       // The class a start of an unknown process has. The status is that of the list, since nobody answered 404.
       ?: throw ZenBpmException.Permanent("The engine knows no process '$bpmnProcessId'", "GET", "/v1/process-definitions", 200)
+
+  private fun businessKey(restrictions: Map<String, String>): String? = ensureSupported(restrictions)[CommonRestrictions.BUSINESS_KEY]
 
   // The engine takes one only at a start by definition. It would be lost without an error.
   private fun ensureNoBusinessKey(restrictions: Map<String, String>) {

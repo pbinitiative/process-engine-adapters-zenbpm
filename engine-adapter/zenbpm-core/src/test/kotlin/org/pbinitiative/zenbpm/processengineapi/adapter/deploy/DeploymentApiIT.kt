@@ -10,6 +10,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
@@ -126,14 +128,41 @@ internal class DeploymentApiIT {
       .containsExactlyInAnyOrder("customer-task", "supplier-task")
   }
 
+  /** Why the adapter refuses it and does not leave that to the engine. */
+  @ParameterizedTest
+  @ValueSource(strings = ["\n<?xml", "<?xml"])
+  fun `the engine takes a file that is not well-formed, with all its processes, and the adapter does not`(start: String) {
+    val pools = TestModel.bpmn("two-pools")
+    val malformed = if (start == "<?xml") pools.with("</bpmn:definitions>", "</bpmn:definitions>behind the root") else pools.with("<?xml", start)
+
+    assertThatThrownBy { api.deploy(bundle(malformed)) }.isInstanceOf(IllegalArgumentException::class.java)
+    assertThat(engine.requests.deploy("/v1/process-definitions", malformed).statusCode()).isEqualTo(201)
+
+    assertThat(engine.client.startInstance("${pools.id}-supplier").activeElementInstances).hasSize(2)
+  }
+
   @Test
-  fun `a file with an empty pool in front of its process runs that process`() {
+  fun `a file with an empty pool in front of its process runs that process, which has the name of the pool if it has none`() {
+    val named = TestModel.bpmn("service-task")
+    val unnamed = TestModel.bpmn("service-task")
+    val partner = "<bpmn:process id=\"partner\" name=\"Partner\" isExecutable=\"false\"/><bpmn:process "
+
+    api.deploy(bundle(named.with("<bpmn:process ", partner), unnamed.with(" name=\"Waits at a service task\"", "").with("<bpmn:process ", partner))).get()
+
+    assertThat(engine.client.startInstance(named.id).activeElementInstances?.map { it.elementId }).containsExactly("task")
+    assertThat(listed(named)).contains(""""bpmnProcessName":"Waits at a service task"""")
+    assertThat(listed(unnamed)).contains(""""bpmnProcessName":"Partner"""")
+  }
+
+  @Test
+  fun `the engine gives a process without an id the one of an empty pool in front of it, and the adapter refuses it`() {
     val process = TestModel.bpmn("service-task")
-    val withPartner = process.with("<bpmn:process ", "<bpmn:process id=\"partner\" isExecutable=\"false\"/><bpmn:process ")
+    val withoutId = process.with("<bpmn:process id=\"${process.id}\"", "<bpmn:process id=\"${process.id}-partner\"/><bpmn:process")
 
-    api.deploy(bundle(withPartner)).get()
+    assertThatThrownBy { api.deploy(bundle(withoutId)) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("no id")
+    assertThat(engine.requests.deploy("/v1/process-definitions", withoutId).statusCode()).isEqualTo(201)
 
-    assertThat(engine.client.startInstance(process.id).activeElementInstances?.map { it.elementId }).containsExactly("task")
+    assertThat(engine.client.startInstance("${process.id}-partner").activeElementInstances?.map { it.elementId }).containsExactly("task")
   }
 
   @Test
@@ -153,6 +182,8 @@ internal class DeploymentApiIT {
       }
     }
   }
+
+  private fun listed(process: TestModel): String = engine.requests.get("/v1/process-definitions?bpmnProcessId=${process.id}").body()
 
   private fun versions(process: TestModel): List<ProcessDefinitionRef> = engine.client.processDefinitions(process.id).items
 }

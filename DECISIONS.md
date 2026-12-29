@@ -307,6 +307,9 @@ future, and an unknown command is thrown.
   command and before the first call, so a repetition sends the same payload. The future holds the exception itself in every mode: `get()`
   wraps it in an `ExecutionException` and `join()` in a `CompletionException`, and a callback added to the future sees it as it is.
 
+**A command that is cancelled before it begins does nothing,** as with `supplyAsync` in the Camunda 8 adapter. Once it has begun, cancelling its future
+does not end it: a call that was sent cannot be taken back, and its repetitions go on.
+
 `EngineCommandsTest` holds this section.
 
 ## Deployment and start
@@ -320,7 +323,9 @@ deployment entity (gap 18), so `deploymentKey` is the list of definition keys, c
 All streams are read before `deploy` returns, on the caller's thread: a repetition needs the bytes a second time, and a caller may close its
 streams as soon as it has the future. The adapter does not close them.
 
-A failure in the middle leaves the earlier resources deployed, and the text of the exception names them and the resource that failed. Repeating
+A failure in the middle leaves the earlier resources deployed, and the text of the exception names them and the resource that failed. It says of
+that one that it was not deployed only when the engine refused the first attempt. After a repetition it says that it may be, since an attempt
+whose answer was lost may have deployed it. Repeating
 the bundle, with streams that are open again, is safe, since the engine answers an unchanged resource with its existing key.
 
 **That holds only while nothing else was deployed in between.** A definition without a version tag that is sent again after a newer one becomes
@@ -345,11 +350,15 @@ without any error.
 
 So the adapter reads each file before the first call and refuses the bundle when a process with elements is followed by another process. The error names
 the file and its processes. Each process has to go into a file of its own. `isExecutable` does not count, because the engine does not look
-at it. An empty process in front of the last one, as a modeler writes the pool of a partner, does no harm and is accepted; behind it, it would
-give the model its id.
+at it. An empty process in front of the last one, as a modeler writes the pool of a partner, is accepted; behind it, it would give the model
+its id. One thing of it can show: the engine keeps the attributes the last process does not have, so a process without a name is
+listed under the name of the pool. It would take the id in the same way, and an application could start the process as its partner, so a last
+process without an id is refused when another one stands in front of it.
 
-The file is read with the parser of the JDK, without its document type and external entities. One that cannot be parsed is sent as it is, and the
-engine answers `400` with its own reason. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this.
+The file is read with the parser of the JDK, without its document type and external entities. **A file that is not well-formed is refused as well.** The
+engine is more lenient: it takes one with a line break in front of the XML declaration or with text behind the root element, and merges the
+processes in it like those of any other. A check that let through what it cannot read would miss exactly these. A file in another encoding than
+UTF-8 is refused too; the engine answers `400` to it. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this.
 
 ### 22. A start by definition starts the latest version and may carry a business key
 

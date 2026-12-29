@@ -31,6 +31,8 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
    * What [prepare] throws is thrown by this call, and what [work] throws fails the future, as the same exception in every mode. So
    * [prepare] checks the command, and reads what the caller may take away once it has its future back.
    *
+   * A command that is cancelled before it begins does nothing. Once it has begun, cancelling its future does not end it.
+   *
    * @param prepare runs on the caller's thread and calls no engine
    * @param work runs on the executor, or on the caller's thread for [ExecutionMode.SYNC]
    * @throws UnsupportedOperationException for [ExecutionMode.PREFLIGHT_CHECK], before anything else happens
@@ -43,6 +45,8 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
     val prepared = prepare()
     val future = CompletableFuture<T>()
     val run = Runnable {
+      // Cancelled while it waited for its thread. Later it is too late: what was sent cannot be taken back.
+      if (future.isDone) return@Runnable
       // Everything, an Error too: nobody else would hear of it, and the caller would wait forever.
       try {
         future.complete(calls.work(prepared))
