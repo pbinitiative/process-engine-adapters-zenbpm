@@ -163,7 +163,7 @@ for a message gRPC was already handing over when another thread ended the call.
 
 ### S2.2.2 Reconnect
 
-- [ ] **Depends on:** S2.2.1.
+- [x] **Depends on:** S2.2.1.
 
 **Instructions**
 
@@ -175,6 +175,23 @@ for a message gRPC was already handing over when another thread ended the call.
 - With a local gRPC server: the stream reconnects after the server closes the call, and re-sends its subscriptions.
 - With an engine of the test's own behind the relay (S1.2.1): jobs arrive again after the container is restarted.
 - With the engine: a job that is open when the stream breaks is handed out again at once after the reconnect (the relay cuts the connection, the engine keeps running), with a new token and the same `attempt`. This measures the first half of G15.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The state is a value*, `JobStreamState`: not opened, connecting, connected, down (since when, failed attempts, why), closed. It is
+  "connected" once the engine answered the call, see S2.2.1.
+- *The pauses begin again after a call that delivered a job or lasted 30 seconds*, and not after every connection: a proxy that takes each
+  call and ends it would otherwise be asked every second for good.
+- *A client id that is refused is part of the outage.* After a cut the engine may hold the old call for a moment. It is reported once per
+  outage and tried until it is taken.
+- *Keepalive stays at 330 seconds.* The public gRPC server of the engine sets no policy, so gRPC's five minutes hold.
+- *The stream has one timing thread of its own*, which ends with it.
+
+**Evidence.** `ZenBpmJobStreamReconnectTest` (13 tests, at a local gRPC server), `BackoffTest` (8), `ZenBpmJobStreamReconnectIT` (2: the
+engine restarted behind the relay; the relay cut while the engine runs on). 17 mutants, 16 killed. One survives, the check that a timed
+attempt finds the stream closed: it guards the moment between the attempt's start and `close()`, which no test can hold open. The mutant of
+the channel's own backoff survived first and got a test. Gap 15, first half: the job came again after one second, with a lock of five
+minutes, a higher token and the same `attempt`.
 
 ### S2.2.3 Lock extension
 

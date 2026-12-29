@@ -60,7 +60,7 @@ is spread over two jars.
 | Class | Responsibility |
 |---|---|
 | `ZenBpmRestClient` | one method per endpoint of [analysis 01, section 2](../analysis/01-zenbpm-capabilities.md); returns DTOs; throws `ZenBpmException` |
-| `ZenBpmJobStream` | opens the stream with a client id, sends subscriptions, hands pushed jobs to a listener, reconnects, re-subscribes |
+| `ZenBpmJobStream` | opens the stream with a client id, sends subscriptions and replaces them, hands pushed jobs to a listener, reconnects, re-subscribes; `JobStreamState` says how it is doing |
 | `ZenBpmException`, `ZenBpmErrors` | status, method and path become `Gone`, `NotWaiting`, `LockLost`, `Permanent`, `Unavailable` or `OutcomeUnknown` (D7) |
 | `ZenBpmCommandRetry` | repeats a call that ended `Unavailable`, within a time limit and before the job's lock lapses (D7); repeats a read until it finds what was written (G23) |
 | `VariablesConverter` | variables to JSON and back; `JacksonVariablesConverter` is the default (decision 44 in [DECISIONS.md](../../DECISIONS.md)) |

@@ -22,7 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * A gRPC server for what no engine can be made to do: to end a call, or to stay silent. Like the engine it takes a call by sending its
  * headers at once, unless [answer] does something else.
  */
-internal class LocalJobStreamEngine(private val answer: (OpenCall) -> Unit = { it.take() }) : AutoCloseable {
+internal class LocalJobStreamEngine(private val answer: (OpenCall) -> Unit = { it.take() }, port: Int = 0) : AutoCloseable {
 
   class OpenCall(private val call: ServerCall<JobStreamRequest, JobStreamResponse>, val headers: Metadata) {
 
@@ -54,7 +54,7 @@ internal class LocalJobStreamEngine(private val answer: (OpenCall) -> Unit = { i
 
   val calls: MutableList<OpenCall> = CopyOnWriteArrayList()
 
-  private val server = Grpc.newServerBuilderForPort(0, InsecureServerCredentials.create())
+  private val server = Grpc.newServerBuilderForPort(port, InsecureServerCredentials.create())
     .addService(
       ServerServiceDefinition.builder(ZenBpmGrpc.getServiceDescriptor()).addMethod(ZenBpmGrpc.getJobStreamMethod()) { call, headers ->
         val open = OpenCall(call, headers)

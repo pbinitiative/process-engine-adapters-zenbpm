@@ -136,9 +136,9 @@ class ZenBpmJobStream internal constructor(
       if (closed) return
       closed = true
       timer.shutdownNow()
-      call?.cancel("the job stream is closed")
       call = null
     }
+    // cancels the call as well
     channel.shutdownNow()
     try {
       channel.awaitTermination(5, TimeUnit.SECONDS)
@@ -172,7 +172,7 @@ class ZenBpmJobStream internal constructor(
       logger.info { "PROCESS-ENGINE-ZENBPM-003: The job stream to ${configuration.grpcAddress} is open, subscribed to ${subscriptions.keys}." }
     } else {
       logger.info {
-        "PROCESS-ENGINE-ZENBPM-004: The job stream to ${configuration.grpcAddress} is back after ${Duration.between(ended.since, opened.connectedAt)}, " +
+        "PROCESS-ENGINE-ZENBPM-004: The job stream to ${configuration.grpcAddress} is back after ${Duration.between(ended.since, opened.connectedAt).toMillis()} ms, " +
           "subscribed to ${subscriptions.keys}."
       }
     }
@@ -214,7 +214,8 @@ class ZenBpmJobStream internal constructor(
     if (call !== ended) return
     // The status of every error the engine ends a call with. It reads the client id before it answers anything.
     val refused = ended.connectedAt == null && status.code == Status.Code.UNKNOWN
-    lost(ended, listOfNotNull(status.code, status.description, status.cause?.message).joinToString(": "), refused)
+    val reason = if (status.isOk) "the engine ended the call" else listOfNotNull(status.code, status.description, status.cause?.message).joinToString(": ")
+    lost(ended, reason, refused)
   }
 
   private fun lost(ended: Call, reason: String, clientIdRefused: Boolean = false) {
@@ -236,10 +237,10 @@ class ZenBpmJobStream internal constructor(
       }
     } else if (first) {
       logger.warn {
-        "PROCESS-ENGINE-ZENBPM-009: The job stream to ${configuration.grpcAddress} is down ($reason). No job arrives until it is back. It is opened again in $pause."
+        "PROCESS-ENGINE-ZENBPM-009: The job stream to ${configuration.grpcAddress} is down ($reason). No job arrives until it is back. It is opened again in ${pause.toMillis()} ms."
       }
     } else {
-      logger.debug { "PROCESS-ENGINE-ZENBPM-010: The job stream to ${configuration.grpcAddress} is still down ($reason). It is opened again in $pause." }
+      logger.debug { "PROCESS-ENGINE-ZENBPM-010: The job stream to ${configuration.grpcAddress} is still down ($reason). It is opened again in ${pause.toMillis()} ms." }
     }
     next?.cancel(false)
     next = later(pause) {
