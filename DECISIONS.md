@@ -303,12 +303,13 @@ future, and an unknown command is thrown.
 - What is wrong with the command itself is thrown by the call: its mode, an empty bundle, a resource that cannot be deployed or read, a
   restriction, a command the adapter does not support. Nothing was sent then. It is an `IllegalArgumentException`, as `require` and the
   API's `ensureSupported` throw it, or an `UnsupportedOperationException` for something the engine cannot do at all.
-- What happens after that fails the future, an `Error` and a payload supplier that throws included. The future holds the exception itself in every mode: `get()`
+- What happens after that fails the future, an `Error` and a payload supplier that throws included. The supplier is asked once, on the thread of the
+  command and before the first call, so a repetition sends the same payload. The future holds the exception itself in every mode: `get()`
   wraps it in an `ExecutionException` and `join()` in a `CompletionException`, and a callback added to the future sees it as it is.
 
 `EngineCommandsTest` holds this section.
 
-## Deployment
+## Deployment and start
 
 ### 28. A bundle is deployed resource by resource, and its key lists the definition keys
 
@@ -349,3 +350,29 @@ give the model its id.
 
 The file is read with the parser of the JDK, without its document type and external entities. One that cannot be parsed is sent as it is, and the
 engine answers `400` with its own reason. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this.
+
+### 22. A start by definition starts the latest version and may carry a business key
+
+`StartProcessByDefinitionCmd.definitionKey` is sent as `bpmnProcessId`. The restriction `businessKey` is sent as the engine's business key. The
+restriction `processDefinitionKey` is accepted and ignored, as in the Camunda 8 adapter. The returned `instanceId` is the instance key, and
+the meta holds `processDefinitionId` (the key of the definition), `processDefinitionKey` (the `bpmnProcessId`) and `processInstanceId`.
+
+The engine takes a business key only at a start by definition (gap 29). *Planned with those starts:* one at an element or by message with the
+restriction `businessKey` is refused, because the key would be lost without an error and a subscription restricted to it would never match.
+
+A start can be answered with an instance in state `failed`, for example when its first step raised an incident. The future completes, because
+the instance exists, and the adapter logs a warning that names the instance and the process, and none of the application's data. `StartProcessApiIT` and
+`StartProcessApiImplTest` hold this.
+
+### 27. A tenant is accepted and silently ignored
+
+The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several
+engines, which passes a tenant on every call, runs unchanged. The adapter does nothing with the value: it is not sent to the engine, a
+`DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, and no error or warning is written.
+`DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT` and `StartProcessApiIT` hold this ("a tenant changes nothing").
+
+*Planned with the other APIs:* a subscription restricted to a tenant receives every task, and task meta carries no tenant. One case is still
+refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that.
+
+The price is that nothing separates tenants. An application that passes different tenants shares definitions, instances and tasks among them
+and is not told. The reference page will say so. The adapter owner chose to ignore a tenant silently on 2026-12-28 (answer to question 16).

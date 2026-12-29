@@ -68,7 +68,7 @@ version 1 sent again after version 2 becomes version 3, or with a version tag st
 
 ### S3.2.1 Start by definition
 
-- [ ] **Depends on:** S3.1.1.
+- [x] **Depends on:** S3.1.1.
 
 **Instructions**
 
@@ -82,6 +82,20 @@ version 1 sent again after version 2 becomes version 3, or with a version tag st
 - An unknown definition key fails the future with a permanent error.
 - A `tenantId` restriction is accepted and changes nothing: the instance starts as without it.
 - A process whose first step fails: the future completes with the instance's id, and a warning is logged.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *`getSupportedRestrictions()` is one set for all start commands*, since the API has one method for it. `businessKey` is in it and will be refused by
+  the starts that cannot carry it (S3.2.2, S5.2.1).
+- *The payload supplier runs on the thread of the command, once and before the first call*, as in the Camunda 8 adapter. One that throws fails the future with
+  nothing sent.
+- *A command that is not supported is named by its class.* The text of the command itself would hold its restrictions, the business key among them.
+  `StartProcessByMessageCmd` is refused like that until S5.2.1.
+- *A process that calls one nobody deployed is the fixture for a first step that fails*, `calls-nobody.bpmn`. An input mapping that cannot be evaluated does not fail it.
+
+**Evidence.** `StartProcessApiIT` (8 tests) and `StartProcessApiImplTest` (10). 11 mutants, all killed: the business key not sent; the payload asked for
+again in a repetition; restrictions not checked; a command quoted; no warning, one for each instance, one with the business key; a tenant
+refused; the meta mixed up; a start repeated by the client's class, and by a loop of the API's own.
 
 ### S3.2.2 Start at an element
 
