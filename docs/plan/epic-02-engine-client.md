@@ -6,7 +6,7 @@
 **Done when.** Every call runs against the pinned engine in a test, errors come back classified, and the stream
 delivers jobs again after the engine restarts.
 
-**Contract references.** D4, D5, D7, D8. G12, G15, G23.
+**Contract references.** D4, D5, D7, D8. G12, G15, G23, G26.
 
 **Source to port.** `zenbpm-vanillabp-adapter/core/src/main/java/org/pbinitiative/zenbpmadapter/client/`. Read
 its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
@@ -15,7 +15,7 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 
 ### S2.1.1 DTOs and JSON
 
-- [ ] **Depends on:** S1.2.2.
+- [x] **Depends on:** S1.2.2.
 
 **Instructions**
 
@@ -27,6 +27,25 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 
 - Each recorded answer parses.
 - An answer with an unknown field parses.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The JSON is Jackson 2, and the variables go through an interface of the client, `VariablesConverter`* (decision 44 in
+  `DECISIONS.md`, with the versions the client is compiled against). The instructions only say "configure Jackson", and a Spring
+  Boot 4 application has a Jackson 3 mapper.
+- *Annotated constructors instead of `jackson-module-kotlin`*, which brings `kotlin-reflect` into every application.
+- *What the contract promises has to be there.* A missing or `null` key, state or time makes the answer unreadable. A start at an
+  element is the exception the engine forces: it answers `activeElementInstances: null` and no `bpmnProcessId`, although `api.yaml`
+  gives it the schema of a start, so both are nullable.
+- *An enum value the adapter does not know becomes `UNKNOWN`*, so that a newer engine's state does not make a page unreadable.
+- *One answer per kind is recorded, by `RecordedAnswersIT` itself* (`-Dzenbpm.record`). Without the switch the same test compares
+  the fields and types of the records with the running engine. The models it needs are in `adapter-testing`, with the helpers
+  `TestModel` and `EngineRequests`, for the engine tests of the later epics.
+
+**Evidence.** `EngineJsonTest` (51 tests), `JacksonVariablesConverterTest` (8), `RecordedAnswersIT` (1, 20 answers). 15 mutants, all
+killed: the five settings of the mapper; last page by any partition; a short page not the last; the output of a decision optional;
+`null` fields sent; root names of an application's mapper (writing, reading); the parser's text quoted; `taskHeaders` without its
+default; the name of the `null` field left out.
 
 ### S2.1.2 REST calls
 

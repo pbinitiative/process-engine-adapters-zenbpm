@@ -1,0 +1,39 @@
+{
+ "git": {
+  "branch": "feature/process-engine-api-enablement",
+  "commitId": "a1c174fe0ba2"
+ },
+ "build": {
+  "version": "v1.11.0",
+  "time": "2026-12-28T21:15:10Z"
+ },
+ "health": {
+  "ok": true,
+  "reasons": []
+ },
+ "clusterConfig": {
+  "desiredPartitions": 1
+ },
+ "partitions": {
+  "1": {
+   "id": 1,
+   "leaderId": "node-1"
+  }
+ },
+ "nodes": {
+  "node-1": {
+   "id": "node-1",
+   "addr": "localhost:8090",
+   "suffrage": "Voter",
+   "state": "NodeStateStarted",
+   "role": "RoleLeader",
+   "partitions": {
+    "1": {
+     "id": 1,
+     "state": "NodePartitionStateInitialized",
+     "role": "RoleLeader"
+    }
+   }
+  }
+ }
+}
