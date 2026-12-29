@@ -406,8 +406,33 @@ engines, which passes a tenant on every call, runs unchanged. The adapter does n
 `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, and no error or warning is written.
 `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT` and `StartProcessApiIT` hold this ("a tenant changes nothing").
 
-*Planned with the other APIs:* a subscription restricted to a tenant receives every task, and task meta carries no tenant. One case is still
-refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that.
+A subscription restricted to a tenant is registered like any other, and *planned with the delivery* receives every task, whose meta carries no tenant. One
+case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that
+(`ZenBpmTaskSubscriptionApiImplTest`).
 
 The price is that nothing separates tenants. An application that passes different tenants shares definitions, instances and tasks among them
 and is not told. The reference page will say so. The adapter owner chose to ignore a tenant silently on 2026-12-28 (answer to question 16).
+
+## Service tasks
+
+### 8. One stream per application, one subscription per job type, and no subscription without a job type
+
+The application has one job stream with its client id, which must be unique among its instances: the engine refuses a second stream with the same
+one. *Planned with the delivery: each distinct `taskDescriptionKey` among the `EXTERNAL` subscriptions is one engine subscription, which several
+API subscriptions share. When the last of them is removed, the adapter unsubscribes the type.*
+
+A subscription that could never receive a task is refused by the call:
+
+- one for `EXTERNAL` without a `taskDescriptionKey`, or with a blank one. The engine subscribes by job type and knows no subscription to all of them
+  (gap 24).
+- one for a type that is configured as a type of user tasks. A user task may have a `taskDefinition` of its own, so both kinds can share a job type.
+- one with a restriction the adapter does not know, or a `workerLockDurationInMilliseconds` that is no positive number.
+
+`SubscribeForTaskCmd` asks adapters to accept the BPMN element id as a fallback for the key. This adapter does not for `EXTERNAL`: an element id would
+be a job type that never receives anything. The restriction `activityId` selects an element within a type.
+
+Subscriptions come and go while jobs arrive. `InMemSubscriptionRepository` of the API keeps them in a plain list, so the adapter ships
+`ConcurrentSubscriptionRepository`. A subscription is a value: the same one registered twice is there twice, and each end removes one. It keeps copies of the
+restrictions and of the payload description, since the caller's collections may change.
+
+`ZenBpmTaskSubscriptionApiImplTest` and `ConcurrentSubscriptionRepositoryTest` hold this.

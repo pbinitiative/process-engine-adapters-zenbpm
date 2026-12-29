@@ -39,6 +39,9 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 - Three hundred active tasks are all delivered: paging works.
 - With strategy `DISABLED`, a `USER` subscription fails and names the property, and no request for user-task jobs reaches the engine.
 
+**Note from E04, 2026-12-29.** `ZenBpmTaskSubscriptionApiImpl` refuses `USER` with "not delivered yet"; open it here. Its key check is for `EXTERNAL` only and has to stay so. A
+delivery hears of subscriptions through `TaskSubscriptionListener`, and `ConcurrentSubscriptionRepository` serves both kinds.
+
 ### S6.1.2 Termination
 
 - [ ] **Depends on:** S6.1.1.

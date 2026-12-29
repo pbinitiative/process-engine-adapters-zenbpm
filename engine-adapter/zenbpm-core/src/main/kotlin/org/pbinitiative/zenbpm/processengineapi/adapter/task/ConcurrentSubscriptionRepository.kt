@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter.task
+
+import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
+import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
+import dev.bpmcrafters.processengineapi.task.TaskType
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Subscriptions in memory, for an application that subscribes and unsubscribes while tasks are delivered. The repository of the Process Engine
+ * API keeps them in a plain list, which is not safe for that, see decision 8 in the repository's DECISIONS.md.
+ */
+class ConcurrentSubscriptionRepository : SubscriptionRepository {
+
+  // Read for every task, and written when the application subscribes.
+  private val subscriptions = CopyOnWriteArrayList<TaskSubscriptionHandle>()
+  private val active = ConcurrentHashMap<String, TaskSubscriptionHandle>()
+
+  /** The subscriptions of this moment, the oldest first. What comes or goes later does not change the list. */
+  override fun getTaskSubscriptions(): List<TaskSubscriptionHandle> = subscriptions.toList()
+
+  /** Adds a subscription, also when an equal one is there: each is ended on its own. */
+  override fun createTaskSubscription(subscription: TaskSubscriptionHandle) {
+    subscriptions.add(subscription)
+  }
+
+  /** Removes one subscription that is equal to this one, or none. */
+  override fun deleteTaskSubscription(subscription: TaskSubscriptionHandle) {
+    subscriptions.remove(subscription)
+  }
+
+  override fun activateSubscriptionForTask(taskId: String, subscription: TaskSubscriptionHandle) {
+    active[taskId] = subscription
+  }
+
+  override fun getActiveSubscriptionForTask(taskId: String): TaskSubscriptionHandle? = active[taskId]
+
+  override fun deactivateSubscriptionForTask(taskId: String): TaskSubscriptionHandle? = active.remove(taskId)
+
+  override fun getDeliveredTaskIds(taskType: TaskType): List<String> = active.entries.filter { it.value.taskType == taskType }.map { it.key }
+}

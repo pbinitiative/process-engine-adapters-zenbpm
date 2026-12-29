@@ -14,7 +14,7 @@ Camunda 8 adapter; `AbstractTaskSubscriptionApiImpl` and `SubscriptionRepository
 
 ### S4.1.1 Subscription API
 
-- [ ] **Depends on:** S2.2.1.
+- [x] **Depends on:** S2.2.1.
 
 **Instructions**
 
@@ -31,6 +31,20 @@ Camunda 8 adapter; `AbstractTaskSubscriptionApiImpl` and `SubscriptionRepository
 - Unit: a subscription without a job type is refused.
 - Unit: subscriptions are added and removed from several threads while tasks are matched, without an error or a lost subscription.
 - Unit: an observer is told of a delivery and of its end.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *`TaskType.USER` is refused* with `UnsupportedOperationException`, "not delivered yet". Registering it would leave an application waiting for tasks that never come.
+  S6.1.1 opens it.
+- *The deliveries hear of a change through `TaskSubscriptionListener`*, which says only that something changed. What counts is in the repository, so two changes at the
+  same moment cannot be applied in the wrong order. "One after another" is the matter of S4.1.2, where the stream is.
+- *Refused as well, by the call:* a blank job type, and a `workerLockDurationInMilliseconds` that is no positive number. A lock longer than a year is lowered to one,
+  because the end of the lock has to be a date.
+- That a subscription restricted to a tenant receives a task like any other is tested in S4.1.3, where restrictions are matched.
+
+**Evidence.** `ZenBpmTaskSubscriptionApiImplTest` (32 tests), `ConcurrentSubscriptionRepositoryTest` (3). Eleven mutants, all killed: the plain list; a blank type, a type
+of user tasks and a user task accepted; the lock duration not checked, zero accepted, not lowered; restrictions and payload description not copied; the deliveries not told
+of an end; the observers not passed on.
 
 ### S4.1.2 Delivery from the stream
 
