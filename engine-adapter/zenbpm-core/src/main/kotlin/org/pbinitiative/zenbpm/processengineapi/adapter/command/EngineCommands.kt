@@ -9,6 +9,7 @@ import dev.bpmcrafters.processengineapi.ExecutionModeAware
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
@@ -23,7 +24,8 @@ import java.util.concurrent.RejectedExecutionException
  */
 class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, private val executor: Executor) {
 
-  private val calls = EngineCalls(client, retry)
+  /** The same calls, for the parts of the adapter that act without a command, such as the delivery of tasks. */
+  val calls = EngineCalls(client, retry)
 
   /**
    * Runs a command in its execution mode, see decision 41 in the repository's DECISIONS.md.
@@ -66,15 +68,20 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
   }
 }
 
-/** The engine, as a command may call it. Every call blocks the thread of the command. */
+/** The engine, as the adapter may call it. Every call blocks its thread. */
 class EngineCalls internal constructor(private val client: ZenBpmRestClient, private val retry: ZenBpmCommandRetry) {
 
-  /** Makes a call, and repeats it while the engine cannot be asked and a repetition does no harm. */
-  fun <T> call(call: ZenBpmRestClient.() -> T): T = retry.call { client.call() }
+  /**
+   * Makes a call, and repeats it while the engine cannot be asked and a repetition does no harm.
+   *
+   * @param lockEnd for a call about a job this application instance holds: when its lock lapses, on the clock of this machine. The call is
+   *   not repeated after that.
+   */
+  fun <T> call(lockEnd: () -> Instant? = { null }, call: ZenBpmRestClient.() -> T): T = retry.call(lockEnd) { client.call() }
 
   /**
    * Reads until the answer is [found] or [time] is over, and returns the last one. For what somebody may have written a moment ago: a node
    * of the engine that has not seen it yet may answer.
    */
-  fun <T> readUntil(time: Duration, read: ZenBpmRestClient.() -> T, found: (T) -> Boolean): T = retry.readUntil(time, { call(read) }, found)
+  fun <T> readUntil(time: Duration, read: ZenBpmRestClient.() -> T, found: (T) -> Boolean): T = retry.readUntil(time, { call(call = read) }, found)
 }

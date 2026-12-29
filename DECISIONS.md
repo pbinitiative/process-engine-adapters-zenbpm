@@ -265,7 +265,8 @@ completions queued behind them, and the lock extensions would wait there too. No
 | Work | Runs on |
 |---|---|
 | commands and reads for the API | an executor of their own, which never runs a handler |
-| handler calls, enrichment and matching (*planned with the delivery*) | a pool of `service-tasks.handler-threads`, with a queue |
+| handler calls and matching; reading the variables | a pool of `service-tasks.handler-threads`, with a queue; `SubscribingServiceTaskDelivery` owns it |
+| failures and hand-backs the delivery sends, and termination handlers | a virtual thread each, so that an engine that is away holds no handler thread |
 | lock extensions and the read beside them (*planned with the lock keeper*) | a scheduler and an executor of their own |
 
 **The executor of the commands is passed in and never makes one command wait for another.** `EngineCommands` takes it as a constructor
@@ -278,8 +279,8 @@ A command blocks its thread while it waits for the engine and in the pauses of a
 JDK 21 with 14 processors, 1000 calls that each took a second ended together after 1.2 seconds, and neither the JDK's HTTP client nor the pauses
 pinned a carrier thread (`jdk.tracePinnedThreads`).
 
-*Planned with the delivery:* the engine's cap counts per job type and per partition leader, so more jobs can arrive than there are handler
-threads. They wait in the queue, and their locks are extended from the moment of receipt.
+The engine's cap counts per job type and per partition leader, so more jobs can arrive than there are handler threads. They wait in the queue. *Planned with the
+lock keeper: their locks are extended from the moment of receipt.*
 
 ### 41. A preflight check is refused, a synchronous command runs on the caller's thread, and what is wrong with a command is thrown
 
@@ -406,7 +407,7 @@ engines, which passes a tenant on every call, runs unchanged. The adapter does n
 `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, and no error or warning is written.
 `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT` and `StartProcessApiIT` hold this ("a tenant changes nothing").
 
-A subscription restricted to a tenant is registered like any other, and *planned with the delivery* receives every task, whose meta carries no tenant. One
+A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant. One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that
 (`ZenBpmTaskSubscriptionApiImplTest`).
 
@@ -418,8 +419,12 @@ and is not told. The reference page will say so. The adapter owner chose to igno
 ### 8. One stream per application, one subscription per job type, and no subscription without a job type
 
 The application has one job stream with its client id, which must be unique among its instances: the engine refuses a second stream with the same
-one. *Planned with the delivery: each distinct `taskDescriptionKey` among the `EXTERNAL` subscriptions is one engine subscription, which several
-API subscriptions share. When the last of them is removed, the adapter unsubscribes the type.*
+one. Each distinct `taskDescriptionKey` among the `EXTERNAL` subscriptions is one engine subscription, which several API subscriptions share.
+When the last of them is removed, the adapter unsubscribes the type.
+
+The engine keeps one lock duration per client and job type, and a later subscription replaces it. When the subscriptions of one type ask for different
+`workerLockDurationInMilliseconds`, the longest is sent. A job does not say which duration it was locked with, so for ten seconds after a change the adapter
+counts the lock of a new job with the shorter of the two.
 
 A subscription that could never receive a task is refused by the call:
 
@@ -431,8 +436,81 @@ A subscription that could never receive a task is refused by the call:
 `SubscribeForTaskCmd` asks adapters to accept the BPMN element id as a fallback for the key. This adapter does not for `EXTERNAL`: an element id would
 be a job type that never receives anything. The restriction `activityId` selects an element within a type.
 
+A job of element type `USER_TASK` can still arrive, for a type nobody listed. No handler of service tasks sees it: it goes back as in decision 10, with a warning
+that names the type. The job of an execution listener is delivered like that of a service task, also at a user task.
+
 Subscriptions come and go while jobs arrive. `InMemSubscriptionRepository` of the API keeps them in a plain list, so the adapter ships
 `ConcurrentSubscriptionRepository`. A subscription is a value: the same one registered twice is there twice, and each end removes one. It keeps copies of the
 restrictions and of the payload description, since the caller's collections may change.
 
-`ZenBpmTaskSubscriptionApiImplTest` and `ConcurrentSubscriptionRepositoryTest` hold this.
+A change reaches the stream one after another, and each reads the repository anew (`JobTypeSubscriptions`). So the last one is right whatever the order they were
+announced in, and a late change cannot subscribe a type again that was unsubscribed meanwhile.
+
+`ZenBpmTaskSubscriptionApiImplTest`, `ConcurrentSubscriptionRepositoryTest` and `SubscribingServiceTaskDeliveryTest` hold this.
+
+### 10. Restrictions are matched in the adapter, and a job that matches no subscription is failed back with its retries unchanged
+
+The engine filters by job type only. The adapter compares the other restrictions after it has the job. *Planned with the enrichment: all of them; so far
+`activityId`.* A job no subscription accepts goes back with `POST /jobs/{key}/fail`, the same number of retries and a pause, so that another worker can take it. The
+Camunda 8 adapter does the same.
+
+The pause is one second up to the tenth attempt and then doubles up to `service-tasks.unmatched-max-backoff`, one minute by default. It comes from the job's `attempt`,
+which every failure raises, so it needs no memory and all application instances agree on it.
+
+The request names the client id and the delivery token. With neither, the lock stands and the pause is ignored. A job that waited in the queue when its
+subscription ended goes back the same way.
+
+When the engine does not take the hand-back, the lock lapses and the job comes again. The adapter warns once per job type.
+
+### 15. A failed task leaves the count of its retries to the engine and names its delivery
+
+A handler that throws fails its task, an `Error` included, and the termination handler is called with `delete`. The request names no count, and the engine takes one off
+itself: a count from here would replace one an operator set meanwhile. A pause is sent only when the property `service-tasks.retry-timeout-in-seconds` sets one. It has
+no default: without a pause in the request the engine follows the `retryBackoff` of the model, and a default would replace every policy a modeller wrote.
+
+The message is the class and the message of the exception. The request names the client id and the delivery token, like every failure the adapter sends. The token makes
+a repeated failure count once, and both release the lock of this delivery and of no other. When the engine does not take the failure, the task ends for the application all the
+same, and the job comes again when its lock lapsed.
+
+**A job whose variables cannot be read fails like that too,** once a subscription has accepted it. It would come again forever otherwise, and nobody would see it. So the
+variables are read on the thread of the handler, when a subscription is found, and not when the job arrives. The handler was never called, so neither is its
+termination handler.
+
+*Planned: `failTask` of the application.*
+
+`SubscribingServiceTaskDeliveryTest` and `ServiceTaskDeliveryIT` hold this.
+
+### 16. `payloadDescription` is applied in the adapter
+
+The engine sends every variable of the scope with a job (gap 17). The adapter keeps all of them when `payloadDescription` is `null`, none when it is empty, and the named
+ones otherwise, as the API defines. A task of a multi-instance element has its item and its mapped inputs only (gap 30). The adapter does not add the other variables of the
+process, because the model decides what a task gets.
+
+### 30. The delivery stops in an order that keeps what still runs alive
+
+*Planned with the starter: Spring Boot is the first runtime, and its lifecycle starts and stops the delivery. This is what there is to stop.*
+
+The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
+`SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits up to `shutdownGrace` for the handlers that run, and closes the stream last. A handler
+that is running can still complete its task.
+
+A job that waits for a thread is not started. A handler that throws after the stop began does not fail its task: the shutdown is the cause, and with one attempt it would be an
+incident. The tasks that are open then are forgotten without a call of their termination handler, and the engine gives them to another instance of the application.
+
+### 40. A delivery is identified by its token, and a repeat for the same application instance is adopted
+
+`taskId` is the key of the job, and one job can be delivered several times. `SubscriptionRepository` knows task ids only, so the adapter keeps the open deliveries itself,
+in `OpenDeliveries`, one object for each. The stream, the thread of the handler and others act on it at the same time. **Ending it is one atomic step, which exactly one of them
+wins,** and the winner has the termination handler called, once. A delivery whose handler was never called ends silently.
+
+When the stream breaks or the engine restarts, the engine hands every open job out again at once (gap 15). If such a job comes back to the application instance that still holds it,
+with the same `attempt`, the adapter takes over the new token and lock and does not call the handler again: the work is still in hand. That holds also while the handler
+runs or the job waits for a thread. With another `attempt` it is a new delivery. The old one is terminated with `delete` first, and the new one is handed to its handler after that.
+
+An answer to a call of an old delivery never ends the current one. A failure that is refused because a repeat was adopted just then is sent again with the token of that repeat.
+
+The termination handler of the application runs on a thread of its own when the stream ended the task. What it throws is logged and changes nothing.
+
+*Planned: the commands of the application, the lock keeper, and a lock that is lost.*
+
+`OpenDeliveryTest` and `SubscribingServiceTaskDeliveryTest` hold this.

@@ -48,7 +48,7 @@ of an end; the observers not passed on.
 
 ### S4.1.2 Delivery from the stream
 
-- [ ] **Depends on:** S4.1.1, S3.2.1.
+- [x] **Depends on:** S4.1.1, S3.2.1.
 
 **Instructions**
 
@@ -70,6 +70,24 @@ of an end; the observers not passed on.
 **Note from the reviews of E02, 2026-12-29.** A job whose variables the `VariablesConverter` cannot read never reaches the listener: the
 stream logs it (`PROCESS-ENGINE-ZENBPM-007`), and the job comes again each time its lock lapses, without spending a retry. The client's own
 converter reads a text of any length; a mapper of the application's has its limits. Decide here whether such a job is failed instead.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *Variables nobody can read* fail the job, like a handler that throws, and only after a subscription accepted it. `WaitingJobRef.inputVariables` is therefore read when it is
+  first asked for, on the thread of the handler. That also takes the reading off the thread of gRPC. Decision 15.
+- *Two of the three pools of D39 are built:* the handlers' and, from E03, the commands'. The keeper's comes with S4.3.1. Failures, hand-backs and termination handlers the delivery causes
+  itself run on a virtual thread each, so that an engine that is away holds no handler thread.
+- *What of D40 is built here:* `OpenDelivery` with its one atomic end, and the adoption of repeats, because every later story stands on both. The rest follows in S4.2.1 to S4.3.2.
+- *A task that could not be failed* (the engine was away for longer than the retry time) ends for the application all the same. Nobody works on it any more, and it
+  comes again with the same attempt, which must not be taken for a repeat.
+- *After a change of the lock time* the lock of a new job is counted with the shorter one for ten seconds: a job does not say which it was locked with.
+- *The stop* has the order of D30 already, as `close()`; decision 30 is entered for that. E07 binds it.
+- *`deliveryToken` is `null`* only from an engine that is being upgraded. Such a delivery works; its failure names the client id alone, so a repeated failure
+  can count twice. What it means for the lock is the matter of S4.3.1.
+
+**Evidence.** `SubscribingServiceTaskDeliveryTest` (31 tests, the client mocked: what an engine does not do when a test wants it to), `OpenDeliveryTest` (3),
+`ServiceTaskDeliveryIT` (8, on the engine), `ZenBpmJobStreamTest` (variables read on demand), `EngineCommandsTest` (a call about a job ends with its lock). Gap 17, 24 and 30 are measured. 32
+mutants: 30 killed at once; the guard of the shift in the pause was killed after a test for attempt 74 was added; clearing the queue at the stop was superfluous and is gone.
 
 ### S4.1.3 Enrichment and restriction matching
 

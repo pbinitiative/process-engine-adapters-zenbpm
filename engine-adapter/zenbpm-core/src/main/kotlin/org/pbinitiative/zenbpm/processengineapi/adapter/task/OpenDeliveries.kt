@@ -1,0 +1,63 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter.task
+
+import io.github.oshai.kotlinlogging.KotlinLogging
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
+import java.util.concurrent.ConcurrentHashMap
+
+private val logger = KotlinLogging.logger {}
+
+/**
+ * The service tasks this application instance holds, by task id. The delivery and the completion of service tasks share one, see decision 40
+ * in the repository's DECISIONS.md. The repository of the Process Engine API cannot tell two deliveries of a task apart.
+ */
+class OpenDeliveries {
+
+  private val deliveries = ConcurrentHashMap<Long, OpenDelivery>()
+
+  /** The delivery of a task that has not ended, or `null`. */
+  internal operator fun get(jobKey: Long): OpenDelivery? = deliveries[jobKey]?.takeIf { it.isOpen }
+
+  /**
+   * Takes a job in. A repeat of an open delivery renews that one. In any other case [create] makes a new delivery, and the one before it ends.
+   *
+   * @return the new delivery, or `null` when there is none
+   */
+  internal fun receive(job: WaitingJobRef, lock: JobLock, create: (OpenDelivery?) -> OpenDelivery): OpenDelivery? {
+    var before: OpenDelivery? = null
+    var adopted = false
+    val delivery = deliveries.compute(job.key) { _, current ->
+      adopted = current?.adopt(job, lock) == true
+      if (adopted) current else create(current).also { before = current }
+    }
+    before?.endBySuccessor()?.let { concludeInBackground(it) }
+    return delivery.takeIf { !adopted }
+  }
+
+  /** Tells the application that a task ended, on this thread. What the termination handler throws is logged and changes nothing. */
+  internal fun conclude(ending: Ending) {
+    val delivery = ending.delivery
+    try {
+      ending.task?.let { it.subscription.termination.accept(it.information.withReason(ending.reason)) }
+    } catch (e: Throwable) {
+      logger.error(e) { "PROCESS-ENGINE-ZENBPM-104: The termination handler of the service task ${delivery.taskId} failed. The task has ended all the same." }
+    } finally {
+      // Only now, so that a next delivery of the task finds this one, and waits for it.
+      deliveries.remove(delivery.key, delivery)
+      delivery.previous.thenRun { delivery.over.complete(Unit) }
+    }
+  }
+
+  /** As [conclude], for a caller whose thread must not wait for the application. */
+  internal fun concludeInBackground(ending: Ending) {
+    if (ending.task == null) conclude(ending) else inBackground("termination") { conclude(ending) }
+  }
+}
+
+/** Runs [work] on a thread of its own, which may block: a virtual one. */
+internal fun inBackground(name: String, work: () -> Unit) {
+  Thread.ofVirtual().name("zenbpm-$name").start(work)
+}

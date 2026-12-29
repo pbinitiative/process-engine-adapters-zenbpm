@@ -24,6 +24,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.Readiness
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
@@ -143,6 +144,15 @@ internal class EngineCommandsTest {
 
     assertThat(future.get(LIMIT, TimeUnit.SECONDS)).isSameAs(READY)
     verify(client, times(2)).ready()
+  }
+
+  @Test
+  fun `a call about a job is not repeated after its lock`() {
+    doThrow(unavailable()).whenever(client).ready()
+
+    assertThatThrownBy { commands.calls.call({ Instant.now() }) { ready() } }.isInstanceOf(ZenBpmException.Unavailable::class.java)
+
+    verify(client).ready()
   }
 
   @Test

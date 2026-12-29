@@ -49,7 +49,7 @@ class ZenBpmJobStream internal constructor(
   private val backoff: Backoff,
 ) : AutoCloseable {
 
-  /** @param variables turns the variables of a job into a map */
+  /** @param variables turns the variables of a job into a map, when somebody asks for them */
   constructor(configuration: ZenBpmClientConfiguration, variables: VariablesConverter = JacksonVariablesConverter()) :
     this(configuration, variables, Backoff())
 
@@ -196,15 +196,16 @@ class ZenBpmJobStream internal constructor(
   }
 
   private fun handOver(from: Call, job: WaitingJob, receivedAt: Instant) {
-    synchronized(lock) { from.delivered = true }
+    // The end of its call gave the job back to the engine.
+    val receiver = synchronized(lock) {
+      from.delivered = true
+      listener.takeIf { call === from }
+    }
     try {
-      val ref = job.toRef(receivedAt)
-      // Asked last, because reading the variables takes its time. The end of its call gave the job back to the engine.
-      val receiver = synchronized(lock) { listener.takeIf { call === from } }
       if (receiver == null) {
         logger.debug { "PROCESS-ENGINE-ZENBPM-005: Job ${job.key} arrived over a call that has ended, and is left to its next delivery." }
       } else {
-        receiver(ref)
+        receiver(job.toRef(receivedAt))
       }
     } catch (e: Throwable) {
       // Thrown on, it would end the call, and with it the locks of all other jobs, once a second. An Error is no exception to that: gRPC
@@ -273,7 +274,6 @@ class ZenBpmJobStream internal constructor(
     elementId = elementId,
     elementType = elementType,
     listenerEventType = listenerEventType.ifEmpty { null },
-    inputVariables = if (inputVariables.isEmpty) emptyMap() else variables.fromJson(inputVariables.toStringUtf8()),
     headers = headersMap.toMap(),
     createdAt = Instant.ofEpochMilli(createdAt),
     retries = retries,
@@ -282,6 +282,7 @@ class ZenBpmJobStream internal constructor(
     deliveryToken = deliveryToken.takeIf { it != 0L },
     lockUntil = Instant.ofEpochMilli(lockUntil),
     receivedAt = receivedAt,
+    readVariables = { if (inputVariables.isEmpty) emptyMap() else variables.fromJson(inputVariables.toStringUtf8()) },
   )
 
   /** One call. Sending needs the lock, because gRPC's calls are not safe for concurrent use; only [cancel] is. */
