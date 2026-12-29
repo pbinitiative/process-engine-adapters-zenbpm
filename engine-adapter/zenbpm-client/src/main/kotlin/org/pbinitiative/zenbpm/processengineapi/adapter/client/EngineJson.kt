@@ -172,6 +172,10 @@ internal class DmnResourceDefinitionCreated @JsonCreator constructor(
   @JsonProperty("dmnResourceDefinitionKey", required = true) val key: Long,
 )
 
+internal class LockExtendedAnswer @JsonCreator constructor(
+  @JsonProperty("lockUntil", required = true) val lockUntil: Instant,
+)
+
 internal class SystemStatus @JsonCreator constructor(
   @JsonProperty("git", required = true) val git: Git,
   @JsonProperty("build", required = true) val build: Build,

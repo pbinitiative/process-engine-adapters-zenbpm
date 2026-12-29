@@ -77,7 +77,7 @@ internal class ZenBpmErrorsTest {
   @Test
   fun `404 means something else for each call`() {
     val answers = setOf("processDefinition(long)", "instance(long)", "deleteVariable(long)", "job(long)")
-    val gone = setOf("completeJob(long)", "failJob(long)", "assignJob(long)")
+    val gone = setOf("completeJob(long)", "failJob(long)", "extendLock(long)", "assignJob(long)")
 
     calls.forEach { call ->
       when (call.method) {
@@ -90,9 +90,13 @@ internal class ZenBpmErrorsTest {
   }
 
   @Test
-  fun `409 says of a job that it is gone, and is a refusal otherwise`() {
+  fun `409 says of a job that it is gone, of a lock that it is lost, and is a refusal otherwise`() {
     calls.forEach { call ->
-      val expected = if (call.method in setOf("completeJob(long)", "failJob(long)")) ZenBpmException.Gone::class else ZenBpmException.Permanent::class
+      val expected = when (call.method) {
+        "completeJob(long)", "failJob(long)" -> ZenBpmException.Gone::class
+        "extendLock(long)" -> ZenBpmException.LockLost::class
+        else -> ZenBpmException.Permanent::class
+      }
       assertEnds(call, answering(409), expected, sent = 1, status = 409)
     }
   }

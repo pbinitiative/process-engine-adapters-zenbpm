@@ -22,6 +22,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefini
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.Readiness
 import java.time.Duration
+import java.time.Instant
 
 /**
  * The calls of the engine's REST API the adapter needs, one method each.
@@ -185,6 +186,25 @@ class ZenBpmRestClient(
       "clientId" to failure.clientId,
       "deliveryToken" to failure.deliveryToken,
     )
+  }
+
+  /**
+   * Locks a job that was delivered over the job stream for [duration] from now, whatever is left of its lock. A fraction of a second is
+   * rounded up, and the engine lowers a duration above its maximum without saying so.
+   *
+   * [ZenBpmException.LockLost] says that this delivery does not hold the job any more. The engine does not look whether the job still waits:
+   * the lock of one whose instance was cancelled can be extended as well.
+   *
+   * @param clientId the client id of the stream the job was delivered to
+   * @param deliveryToken the delivery whose lock is meant. Without it the engine would extend the lock of a later delivery to the same
+   *   client, which somebody else works on.
+   * @return when the lock lapses, on the clock of the engine
+   */
+  fun extendLock(jobKey: Long, duration: Duration, clientId: String, deliveryToken: Long): Instant {
+    require(duration > Duration.ZERO) { "A lock cannot be extended by $duration." }
+    val call = EngineCall("POST", "/v1/jobs/$jobKey/extend-lock", HARMLESS)
+    return send(call, "clientId" to clientId, "deliveryToken" to deliveryToken, "lockDuration" to wholeSeconds(duration))
+      .read { json.read(it, LockExtendedAnswer::class.java) }.lockUntil
   }
 
   /** Assigns a job to a user, or to nobody with `null`. The engine takes this for a job that has ended as well. */

@@ -195,7 +195,7 @@ minutes, a higher token and the same `attempt`.
 
 ### S2.2.3 Lock extension
 
-- [ ] **Depends on:** S2.2.1.
+- [x] **Depends on:** S2.2.1.
 
 **Instructions**
 
@@ -208,3 +208,16 @@ minutes, a higher token and the same `attempt`.
 - A job whose lock lapsed is pushed to a second client, and extending it from the first answers with a lost lock.
 - A job handed out again to the same client: extending with the old token answers with a lost lock, with the new one it succeeds.
 - The lock of a job whose instance was cancelled can still be extended. This measures G26.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The duration is sent in whole seconds, rounded up.* The engine takes no fraction of a second in an ISO 8601 duration, for a lock as for the
+  pause of a failure.
+- *The answer is the end of the lock on the engine's clock.* Whoever counts on it across two machines counts from the call instead.
+- *Two things decision 7 rests on are tested here*, because they need a delivery: a failure that names its delivery is recorded once
+  however often it is sent, and one of a superseded delivery is answered `409` while the job is still active.
+
+**Evidence.** `ZenBpmJobLockIT` (8 tests). That the second client would have got the job is shown by another job of the same type, delivered later
+and not extended, which it does get. 6 mutants, all killed: `409` not a lost lock; the token not sent; the duration not sent; a fraction
+sent; a duration of zero; the call marked as not repeatable. Gap 26: the lock of a job whose instance was cancelled is extended, and with
+a cap of one no other job of the type arrives meanwhile.

@@ -8,6 +8,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilte
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import java.lang.reflect.Modifier
+import java.time.Duration
 
 /**
  * One call of a client method, for tests that hold for all of them.
@@ -45,6 +46,7 @@ internal object ClientCalls {
     ClientCall("completeJob(long)", "POST /v1/jobs/1/complete", true) { it.completeJob(1) },
     ClientCall("failJob(long)", "POST /v1/jobs/1/fail", true) { it.failJob(1, JobFailure(deliveryToken = 1)) },
     ClientCall("failJob(long)", "POST /v1/jobs/1/fail", false) { it.failJob(1, JobFailure()) },
+    ClientCall("extendLock(long)", "POST /v1/jobs/1/extend-lock", true) { it.extendLock(1, Duration.ofSeconds(1), "client", 1) },
     ClientCall("assignJob(long)", "POST /v1/jobs/1/assign", true) { it.assignJob(1, "jane") },
     ClientCall("publishMessage(String)", "POST /v1/messages", false) { it.publishMessage("m") },
   )

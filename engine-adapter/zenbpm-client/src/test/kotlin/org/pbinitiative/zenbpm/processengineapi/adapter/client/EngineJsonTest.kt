@@ -119,6 +119,11 @@ internal class EngineJsonTest {
   }
 
   @Test
+  fun `an extended lock`() {
+    assertThat(read<LockExtendedAnswer>("lock-extended").lockUntil).isAfter(read<JobRef>("job-that-failed-once").createdAt)
+  }
+
+  @Test
   fun `the history and the incidents of an instance`() {
     val history = page<HistoryEntry>("history").items
 

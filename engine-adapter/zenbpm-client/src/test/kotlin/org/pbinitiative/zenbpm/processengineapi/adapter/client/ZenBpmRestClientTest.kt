@@ -111,6 +111,7 @@ internal class ZenBpmRestClientTest {
           { client.jobs(JobFilter(state = JobState.UNKNOWN)) },
           { client.instances(InstanceFilter(state = ProcessInstanceState.UNKNOWN)) },
           { client.failJob(1, JobFailure(retries = -1)) },
+          { client.extendLock(1, Duration.ZERO, "client", 1) },
           { client.failJob(1, JobFailure(retryBackoff = Duration.ofSeconds(-1))) },
         ).forEach { assertThatThrownBy { it() }.isInstanceOf(IllegalArgumentException::class.java) }
       }

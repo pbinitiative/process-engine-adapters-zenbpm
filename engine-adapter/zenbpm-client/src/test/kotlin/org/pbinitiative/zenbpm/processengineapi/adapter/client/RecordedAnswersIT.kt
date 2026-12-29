@@ -7,12 +7,14 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.json.JsonMapper
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import java.net.http.HttpResponse
 import java.nio.file.Path
+import java.time.Duration
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.writeText
 
@@ -29,6 +31,12 @@ internal class RecordedAnswersIT {
 
   private val engine = EngineRequests(ZenBpmEngineContainer.shared().restAddress)
   private val json = JsonMapper()
+  private var stream: ZenBpmJobStream? = null
+
+  @AfterEach
+  fun close() {
+    stream?.close()
+  }
 
   @Test
   fun `the recorded answers have the shape of the engine's`() {
@@ -78,6 +86,8 @@ internal class RecordedAnswersIT {
     engine.get("/v1/process-instances/$instance/history").recordedAs("history")
     engine.get("/v1/process-instances/$instance/incidents").recordedAs("incidents")
 
+    engine.post("/v1/jobs/${deliver(process)}/extend-lock", """{"clientId":"$CLIENT_ID","lockDuration":"PT1H"}""").recordedAs("lock-extended")
+
     val startedByMessage = TestModel.bpmn("started-by-message").also { engine.deploy("/v1/process-definitions", it) }
     engine.post("/v1/messages", """{"messageName":"${startedByMessage.id}"}""").recordedAs("message-started", 201)
     engine.post("/v1/messages", """{"messageName":"nobody-waits-for-this"}""").recordedAs("error", 404)
@@ -94,10 +104,26 @@ internal class RecordedAnswersIT {
     evaluate("object", 2).recordedAs("decision-null")
   }
 
+  /** Gives the open job of a process a lock, and returns its key. The stream stays open, for its end would take the lock away. */
+  private fun deliver(process: TestModel): Long {
+    val container = ZenBpmEngineContainer.shared()
+    val jobs = ReceivedJobs()
+    stream = ZenBpmJobStream(ZenBpmClientConfiguration(container.restAddress, container.grpcAddress, CLIENT_ID)).also {
+      it.subscribe(process.id, Duration.ofMinutes(1), 1)
+      it.open(jobs)
+    }
+    eventually { jobs.all.isNotEmpty() }
+    return jobs.all.single().key
+  }
+
   /** Every field with its type; what a list holds counts once, however long it is. */
   private fun shape(node: JsonNode, path: String = ""): Set<String> = when {
     node.isObject -> node.properties().flatMap { (name, value) -> shape(value, "$path.$name") }.toSet() + "$path: object"
     node.isArray -> node.flatMap { shape(it, "$path[]") }.toSet() + "$path: array"
     else -> setOf("$path: ${node.nodeType}")
+  }
+
+  private companion object {
+    const val CLIENT_ID = "recorded-answers-it"
   }
 }
