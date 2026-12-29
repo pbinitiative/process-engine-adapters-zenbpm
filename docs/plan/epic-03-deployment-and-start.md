@@ -4,6 +4,10 @@
 
 **Done when.** A test deploys a model and starts it through the API, and the returned ids are the engine's keys.
 
+*Met on 2026-12-29.* `StartProcessApiIT`, "a model is deployed and started through the API, and the returned ids are the keys of the engine", reads
+the definition and the instance back under the returned ids. "a start at an element begins there, with the payload" does it for a start at an
+element.
+
 **Contract references.** D7, D22, D23, D27, D28, D41. G18, G19, G25, G29.
 
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-core/.../deploy/DeploymentApiImpl.kt`
@@ -92,6 +96,7 @@ version 1 sent again after version 2 becomes version 3, or with a version tag st
 - *A command that is not supported is named by its class.* The text of the command itself would hold its restrictions, the business key among them.
   `StartProcessByMessageCmd` is refused like that until S5.2.1.
 - *A process that calls one nobody deployed is the fixture for a first step that fails*, `calls-nobody.bpmn`. An input mapping that cannot be evaluated does not fail it.
+- *A `409` or a `500` can follow a stored instance here as well.* That was found with S3.2.2 and is built there.
 
 **Evidence.** `StartProcessApiIT` (8 tests) and `StartProcessApiImplTest` (10). 11 mutants, all killed: the business key not sent; the payload asked for
 again in a repetition; restrictions not checked; a command quoted; no warning, one for each instance, one with the business key; a tenant
@@ -99,7 +104,7 @@ refused; the meta mixed up; a start repeated by the client's class, and by a loo
 
 ### S3.2.2 Start at an element
 
-- [ ] **Depends on:** S3.2.1.
+- [x] **Depends on:** S3.2.1.
 
 **Instructions**
 
@@ -114,3 +119,26 @@ refused; the meta mixed up; a start repeated by the client's class, and by a loo
 - An unknown element id fails the future.
 - A start at an element with a business key is refused.
 - A chosen element that fails at once: the future fails, its text says that an instance may exist, and one instance is in the engine. This measures G25.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The lookup is made again for two seconds when the engine knows no version of the process* (decision 23). A node of a cluster may lag behind a
+  deployment (gap 23). The story says only "read the latest definition". Without this, deploying and starting in a row could fail there; an
+  older version from such a node goes unnoticed. Two seconds is a guess, since no cluster was measured. It is a constructor parameter.
+- *A process that is not found fails like one that is unknown at a start by definition*, with `ZenBpmException.Permanent`. No `404` is claimed,
+  because the engine's answer was an empty list.
+- *`409` says too that an instance may exist, and a start by definition is in doubt as well.* The plan knew `404` and `500`, at an element and by message.
+  When the first step calls a process whose versions are all archived, the engine stores the instance and answers `409`, at an element and by
+  definition. This story therefore changes the start of S3.2.1: its text says so for `409` and `500`. A `404` there means that nothing was started.
+  The function is `inDoubtAt`, with the statuses of the call, and the start by message can use it.
+- *The text says "may" also where the process itself is archived* and nothing was started. The status is the same, and the adapter does not read the
+  engine's texts (decision 7).
+- *An answer `201` with a failed instance is warned of here too.* The engine gives it at an element only on a rare path, so a unit test holds it
+  and no engine test.
+
+**Evidence.** `StartProcessApiIT` (15 tests, 7 of them new) and `StartProcessApiImplTest` (23, 13 new). 19 mutants, all killed: the doubt never expressed,
+always, not for each single status at both starts, for a `404` by definition, about the lookup; the business key taken; the other restrictions
+unchecked; the first definition of the list, the lower key, the list of all versions; one look only; the payload asked for late; the process of the
+answer in the meta; a `404` claimed; another element. Gap 25: a call activity as the chosen element is answered `404` when nobody deployed the process it
+calls, and `409` when that process is archived; each time the engine has one instance in state `failed`. By definition the first case is answered
+`201` and the second `409`. An unknown element is answered `500` and leaves none. Gaps 19 and 29 as planned.

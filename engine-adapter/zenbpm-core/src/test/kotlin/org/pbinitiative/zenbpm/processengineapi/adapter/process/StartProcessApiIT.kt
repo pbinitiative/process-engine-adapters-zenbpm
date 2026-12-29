@@ -10,7 +10,9 @@ import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.deploy.DeploymentApi
 import dev.bpmcrafters.processengineapi.process.ProcessInformation
 import dev.bpmcrafters.processengineapi.process.StartProcessApi
+import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionAtElementCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
+import dev.bpmcrafters.processengineapi.process.StartProcessCommand
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
@@ -143,6 +145,102 @@ internal class StartProcessApiIT {
 
       assertThat(instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
     }
+  }
+
+  @Test
+  fun `a start at an element begins there, with the payload`() {
+    val process = deployed("service-task")
+
+    val started = api.startProcess(StartProcessByDefinitionAtElementCmd(process.id, "task", mapOf("order" to 1))).get()
+
+    // It never entered the start event.
+    assertThat(engine.client.history(started.instanceId.toLong()).items.map { it.elementId }).containsExactly("task")
+    val instance = instance(started)
+    assertThat(instance?.variables).isEqualTo(mapOf("order" to 1))
+    assertThat(started.meta).isEqualTo(
+      mapOf("processDefinitionId" to "${instance?.processDefinitionKey}", "processDefinitionKey" to process.id, "processInstanceId" to started.instanceId)
+    )
+  }
+
+  @Test
+  fun `a start at an element takes the latest version`() {
+    val process = deployed("service-task")
+    val first = api.startProcess(StartProcessByDefinitionAtElementCmd(process.id, "task")).get()
+    val latest = deployment.deploy(bundle(process.with("Waits at a service task", "Still waits"))).get()
+
+    val second = api.startProcess(StartProcessByDefinitionAtElementCmd(process.id, "task")).get()
+
+    assertThat(listOf(first, second).map { instance(it)?.version }).containsExactly(1, 2)
+    assertThat(second.meta[CommonRestrictions.PROCESS_DEFINITION_ID]).isEqualTo(latest.deploymentKey)
+  }
+
+  @Test
+  fun `an element or a process the engine does not know fails the future`() {
+    val process = deployed("service-task")
+
+    assertThat(failureAtElement(process.id, "unknown").status).isEqualTo(500)
+    assertThat(failureAtElement("${process.id}-unknown", "task")).hasMessageContaining("no process '${process.id}-unknown'")
+
+    assertThat(instances(process)).isEmpty()
+  }
+
+  @Test
+  fun `a business key is refused at an element`() {
+    val process = deployed("service-task")
+    val command = StartProcessByDefinitionAtElementCmd(process.id, "task", emptyMap(), mapOf(CommonRestrictions.BUSINESS_KEY to "42"))
+
+    assertThatThrownBy { api.startProcess(command) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("business key")
+
+    assertThat(instances(process)).isEmpty()
+  }
+
+  @Test
+  fun `an element that fails at once fails the future, though there is an instance`() {
+    val process = deployed("calls-nobody")
+
+    val failure = failureAtElement(process.id, "call")
+
+    assertThat(failure.status).isEqualTo(404)
+    assertThat(failure).hasMessageContaining("An instance may exist all the same")
+    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+  }
+
+  @Test
+  fun `a start that calls an archived process fails the future, though there is an instance`() {
+    val called = archived()
+    val process = TestModel.bpmn("calls-nobody").let { it.with("${it.id}-not-deployed", called.id) }
+    deployment.deploy(bundle(process)).get()
+
+    val failures = listOf(failureAtElement(process.id, "call"), failure(StartProcessByDefinitionCmd(process.id)))
+
+    assertThat(failures).allSatisfy {
+      assertThat(it.status).isEqualTo(409)
+      assertThat(it).hasMessageContaining("An instance may exist all the same")
+    }
+    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED, ProcessInstanceState.FAILED)
+  }
+
+  @Test
+  fun `an archived process is refused with the same status, and there is no instance`() {
+    val process = archived()
+
+    assertThat(failureAtElement(process.id, "task").status).isEqualTo(409)
+    assertThat(failure(StartProcessByDefinitionCmd(process.id)).status).isEqualTo(409)
+
+    assertThat(instances(process)).isEmpty()
+  }
+
+  private fun archived(): TestModel = TestModel.bpmn("service-task").also {
+    val definition = deployment.deploy(bundle(it)).get().deploymentKey
+    assertThat(engine.requests.post("/v1/process-definitions/$definition/archive", "").statusCode()).isEqualTo(204)
+  }
+
+  private fun failureAtElement(bpmnProcessId: String, elementId: String) = failure(StartProcessByDefinitionAtElementCmd(bpmnProcessId, elementId))
+
+  private fun failure(command: StartProcessCommand): ZenBpmException.Permanent {
+    val future = api.startProcess(command)
+    assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException.Permanent::class.java)
+    return future.exceptionNow() as ZenBpmException.Permanent
   }
 
   private fun deployed(model: String): TestModel = TestModel.bpmn(model).also { deployment.deploy(bundle(it)).get() }

@@ -73,7 +73,7 @@ is spread over two jars.
 | Class | Implements | Engine calls |
 |---|---|---|
 | `EngineCommands` | | none of its own; runs the commands of every API in their execution mode, hands them the client with its repetition, and turns a failure into a failed future (D39, D41) |
-| `StartProcessApiImpl` | `StartProcessApi` | `POST /process-instances`, `GET /process-definitions`, `POST /modify/start-process-instance`, `POST /messages` |
+| `StartProcessApiImpl` | `StartProcessApi` | `POST /process-instances`; at an element `GET /process-definitions` and `POST /modify/start-process-instance` (D23); by message `POST /messages`, planned |
 | `CorrelationApiImpl` | `CorrelationApi` | `POST /messages` |
 | `SignalApiImpl` | `SignalApi` | none; refuses (D26) |
 | `DeploymentApiImpl` | `DeploymentApi` | `POST /process-definitions`, `POST /dmn-resource-definitions` |
@@ -268,8 +268,8 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | the connection could not be opened | unavailable | repeat, whatever the call: nothing was sent |
 | an answer `2xx` that broke off | none, where only the status counts (completing, failing, assigning, variables); otherwise as a broken connection | |
 | an answer `2xx` that is complete and not what `api.yaml` promises | permanent; for a start or a publication outcome unknown, since it happened | fail the future at once |
-| `500` | permanent | fail the future at once |
-| `400`, `413`, `415`; `404` or `409` on a start | permanent | fail the future at once; for a start at an element or by message the text says that an instance may exist (G25) |
+| `500` | permanent | fail the future at once; for a start the text says that an instance may exist (G25) |
+| `400`, `413`, `415`; `404` or `409` on a start | permanent | fail the future at once; for a `404` or `409` at an element, a `409` by definition and a `404` by message the text says that an instance may exist (G25) |
 | `404` on a read | none: `null` | |
 | `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once. A `404` on setting variables can come from a node that lags behind (G23): for an instance started a moment ago the caller asks again. |
 | every other status, a proxy's `401`, `403`, `429` or redirect among them | permanent | fail the future at once |

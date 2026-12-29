@@ -68,6 +68,10 @@ fail the future (decision 41); the same holds for S5.2.1 and S5.3.1.
 - A business key is refused. This measures G29.
 - Fifty starts of one message name from parallel threads start fifty instances. v1.11.0 started seven; the test keeps the fix of G8 from being lost when the pin moves.
 
+**Note from E03, 2026-12-29.** `StartProcessApiImpl` refuses `StartProcessByMessageCmd` as an unsupported command until this story. `businessKey` is in its
+`getSupportedRestrictions()`, which is one set for all starts, so this start has to refuse it as `ensureNoBusinessKey` does; the text there names the
+element. `inDoubtAt(404, 500)` in the package `command` adds that an instance may exist (gap 25).
+
 ### S5.2.2 Return the started instance
 
 - [ ] **Depends on:** S5.2.1; its first test also needs S4.1.3. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).

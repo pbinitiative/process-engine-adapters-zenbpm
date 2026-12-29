@@ -357,12 +357,38 @@ engine answers `400` with its own reason. `BpmnProcessesTest`, `DeploymentApiImp
 restriction `processDefinitionKey` is accepted and ignored, as in the Camunda 8 adapter. The returned `instanceId` is the instance key, and
 the meta holds `processDefinitionId` (the key of the definition), `processDefinitionKey` (the `bpmnProcessId`) and `processInstanceId`.
 
-The engine takes a business key only at a start by definition (gap 29). *Planned with those starts:* one at an element or by message with the
-restriction `businessKey` is refused, because the key would be lost without an error and a subscription restricted to it would never match.
+The engine takes a business key only at a start by definition (gap 29). A start at an element with the restriction `businessKey` is refused,
+because the key would be lost without an error and a subscription restricted to it would never match. *Planned:* the same for a start by
+message.
 
 A start can be answered with an instance in state `failed`, for example when its first step raised an incident. The future completes, because
-the instance exists, and the adapter logs a warning that names the instance and the process, and none of the application's data. `StartProcessApiIT` and
+the instance exists, and the adapter logs a warning that names the instance and the process, and none of the application's data.
+
+Not every failed instance is answered like that. When the first step calls a process whose versions are all archived, the engine stores the instance
+and answers `409`, as it does for an archived process it did not start. A `500` can come after the instance was stored as well. For these two the text
+of the exception says that an instance may exist (gap 25). A `404` is only answered when nothing was started. `StartProcessApiIT` and
 `StartProcessApiImplTest` hold this.
+
+### 23. A start at an element looks up the latest definition first
+
+The engine starts at chosen elements by definition key only (gap 19). The adapter reads the latest definition of the `bpmnProcessId` and
+then starts at the element. When a new version is deployed between the two calls, the instance runs on the version that was the latest at
+the first one. The answer to the start lacks the `bpmnProcessId`, so the meta takes it from the command.
+
+A node of the engine may not have seen yet what was deployed a moment ago (gap 23). When it knows no version of the process at all, the
+adapter asks again for two seconds. Only a start of a process that does not exist pays for that. When the node knows an older version, the
+adapter cannot tell and starts that one. A process that is not found fails the future with `ZenBpmException.Permanent`, the class a start by
+definition of an unknown process has.
+
+An error does not prove that nothing was started: the engine answers `404`, `409` or `500` when it stored the instance and the next step failed,
+and the same when it started nothing (gap 25). It names no instance. For these three the text of the exception says that an instance may
+exist; its class, its status and what the engine said stay. A `400` is answered before an instance is created, and a lookup that failed
+started nothing, so they are passed on as they are.
+
+`StartProcessByMessageAtElementCmd` is refused with `IllegalArgumentException`, as in the Camunda 8 adapter.
+
+`StartProcessApiIT` holds the version, the errors and the instance behind one of them; `StartProcessApiImplTest` holds the second look, which one
+engine node cannot show.
 
 ### 27. A tenant is accepted and silently ignored
 

@@ -11,13 +11,19 @@ import dev.bpmcrafters.processengineapi.MetaInfo
 import dev.bpmcrafters.processengineapi.MetaInfoAware
 import dev.bpmcrafters.processengineapi.process.ProcessInformation
 import dev.bpmcrafters.processengineapi.process.StartProcessApi
+import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionAtElementCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessCommand
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.inDoubtAt
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
 private val logger = KotlinLogging.logger {}
@@ -25,14 +31,18 @@ private val logger = KotlinLogging.logger {}
 /**
  * Starts process instances. A restriction to a tenant is accepted and has no effect, see decision 27 in the repository's DECISIONS.md.
  *
- * A start whose answer is lost fails with [org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException.OutcomeUnknown] and is
- * not repeated, see decision 7 in the repository's DECISIONS.md.
+ * A start whose answer is lost fails with [ZenBpmException.OutcomeUnknown] and is not repeated, see decision 7 in the repository's
+ * DECISIONS.md.
+ *
+ * @param lookupTime how long a start at an element looks for a process the engine does not know. A node of the engine may not have seen yet
+ *   that it was deployed.
  */
-class StartProcessApiImpl(private val commands: EngineCommands) : StartProcessApi {
+class StartProcessApiImpl(private val commands: EngineCommands, private val lookupTime: Duration = Duration.ofSeconds(2)) : StartProcessApi {
 
   /** @throws IllegalArgumentException for a command or a restriction that is not supported; nothing is started then */
   override fun startProcess(cmd: StartProcessCommand): CompletableFuture<ProcessInformation> = when (cmd) {
     is StartProcessByDefinitionCmd -> startByDefinition(cmd)
+    is StartProcessByDefinitionAtElementCmd -> startAtElement(cmd)
     else -> throw IllegalArgumentException("Unsupported start command ${cmd.javaClass.simpleName}.")
   }
 
@@ -41,7 +51,30 @@ class StartProcessApiImpl(private val commands: EngineCommands) : StartProcessAp
     logger.debug { "PROCESS-ENGINE-ZENBPM-101: Starting an instance of the process '${cmd.definitionKey}'." }
     // once, and not again when the call is repeated
     val payload = cmd.payloadSupplier.get()
-    call { startInstance(cmd.definitionKey, payload, restrictions[CommonRestrictions.BUSINESS_KEY]) }.toProcessInformation(cmd.definitionKey)
+    // Not 404: a first step that fails like that is answered with the instance.
+    inDoubtAt(409, 500) { call { startInstance(cmd.definitionKey, payload, restrictions[CommonRestrictions.BUSINESS_KEY]) } }
+      .toProcessInformation(cmd.definitionKey)
+  }
+
+  // see decision 23 in the repository's DECISIONS.md
+  private fun startAtElement(cmd: StartProcessByDefinitionAtElementCmd) = commands.execute(cmd, { ensureNoBusinessKey(cmd.restrictions) }) {
+    logger.debug { "PROCESS-ENGINE-ZENBPM-103: Starting an instance of the process '${cmd.definitionKey}' at the element '${cmd.elementId}'." }
+    val payload = cmd.payloadSupplier.get()
+    val definition = latestDefinition(cmd.definitionKey)
+    inDoubtAt(404, 409, 500) { call { startInstanceAt(definition.key, listOf(cmd.elementId), payload) } }.toProcessInformation(cmd.definitionKey)
+  }
+
+  private fun EngineCalls.latestDefinition(bpmnProcessId: String): ProcessDefinitionRef =
+    readUntil(lookupTime, { processDefinitions(bpmnProcessId, onlyLatest = true).items }) { it.isNotEmpty() }
+      // A cluster whose nodes once disagreed can hold a version twice. The engine takes the higher key then.
+      .maxWithOrNull(compareBy({ it.version }, { it.key }))
+      // The class a start of an unknown process has. The status is that of the list, since nobody answered 404.
+      ?: throw ZenBpmException.Permanent("The engine knows no process '$bpmnProcessId'", "GET", "/v1/process-definitions", 200)
+
+  // The engine takes one only at a start by definition. It would be lost without an error.
+  private fun ensureNoBusinessKey(restrictions: Map<String, String>) {
+    ensureSupported(restrictions)
+    require(CommonRestrictions.BUSINESS_KEY !in restrictions) { "ZenBPM takes a business key only at a start by definition, not at an element." }
   }
 
   override fun meta(instance: MetaInfoAware): MetaInfo = EmptyMetaInfo
