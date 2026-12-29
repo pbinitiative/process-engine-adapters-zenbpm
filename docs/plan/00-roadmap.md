@@ -38,24 +38,24 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 | M6 It ships | E09, E11 | A release is on Maven Central with a BOM, and the documentation pages are published. |
 
 E12 runs beside all of them: each proposal can be filed as soon as the gap it closes has been measured by a
-story. E13 starts after M6. E12.1 and E12.8 are done in the engine's branch that this plan is pinned to; M6 waits
+story. E13 starts after M6. E12.1, E12.8 and E12.13 are done in the engine's branch that this plan is pinned to; M6 waits
 for an engine release that contains it (D6).
 
 ## Dependencies
 
 ```
-E01 ──> E02 ──┬──> E03 ──┬──> E04 ──┬──> E06 ──┐
-              │          │          │          ├──> E07 ──> E10 ──┐
-              │          └──> E05 ──┴──────────┘                  ├──> E11
-              │                                                   │
-              └──> E09 ──────────────────────────> E08 ───────────┘
-                                                    ^
-                                   E03, E04, E05, E06 feed E08
+E01 ──> E02 ──> E03 ──┬──> E04 ──> E06 ──┬──> E07 ──┬──> E09 ──┐
+                      │     │            │          │          │
+                      │     v            │          └──> E10 ──┼──> E11
+                      └──> E05 ──────────┤                ^    │
+                                         │                │    │
+                                         └──> E08 ────────┴────┘
 
 E12: after the story that measures each gap.     E13: after E11.
 ```
 
-E08 needs the APIs of E03 to E06; its first story can start once E04 is done and grows with each later epic.
+E08 needs the APIs of E03 to E06. E10 needs the testing module of E08 for its scenario tests. In E05 only one test
+of S5.2.2 needs E04. In E09 only the bean needs the starter; S9.1.1 can start after S3.1.1.
 
 ## Global story order
 
@@ -81,30 +81,30 @@ One line per story, in the order they are best built. "Proven by" names the smal
 | 16 | S4.1.1 Subscription API | E04 | an unsupported restriction is refused at registration |
 | 17 | S4.1.2 Delivery from the stream | E04 | a handler receives a task with its payload |
 | 18 | S4.1.3 Enrichment and matching | E04 | a subscription restricted to one process does not receive another's task |
-| 19 | S4.2.1 Complete with payload | E04 | the payload is a variable of the instance after completion |
+| 19 | S4.2.1 Complete with payload | E04 | what the task's output mappings name is in the instance after completion |
 | 20 | S4.2.2 BPMN error | E04 | the instance leaves by its error boundary event |
 | 21 | S4.2.3 Fail and retry | E04 | the task is delivered again after the backoff |
 | 22 | S4.3.1 Lock keeper | E04 | a task completed after three lock times is accepted and was not delivered twice |
-| 23 | S4.3.2 Lost locks and repeats | E04 | a second delivery terminates the first |
+| 23 | S4.3.2 Lost locks and repeats | E04 | a repeat to the same application instance does not call the handler again; another instance receives the task |
 | 24 | S5.1.1 Correlate | E05 | a waiting instance moves on |
 | 25 | S5.1.2 Nothing waits | E05 | the future fails; with a retry window it succeeds once the instance waits |
 | 26 | S5.2.1 Start by message | E05 | an instance exists after the call |
 | 27 | S5.2.2 Return the started instance | E05 | the returned id equals the instance's key, also under parallel starts |
 | 28 | S5.3.1 Signal refusal | E05 | `sendSignal` fails with the documented exception |
 | 29 | S6.1.1 Poller | E06 | a user task is delivered once, with reason `create` |
-| 30 | S6.1.2 Termination | E06 | a cancelled instance's task is terminated with `delete` |
-| 31 | S6.2.1 Complete | E06 | the instance moves on with the payload set |
+| 30 | S6.1.2 Termination | E06 | a cancelled instance's task is terminated with `delete`, one completed elsewhere with `complete` |
+| 31 | S6.2.1 Complete | E06 | the instance moves on with what the task's output mappings name |
 | 32 | S6.2.2 BPMN error | E06 | the instance leaves by the task's error boundary event |
 | 33 | S6.3.1 Assignment | E06 | the task is delivered again with reason `assign` and the new assignee |
 | 34 | S6.3.2 Payload | E06 | the updated variable is in the next delivery |
 | 35 | S6.3.3 Unsupported modifications | E06 | each unsupported command throws, and a composite with one of them changes nothing |
 | 36 | S7.1.1 Properties and conditions | E07 | the context fails to start without the required properties |
-| 37 | S7.1.2 Auto-configuration | E07 | every API bean is present |
-| 38 | S7.2.1 Lifecycle bindings | E07 | nothing is delivered before `RUNNING`; the stream is closed at `STOPPING` |
+| 37 | S7.1.2 Auto-configuration | E07 | every API bean of E03 to E06 is present |
+| 38 | S7.2.1 Lifecycle bindings | E07 | nothing is delivered before `RUNNING`; at `STOPPING` running handlers finish before the stream closes |
 | 39 | S7.2.2 Startup check and health | E07 | the log names the engine's commit; health is down when the engine is |
 | 40 | S8.1.1 Test initializer | E08 | `@UseProcessTestInitializer(qualifier = "zenbpm")` starts a context |
 | 41 | S8.1.2 Query and assert APIs | E08 | each assertion holds and fails as expected on a known instance |
-| 42 | S8.2.1 Contract: external task, user task, assignment | E08 | three suites pass |
+| 42 | S8.2.1 Contract: external task, user task, assignment | E08 | three suites pass, in either order and twice on one engine |
 | 43 | S8.2.2 Contract: alternate starts, message and signal, timer | E08 | the report shows passes and named exclusions |
 | 44 | S9.1.1 Deploy DMN | E09 | a deployed decision is listed |
 | 45 | S9.1.2 Evaluate | E09 | the result of a known table is returned |
@@ -116,7 +116,7 @@ One line per story, in the order they are best built. "Proven by" names the smal
 | 51 | S11.2.1 BOM | E11 | a consumer builds with the BOM alone |
 | 52 | S11.2.2 Release pipeline | E11 | a tagged build is on Maven Central |
 | 53 | S11.2.3 Listing | E11 | the three pages are published from this repository, in the shape `process-engine-api-docs` imports |
-| 54 | E12.2 to E12.10, without E12.8 | E12 | an issue or pull request upstream for each, or the refusal recorded |
+| 54 | E12.2 to E12.12, without E12.8 | E12 | an issue or pull request upstream for each, or the refusal recorded |
 | 55 | S13.1.1 Quarkus extension | E13 | a Quarkus application completes a task |
 | 56 | S13.1.2 Native image | E13 | the same in a native image |
 

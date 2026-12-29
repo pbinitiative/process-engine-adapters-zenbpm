@@ -5,7 +5,7 @@
 **Done when.** A handler subscribed to user tasks learns of new, reassigned and cancelled tasks within one poll
 interval; a task is completed or ended with a BPMN error; its assignee and payload are changed.
 
-**Contract references.** D13, D17 to D21. G9, G10, G11.
+**Contract references.** D8, D13, D17 to D21, D39. G9, G10, G11.
 
 **Model to follow.** `PullUserTaskDelivery.kt`, `C8CamundaClientUserTaskCompletionApiImpl.kt` and
 `C8CamundaClientUserTaskModificationApiImpl.kt` of the Camunda 8 adapter; `ZenBpmUserTaskPoller.java` of the
@@ -20,15 +20,20 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 **Instructions**
 
 1. Implement `PullUserTaskDelivery.refresh()` as [architecture 01, section 4.3](../architecture/01-architecture.md) shows: list active jobs of each configured job type, every page; keep `USER_TASK` jobs without a listener event type; match subscriptions by element id and restrictions.
-2. Deliver a new task with reason `create`. The payload is the job's input variables overlaid with the current variables of its instance row, filtered by `payloadDescription`.
-3. Do not deliver an unchanged task again. Deliver a task whose assignee changed with reason `assign`.
+2. Deliver a new task with reason `create`. The payload is the current variables of its instance row, plus the job's input variables whose names the instance lacks, without names deleted through this application instance; for a row of type `multiInstance` the input variables win (D20). It is filtered by `payloadDescription`.
+3. Remember deliveries by task and subscription (D17). Do not deliver an unchanged task again. Deliver a task whose assignee changed with reason `assign`.
 4. Extend `ZenBpmTaskSubscriptionApiImpl` to accept `USER` subscriptions; `taskDescriptionKey` may be `null`. With strategy `DISABLED`, refuse them with `UnsupportedOperationException` that names the property (D17).
-5. One look at a time: a look that is still running when the next is due makes the next one skip.
+5. A handler that throws does not end the look. Offer its task again with growing pauses.
+6. One look at a time: a look that is still running when the next is due makes the next one skip.
 
 **Tests**
 
 - A user task is delivered once over five looks, with reason `create`, its assignee and its payload.
 - A subscription for another element id does not receive it.
+- After an unsubscription and a new subscription, the open tasks are delivered to the new one.
+- The tasks of a multi-instance element each have their own item in the payload, also when the process has a variable of the item's name.
+- With two tasks, a handler that throws for the first does not keep the second from being delivered.
+- A variable changed in the instance after the task was created has its current value in the payload; an input mapping with a name of its own is there as well.
 - A listener job on a user task is not delivered as a user task.
 - A user task with its own `taskDefinition` type is delivered only when that type is configured.
 - Three hundred active tasks are all delivered: paging works.
@@ -40,14 +45,17 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 
 **Instructions**
 
-1. After each look, terminate with reason `delete` every delivered task that the look did not see.
-2. If a look fails on one page, terminate nothing in that look.
+1. After each complete look, read every delivered task it did not see by its key: `active` changes nothing, `completed` terminates with `complete`, anything else with `delete` (D17).
+2. If a look fails on one page, or a read fails, terminate nothing for it.
+3. Remember the key of an ended task until two complete looks do not list it, and do not deliver it meanwhile.
 
 **Tests**
 
 - Cancelling the instance terminates its task at the next look.
 - A task left by an interrupting boundary event is terminated.
+- A task completed directly at the engine is terminated with `complete`.
 - A failed look terminates nothing; the next look is correct.
+- With a local HTTP server: a task that a page skips but whose job is `active` is not terminated, and an ended task that is listed once more is not delivered.
 
 ## F6.2 Completion
 
@@ -85,12 +93,13 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 
 **Instructions**
 
-1. Implement `update` for `AssignTaskCmd` with `POST /jobs/{key}/assign`.
+1. Implement `update` for `AssignTaskCmd` with `POST /jobs/{key}/assign`, after reading the job and refusing one that is not an active user task (D20). The same check precedes every modification.
 2. Mark the task so that the next look delivers it again with reason `assign`.
 3. Implement `update` for `UnassignTaskCmd` with the same call and an empty assignee (D20; answer to question 3). Read a task without an assignee from both forms the engine uses: an absent `assignee` and an empty one (D21).
 
 **Tests**
 
+- The key of a service task is refused and its job is unchanged.
 - After the command, the next delivery has reason `assign` and the new assignee in its meta.
 - An assignment made directly at the engine is seen at the next look as well.
 - After `UnassignTaskCmd`, the next delivery has reason `assign` and no assignee in its meta. This holds the engine behaviour of question 3, documented since #1008.
@@ -103,12 +112,14 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 **Instructions**
 
 1. `UpdatePayloadTaskCmd`: `PATCH` the variables of the task's instance row.
-2. `DeletePayloadTaskCmd`: one `DELETE` per name.
+2. `DeletePayloadTaskCmd`: one `DELETE` per name. Remember the names until the task ends, and forget one that is set again (D20). A `404` for a name counts as done.
 3. Mark the task for a delivery with reason `update`.
 
 **Tests**
 
-- The next delivery contains the updated variable and lacks the deleted one.
+- The next delivery contains the updated variable and lacks the deleted one, though the job's input variables still hold it.
+- Deleting three names of which the second does not exist deletes the other two and succeeds.
+- An input mapping onto the name of a process variable is hidden by it. This measures the limit in G11.
 - The process instance has the same change: the payload is not local to the task. This measures G11.
 
 ### S6.3.3 Unsupported modifications

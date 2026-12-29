@@ -10,8 +10,8 @@ lifecycle for Quarkus.
 
 **What earlier epics must not do, so that this one stays possible.** `zenbpm-client` and `zenbpm-core` use no
 Spring type, no reflection beyond Jackson's, and no static state. Their dependencies on gRPC and Jackson are
-declared without versions that Quarkus would have to fight; the VanillaBP adapter pins gRPC and protobuf to the
-older of the versions the two platforms manage (its decision 61).
+declared without versions that Quarkus would have to fight; `zenbpm-client` opens its channel
+with `Grpc.newChannelBuilder`, which takes whichever transport the classpath offers.
 
 ## F13.1 Extension
 
@@ -36,8 +36,9 @@ older of the versions the two platforms manage (its decision 61).
 
 **Instructions**
 
-1. Register the DTOs for reflection; check the gRPC stubs in a native build.
-2. Decide whether native support is promised or best effort.
+1. Exclude `grpc-netty-shaded` from the extension and depend on `grpc-netty` and `quarkus-netty`: the shaded transport does not build into a native image (VanillaBP adapter decision 61).
+2. Register the DTOs for reflection; check the gRPC stubs in a native build.
+3. Decide whether native support is promised or best effort.
 
 **Tests**
 

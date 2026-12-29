@@ -5,7 +5,7 @@
 **Done when.** A waiting instance is moved on by a correlated message, a process is started by message and its
 instance id returned, and `sendSignal` fails as documented.
 
-**Contract references.** D25, D26, D27, D38. G1, G6, G7.
+**Contract references.** D7, D25, D26, D27, D38. G1, G6, G7, G25, G28, G29.
 
 **Model to follow.** `CorrelationApiImpl.kt`, `SignalApiImpl.kt` and `StartProcessApiImpl.kt` of the Camunda 8
 adapter. Its `MessageStartInstanceResolver.kt` has no counterpart here, because the engine's answer names the
@@ -34,13 +34,16 @@ instance.
 
 **Instructions**
 
-1. Map `404` to `NoMatchingSubscriptionException` (D25).
+1. Map `404` to `NoMatchingSubscriptionException` (D25), whose text says that a failed step behind the message gives the same answer. Map `201` without an `outcome` to `MessageNotConsumedException`.
 2. Implement `correlation.retry-window`: repeat a `404` with a pause until the window closes.
 3. When the answer says `started`, log a warning and complete the future (D25).
 
 **Tests**
 
 - Without a window: correlating before the instance waits fails the future. This measures G6.
+- A message that an instance takes and whose next step fails: the future fails, and the instance has taken the message. This measures G25.
+- Unit: `201` without a body fails the future, also with a window, and one request was sent.
+- Two instances that wait for the same name and key: the second is `failed`. This measures G28.
 - With a window: the same call succeeds when the instance reaches its wait state within the window.
 - A key that matches nothing, with a start event of the same message name deployed, starts a new instance, completes the future and logs a warning that names the instance. This measures G7 and is the evidence for the warning on the reference page.
 
@@ -52,18 +55,19 @@ instance.
 
 **Instructions**
 
-1. For `StartProcessByMessageCmd`: `POST /messages` without a correlation key. Publications are not serialised (D38).
+1. For `StartProcessByMessageCmd`: `POST /messages` without a correlation key. Publications are not serialised (D38) and never repeated (D7). Refuse the restriction `businessKey` (D22).
 2. Map `404` to a permanent error whose text names the message and does not guess the cause (D38).
 
 **Tests**
 
 - An instance of the process with that start message exists after the call.
 - An unknown message name fails the future.
+- A business key is refused. This measures G29.
 - Fifty starts of one message name from parallel threads start fifty instances. v1.11.0 started seven; the test keeps the fix of G8 from being lost when the pin moves.
 
 ### S5.2.2 Return the started instance
 
-- [ ] **Depends on:** S5.2.1. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).
+- [ ] **Depends on:** S5.2.1; its first test also needs S4.1.3. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).
 
 **Instructions**
 
@@ -75,13 +79,13 @@ instance.
 - The returned `instanceId` is the key of the started instance, also for fifty parallel starts of the same message, and equals the instance id on the instance's first task.
 - The instance has the payload of the command and no other variable.
 - A message that only a waiting instance without a correlation key takes fails the future and names that instance.
-- Unit: an answer without a body fails the future, and the text says that the message was accepted.
+- Unit: an answer without a body fails the future, and the text says that the outcome is unknown.
 
 ## F5.3 Signals
 
 ### S5.3.1 Signal refusal
 
-- [ ] **Depends on:** S1.3.1.
+- [ ] **Depends on:** S3.1.1.
 
 **Instructions**
 
@@ -91,4 +95,4 @@ instance.
 **Tests**
 
 - Unit: the future fails with the exception.
-- Engine: a model with a signal catch event is refused at deployment. This measures G1.
+- Engine: a model with a signal catch event is refused at deployment; one with a signal start and a signal end event deploys and runs. This measures G1.

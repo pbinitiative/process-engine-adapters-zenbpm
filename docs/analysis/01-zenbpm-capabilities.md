@@ -1,7 +1,7 @@
 # 01. What ZenBPM offers a client
 
-Read from the engine at v1.11.0, commit `b04e7d0f`, and revised on 2026-12-28 for the changes up to the pinned
-commit `cb4b5592`. Each statement names its source.
+Read from the engine at v1.11.0, commit `b04e7d0f`, and revised on 2026-12-28 and 2026-12-29 for the changes up to the
+pinned commit `a1c174fe`. Each statement names its source.
 
 ## 1. Transports
 
@@ -50,7 +50,8 @@ numbers that carry their partition (`zenbpm/pkg/zenflake/snowflake.go`). A leade
 
 All of them: `zenbpm/openapi/api.yaml`, the last two `zenbpm/openapi/system.yaml`.
 
-The adapter does not need: archive and delete of definitions, cancel, `POST /modify/process-instance`,
+The testing module also uses `POST /process-instances/{key}/cancel`. The adapter does not need: archive and delete
+of definitions, `POST /modify/process-instance`,
 statistics, child processes, event subscriptions, `POST /jobs/{key}/retries`, `POST /incidents/{key}/resolve`,
 decision instances.
 
@@ -64,13 +65,13 @@ One bidirectional call, `JobStream` (`zenbpm/pkg/zenclient/proto/zenbpm.proto`),
 | Identify | gRPC metadata `client_id` (`zenbpm/internal/cluster/jobmanager/server.go`). Without it the server makes one up (`zenbpm/internal/grpc/server.go`). A second client with the same id is refused (`addClient` in `zenbpm/internal/cluster/jobmanager/client.go`). |
 | Subscribe | `StreamSubscriptionRequest` with `job_type`, `TYPE_SUBSCRIBE`, `lock_duration_ms`, `max_active_jobs`. One request per job type. There is no subscription to all types. |
 | Unsubscribe | the same request with `TYPE_UNSUBSCRIBE` |
-| Receive | the server pushes `WaitingJob` messages, in turn across the clients of a type. A pushed job is locked to its client until `lock_until`. |
+| Receive | the server pushes `WaitingJob` messages, in turn across the clients of a type, the oldest job first. A pushed job is locked to its client until `lock_until`. |
 | Complete | `JobCompleteRequest` on the stream, or `POST /jobs/{key}/complete` |
-| Fail | `JobFailRequest` on the stream, or `POST /jobs/{key}/fail`. An `error_code` makes it a BPMN error. `retries`, `retry_backoff_ms` and `delivery_token` are optional. |
-| Extend lock | `JobExtendLockRequest` on the stream, or `POST /jobs/{key}/extend-lock` |
+| Fail | `JobFailRequest` on the stream, or `POST /jobs/{key}/fail`. An `error_code` makes it a BPMN error. `retries`, `retry_backoff_ms` and `delivery_token` are optional. Over REST the lock is released, and the backoff kept, only when the request names the stream's `clientId` or the `deliveryToken` (tried). |
+| Extend lock | `JobExtendLockRequest` on the stream, or `POST /jobs/{key}/extend-lock` with the `clientId`. Without a `deliveryToken` it extends whichever delivery the client holds. |
 
 Limits and defaults (`zenbpm/docs/reference/jobs.md`): the lock is 30 seconds by default and 24 hours at most;
-`max_active_jobs` is 10 by default and 1000 at most.
+`max_active_jobs` is 10 by default and 1000 at most, counted per client, job type and partition leader.
 
 What a `WaitingJob` carries: `key`, `instance_key`, `type`, `element_id`, `element_type`, `input_variables`,
 `headers`, `created_at`, `lock_until`, `retries`, `attempt`, `delivery_token`, `listener_event_type`.
@@ -79,12 +80,15 @@ What it does not carry: the process definition key, the `bpmnProcessId`, the ele
 that owns a sub-process. The REST `Job` adds `elementInstanceKey`, `state`, `assignee` and the retry fields, and
 still lacks the definition data.
 
-Three properties of the lock matter to a client:
+Five properties of the lock matter to a client:
 
 - Locks are kept in the memory of the partition leader. After a leader change every locked job is pushed again
   (`zenbpm/docs/reference/jobs.md`).
-- A locked job counts against `max_active_jobs` of its client and type until the lock lapses
-  (`zenbpm/internal/cluster/jobmanager/server.go`).
+- The locks of a client are dropped the moment its stream ends, and the jobs are handed out again at once
+  (`removeClient` in `zenbpm/internal/cluster/jobmanager/server.go`; tried).
+- A locked job counts against `max_active_jobs` of its client and type until it is completed or failed or the lock
+  lapses (`zenbpm/internal/cluster/jobmanager/server.go`).
+- The lock of a terminated job stays until it lapses, and it can still be extended (tried).
 - The stream never pushes a job that was terminated. A client learns of a termination only by asking.
 
 ## 4. Jobs, retries and errors
@@ -93,7 +97,10 @@ Three properties of the lock matter to a client:
   so `zeebe:taskDefinition` and `zenbpm:taskDefinition` both work (`zenbpm/docs/reference/bpmn/bpmn-engine.md`).
 - Retries come from the model, else from `jobs.defaultRetries`, which is 1 (`zenbpm/internal/config/config.go`).
   With one attempt, the first failure without an error code is an incident.
-- A fail request may set the remaining retries and a backoff. A `delivery_token` makes a repeated failure
+- A fail request may set the remaining retries and a backoff in whole seconds. Without a count the engine takes one
+  retry off. Without a backoff the model's
+  `retryBackoff` decides, else `jobs.defaultRetryBackoff`. Every failure without an error code raises `attempts` and
+  is kept in the job's failure history, also one that leaves the retries unchanged. A `delivery_token` makes a repeated failure
   harmless (`zenbpm/docs/reference/jobs.md`).
 - A fail request with an error code is caught by an error boundary event or an error event sub-process. If
   nothing catches it, the engine raises an incident. The caught job ends in state `terminated`.
@@ -136,6 +143,9 @@ What happens (`zenbpm/internal/cluster/node.go`, `PublishMessage` and the functi
 A message start event starts an instance for every message, also for messages that arrive together. A receive task
 that starts instances has one active instance at a time; until it ends, further messages are answered `404`.
 
+One subscription is active for a message name and correlation key at a time. A second instance that waits for the
+same pair ends in state `failed` (tried).
+
 There is no buffering, no time to live, no message id and no duplicate detection. A message published before its
 subscription exists is lost, and the caller gets `404`.
 
@@ -160,7 +170,8 @@ element comes from `zenbpm:subscription correlationKey` on the `bpmn:message`.
   their own variables and a `parentProcessInstanceKey`. The row's `processType` is `subprocess`, `multiInstance`
   or `callActivity`; a started instance is `default` (`zenbpm/openapi/api.yaml`, `ProcessInstanceProcessType`).
 - A new scope starts with a copy of its parent's variables (`NewVariableHolder` in
-  `zenbpm/pkg/bpmn/runtime/varholder.go`).
+  `zenbpm/pkg/bpmn/runtime/varholder.go`). An iteration of a multi-instance element does not: its job holds the item
+  and the mapped inputs only (`zenbpm/pkg/bpmn/multi_instance.go`; tried).
 - There are no variables local to a task beyond the job's input variables.
 
 ## 8. Deployment and start
@@ -171,7 +182,9 @@ element comes from `zenbpm:subscription correlationKey` on the `bpmn:message`.
 - A start takes `bpmnProcessId` (latest version) or `processDefinitionKey`, `variables`, and an optional
   `businessKey`. It runs until the instance waits or ends and answers with the instance: `key`, `state`,
   `variables`, `activeElementInstances`.
-- A start at chosen elements takes the definition key only.
+- A start at chosen elements takes the definition key only, and no business key.
+- A start by definition whose first step fails is answered `201` with an instance in state `failed`. A start at an
+  element or by message in the same case is answered `404` or `500`, although the instance is stored (tried).
 
 ## 9. BPMN coverage
 
@@ -179,7 +192,7 @@ From `zenbpm/docs/reference/bpmn/supported-elements/index.mdx` and `zenbpm/pkg/b
 
 | Supported | Not supported |
 |---|---|
-| none, message and timer start events | signal events of every kind |
+| none, message and timer start events | signal catch, throw and boundary events (a signal start or end event deploys and runs as a plain one, tried) |
 | message, timer and link intermediate events | escalation, conditional, compensation and cancel events |
 | message, timer and error boundary events | script task, plain `bpmn:task` (deployment fails) |
 | service, user, send, receive, manual and business rule tasks | complex gateway, loop marker, ad-hoc sub-process |

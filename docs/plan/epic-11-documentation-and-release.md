@@ -34,7 +34,7 @@ the VanillaBP adapter (`bin/release.sh`, its decisions 65, 66 and 75).
 **Instructions**
 
 1. `docs/quickstart-zenbpm.md`: start the engine, add the starter, set the properties, deploy, start, handle a task.
-2. `docs/testing-zenbpm.md`: the testing dependency, the qualifier, what is and is not supported, what `timePasses` moves and what it does not (G20), the skipped contract scenario.
+2. `docs/testing-zenbpm.md`: the testing dependency, the qualifier, what is and is not supported, what `timePasses` moves and what it does not (G20), that a context cancels the instances it started, the skipped contract scenario.
 3. Rewrite the repository README: purpose, compatibility table (adapter version, ZenBPM version, API version), usage, links.
 
 **Tests**

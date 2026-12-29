@@ -13,19 +13,19 @@ requests of the example, and sees a process run to its end.
 
 ### S10.1.1 Port the example
 
-- [ ] **Depends on:** S7.2.1.
+- [ ] **Depends on:** S7.2.1; the scenario tests also need S8.1.2.
 
 **Instructions**
 
-1. Copy `java-common-fixture` unchanged where possible: its ports, handlers and lifecycle bindings use only the API.
+1. Copy `java-common-fixture`: its ports, handlers and lifecycle bindings use only the API. Its signal step cannot run here (G1): `WorkflowAdapter` sends a signal, and `SimpleProcessTest` tests it. Replace the signal by a second message in the model, the adapter class, the test and the request file.
 2. Create `java-zenbpm` from `java-c8`: the starter dependency, `application.yml` with the adapter's properties, and the process model with `zenbpm:` extension elements.
-3. Where the Camunda 8 model uses something ZenBPM lacks (a signal, candidate groups), change the model and list the change in the example's README. Declare output mappings on every task whose result the process uses (D13), and list that as well.
+3. Where the Camunda 8 model uses something ZenBPM lacks (the signal, candidate groups), change the model and list the change in the example's README. Declare output mappings on every task whose result the process uses (D13), and list that as well.
 4. Port the JGiven scenario tests on `zenbpm-testing`.
 
 **Tests**
 
 - The scenario tests pass against the engine container.
-- The diff between the two `java-common-fixture` copies is empty or explained in the README.
+- The diff between the two `java-common-fixture` copies is explained in the README: the signal step, and nothing else that is not listed.
 
 ### S10.1.2 Compose file and requests
 
@@ -34,7 +34,7 @@ requests of the example, and sees a process run to its end.
 **Instructions**
 
 1. A `docker-compose.yaml` with one ZenBPM node at the pinned image, and optionally the ZenBPM UI.
-2. The `.http` request file of the Camunda 8 example, adjusted.
+2. The `.http` request file of the Camunda 8 example, with the signal request replaced as in S10.1.1.
 3. A README: start, run, what to look at in the UI.
 
 **Tests**
@@ -54,3 +54,4 @@ requests of the example, and sees a process run to its end.
 
 - The annotated worker receives and completes a task, with its result as a process variable.
 - A worker that throws a `BpmnErrorOccurred` ends the task with a BPMN error.
+- Twice as many waiting tasks as handler threads all complete. The worker waits for its own completion inside the handler (D39).

@@ -15,13 +15,13 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 
 ### S8.1.1 Test initializer
 
-- [ ] **Depends on:** S4.2.1, S1.2.1.
+- [ ] **Depends on:** S1.2.1, S4.3.1, S5.2.2, S6.1.1. The user-task completion and modification APIs join as S6.2.1 and S6.3.2 are done.
 
 **Instructions**
 
 1. Implement `ZenBpmProcessTestInitializer` (qualifier `zenbpm`) and register it under `META-INF/services`.
-2. Implement `ZenBpmProcessTestContext`: start or reuse the engine container, build the client, the APIs and both deliveries, open the stream; close them in `close()`.
-3. `ProcessTestCapabilities`: `supportsTimeTravel()` is `true` for the container; `timePasses` calls `POST /system/v1/timers/advance` (D33). Round the duration up to whole seconds; make no call for zero. A `403` fails the test with a text that names `CLUSTER_ENGINE_TEST_MODE`.
+2. Implement `ZenBpmProcessTestContext`: start or reuse the engine container, build the client, the APIs and both deliveries, open the stream; close them in `close()`. Remember the instances started through the context and cancel those still active in `close()`, so that a scenario leaves no task to the next (D33).
+3. `ProcessTestCapabilities`: `supportsTimeTravel()` is `true` for the container; `timePasses` calls `POST /system/v1/timers/advance` (D33). Round the duration up to whole seconds; make no call for zero; refuse a negative one. A `403` fails the test with a text that names `CLUSTER_ENGINE_TEST_MODE`.
 4. Settings from the initializer request: image, poll interval, an address of an engine that already runs, and whether that engine runs in test mode; without that setting `supportsTimeTravel()` is `false` for it.
 
 **Tests**
@@ -30,6 +30,7 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 - A test against an already running engine works without a container.
 - After `timePasses(5 minutes)` an instance that waited for a five-minute timer has moved on, without a wait in the test.
 - On an engine without the test mode, `timePasses` fails and names the setting.
+- After `close()`, no instance the context started is active.
 
 ### S8.1.2 Query and assert APIs
 
@@ -37,21 +38,22 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 
 **Instructions**
 
-1. `ZenBpmQueryApi`: `findUserTasks` and `findExternalTasks` over `GET /jobs`; `getProcessInformation` over the instance.
-2. `ZenBpmAssertApi`: waiting element from `activeElementInstances`; passed elements from the history; finished from the state; incidents from the incident list. Every assertion repeats until the polling deadline of the test configuration.
-3. `ZenBpmPayloadApi`: process and task payload from the instance's variables.
+1. `ZenBpmQueryApi`: `findUserTasks` and `findExternalTasks` over `GET /jobs`, only for instances the context started and the instances those called; `getProcessInformation` over the instance.
+2. `ZenBpmAssertApi`: waiting element from `activeElementInstances`; passed elements from the history; finished from the state; incidents from the incident list. Every assertion repeats until the polling deadline of the test configuration. A selection fails when it finds no task and when it finds more than one. Read the history as a whole, every page, and sort it by `createdAt` and then by key: the engine sorts by time only, and a start event and the flow behind it often share a millisecond (tried).
+3. `ZenBpmPayloadApi`: `updateProcessPayload`, `getProcessPayload` and `getTaskPayload`; a task's payload follows D20. After a write, read until the change is visible: the contract requires it before the call returns, and the node asked may lag behind (G23).
 4. Walk into sub-process rows where an assertion names an element inside one.
 
 **Tests**
 
 - On a process with a known path: each assertion holds where it should and fails where it should.
-- `processHasPassedInOrder` fails on the wrong order.
+- `processHasPassedInOrder` fails on the wrong order, and holds on a path longer than one page.
+- A selection with two matching tasks fails.
 
 ## F8.2 Contract
 
 ### S8.2.1 Contract: external task, user task, assignment
 
-- [ ] **Depends on:** S8.1.2, S6.3.2.
+- [ ] **Depends on:** S8.1.2, S4.2.2, S6.2.1, S6.3.2.
 
 **Instructions**
 
@@ -61,16 +63,16 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 
 **Tests**
 
-- `ExternalTaskCompatibilitySuite`, `UserTaskProcessCompatibilitySuite` and `UserTaskAssignmentCompatibilitySuite` pass.
+- `ExternalTaskCompatibilitySuite`, `UserTaskProcessCompatibilitySuite` and `UserTaskAssignmentCompatibilitySuite` pass, with their scenarios in either order, and twice in a row on one engine.
 
 ### S8.2.2 Contract: alternate starts, message and signal, timer
 
-- [ ] **Depends on:** S8.2.1, S5.2.2. The answer to question 13 decided that the contract may split.
+- [ ] **Depends on:** S8.2.1, S3.2.2, S5.2.2. The answer to question 13 decided that the contract may split.
 
 **Instructions**
 
 1. `AlternateStartCompatibilitySuite`: run both scenarios. Measure whether a start message can be published right after its deployment; if not, add a wait to the testing module's deployment, as the Camunda 8 adapter's ADR 0001 does, and record it as a gap.
-2. `MessageAndSignalCompatibilitySuite`: its model continues from the message to a signal catch event, which does not deploy. Run the message scenario with a model whose second wait state is a second message catch event, and say so in the fixture and on the testing page. Disable the signal scenario by overriding it, naming gap 1. Propose upstream to split the suite (question 13).
+2. `MessageAndSignalCompatibilitySuite`: its model continues from the message to a signal catch event, which does not deploy. Run the message scenario with a model whose second wait state is a second message catch event, and say so in the fixture and on the testing page. Skip the signal scenario with a JUnit `ExecutionCondition` on the runner that matches the method's name and gives gap 1 as its reason; the suite's test methods are final and cannot be overridden. Propose upstream to split the suite (question 13).
 3. `TimerCompatibilitySuite`: run it unchanged, not in parallel with other tests on the same engine (D33).
 4. Write the exclusions into the testing page, each with its gap.
 

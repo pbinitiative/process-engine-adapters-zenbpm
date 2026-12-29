@@ -11,7 +11,7 @@ draft decisions, the known deviations and gaps, and the implementation roadmap. 
 |---|---|
 | Home | `github.com/pbinitiative/process-engine-adapters-zenbpm` |
 | Process Engine API | 1.8 |
-| ZenBPM | branch `feature/process-engine-api-enablement`, commit `cb4b5592`; a release that contains it is needed before the adapter is released |
+| ZenBPM | branch `feature/process-engine-api-enablement`, commit `a1c174fe`; a release that contains it is needed before the adapter is released |
 | Language | Kotlin, JVM 17 |
 | Runtime | Spring Boot first; Quarkus later |
 | Modelled on | [process-engine-adapters-camunda-8](https://github.com/bpm-crafters/process-engine-adapters-camunda-8) |
@@ -24,7 +24,7 @@ draft decisions, the known deviations and gaps, and the implementation roadmap. 
 - Correlating messages.
 - Subscribing to service tasks, completing them, failing them, and ending them with a BPMN error.
 - Subscribing to user tasks, completing them, ending them with a BPMN error, and changing their assignee and payload.
-- Evaluating decisions.
+- Evaluating decisions, also those whose result is a list or a single value.
 
 ## What it will not offer, because the engine has no counterpart
 

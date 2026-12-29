@@ -25,14 +25,17 @@ G*n* points to [../architecture/03-deviations-and-gaps.md](../architecture/03-de
 | E12.8 | *Done, #1009.* A test-only call that advances the waiting timers by a duration, refused unless the engine runs in a test mode (design C of question 6) | G20 | the timer contract suite; fast timer tests | none |
 | E12.9 | Tenants | G2 | tenant restrictions | none |
 | E12.10 | Authentication and TLS | G3 | secured deployments without a proxy | E13.9 |
+| E12.11 | An error of a step behind a start or a message is not the answer to that start or message; the answer names the instance, as a start by definition does | G25 | an application knows whether to repeat | none; its GAPS 29 |
+| E12.12 | The lock of a job is dropped when the job is terminated, and an extension is refused | G26 | saves one read per open task and round; frees the slot at once | none; its decision 40 |
+| E12.13 | *Done, #1011.* The result of a decision is passed on as it is, also when it is a list or a bare value (question 18) | G27 | `COLLECT` tables | none; its GAPS 34 is about the shape |
 
 ## Done, in a branch
 
-On 2026-12-28 four changes were merged into the engine's branch `feature/process-engine-api-enablement`: E12.1
-(#1006), E12.8 (#1009), and two that had no item here, the fix for lost start messages (#1007, question 8) and the
+On 2026-12-28 five changes were merged into the engine's branch `feature/process-engine-api-enablement`: E12.1
+(#1006), E12.8 (#1009), E12.13 (#1011), and two that had no item here, the fix for lost start messages (#1007, question 8) and the
 documented way to clear an assignee (#1008, question 3). What remains is not work of this plan but a condition for
 releasing the adapter: the branch has to be merged into the engine's `main` and released (D6). CI runs only for
-pull requests to `main`, so the engine's full checks see the four changes there for the first time.
+pull requests to `main`, so the engine's full checks see the five changes there for the first time.
 
 ## Order of value
 
@@ -41,7 +44,8 @@ pull requests to `main`, so the engine's full checks see the four changes there 
    neither is filed until that changes; the adapter polls meanwhile.
 2. **E12.4.** Saves one read per process instance.
 3. **E12.7.** Brings the correlation of messages closer to Camunda 8.
-4. **E12.9, E12.10.** Larger engine features with reasons beyond this adapter.
+4. **E12.12, E12.11.** Small corrections, found by the review of 2026-12-28.
+5. **E12.9, E12.10.** Larger engine features with reasons beyond this adapter.
 
 E12.5 is not in this order. The maintainers hold the rule on purpose, and the adapter follows it (question 5,
 D13).
@@ -62,6 +66,9 @@ E12.6 is not in this order either: signals are not planned in ZenBPM (question 7
 | E12.8 | done: `timePasses` uses the call; `supportsTimeTravel()` is `true`; the timer suite runs | D33 extended |
 | E12.9 | pass `tenantId` to the engine instead of ignoring it | D27 |
 | E12.10 | credentials in the client | D34 |
+| E12.11 | drop the "an instance may exist" text; let the retry window repeat safely | D7, D23, D25, D38 |
+| E12.12 | drop the read of the lock keeper | D9 |
+| E12.13 | done: lists and bare values are mapped, and S9.1.2 tests them against the engine | D29 extended |
 
 ## Shape of a proposal
 

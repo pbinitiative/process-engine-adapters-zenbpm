@@ -4,7 +4,7 @@
 
 **Done when.** A test deploys a model and starts it through the API, and the returned ids are the engine's keys.
 
-**Contract references.** D22, D23, D27, D28. G18, G19.
+**Contract references.** D7, D22, D23, D27, D28, D41. G18, G19, G25, G29.
 
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-core/.../deploy/DeploymentApiImpl.kt`
 and `.../process/StartProcessApiImpl.kt`.
@@ -19,7 +19,7 @@ and `.../process/StartProcessApiImpl.kt`.
 
 1. Implement `DeploymentApiImpl.deploy`: require at least one resource; ignore a tenant (D27); refuse any resource that is neither `.bpmn` nor `.dmn` before the first call; send `.bpmn` resources one by one in order. `.dmn` follows in S9.1.1 and is refused until then.
 2. Return `DeploymentInformation` with the definition keys joined by commas, `deploymentTime = null`, `tenantId = null`.
-3. Run on the adapter's executor and complete the future when the last call has answered.
+3. Run on the command executor (D39) and complete the future when the last call has answered. Set up the handling of `ExecutionMode` here, for every API: `PREFLIGHT_CHECK` is refused before the first call (D41).
 
 **Tests**
 
@@ -27,6 +27,8 @@ and `.../process/StartProcessApiImpl.kt`.
 - Deploying the same resource twice returns the same key.
 - A bundle whose second resource is invalid fails, and the first resource is deployed. This measures G18.
 - A command with a tenant is deployed as one without, and `DeploymentInformation.tenantId` is `null`.
+- A command with `PREFLIGHT_CHECK` is refused and no request reaches the engine.
+- Deploying version 1 again after version 2 makes it the latest once more; with version tags it does not. This measures the limit in D28.
 
 ## F3.2 Start
 
@@ -45,6 +47,7 @@ and `.../process/StartProcessApiImpl.kt`.
 - The returned `instanceId` is found by `GET /process-instances/{key}`, with the payload as variables and the business key.
 - An unknown definition key fails the future with a permanent error.
 - A `tenantId` restriction is accepted and changes nothing: the instance starts as without it.
+- A process whose first step fails: the future completes with the instance's id, and a warning is logged.
 
 ### S3.2.2 Start at an element
 
@@ -53,10 +56,13 @@ and `.../process/StartProcessApiImpl.kt`.
 **Instructions**
 
 1. For `StartProcessByDefinitionAtElementCmd`: read the latest definition of the `bpmnProcessId`, then `POST /modify/start-process-instance` with the element id (D23).
-2. Refuse `StartProcessByMessageAtElementCmd` and any unknown command with `IllegalArgumentException`.
+2. Refuse the restriction `businessKey` for this command (D22, G29). Take the `bpmnProcessId` of the meta from the command; the answer lacks it.
+3. Refuse `StartProcessByMessageAtElementCmd` and any unknown command with `IllegalArgumentException`.
 
 **Tests**
 
 - The history of the started instance begins at the chosen element.
 - After a second version is deployed, the start uses the second version.
 - An unknown element id fails the future.
+- A start at an element with a business key is refused.
+- A chosen element that fails at once: the future fails, its text says that an instance may exist, and one instance is in the engine. This measures G25.

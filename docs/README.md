@@ -2,7 +2,8 @@
 
 These documents plan an adapter from the bpm-crafters Process Engine API to ZenBPM. They were written on
 2026-12-13, before any code. Nothing of the adapter is implemented. On 2026-12-28 they were revised for the engine
-branch that carries the four engine changes this plan asked for.
+branch that carries the engine changes this plan asked for, and corrected after independent reviews and
+trials against that engine. On 2026-12-29 the pin moved to the commit that carries the fifth change. Passages changed by the review say so.
 
 ## Reading order
 
@@ -45,12 +46,12 @@ branch that carries the four engine changes this plan asked for.
 | | |
 |---|---|
 | Branch | `feature/process-engine-api-enablement` of `pbinitiative/zenbpm` |
-| Commit | `cb4b5592bd911b2ec1562aac504229b31924a5cf` (2026-12-28) |
+| Commit | `a1c174fe0ba20c19ae63fa77334af8fe79d8f7a2` (2026-12-28) |
 | Release | none contains it yet; the engine reports the version `v1.11.0` all the same |
 | Image | none is published; it is built from the commit (decision 6) |
 
 Until 2026-12-28 the plan was written against v1.11.0, commit `b04e7d0fa7f152325dfa26d0525547333e529540`. Statements
-that name `b04e7d0f` were read there. Between the two commits lie four pull requests, made for this adapter and
+that name `b04e7d0f` were read there. Between the two commits lie five pull requests, made for this adapter and
 merged into the branch, and 14 commits of `main` that change documentation, dependencies and the moment the
 stream sends its headers.
 
@@ -60,8 +61,10 @@ stream sends its headers.
 | [#1007](https://github.com/pbinitiative/zenbpm/pull/1007) | every start message answered `201` has started an instance | 8 | G8 |
 | [#1008](https://github.com/pbinitiative/zenbpm/pull/1008) | a null or empty assignee clears the assignee, documented | 3 | G11, in part |
 | [#1009](https://github.com/pbinitiative/zenbpm/pull/1009) | a test-only call that advances the waiting timers | 6 | G20, in part |
+| [#1011](https://github.com/pbinitiative/zenbpm/pull/1011) | a decision is answered with its result as it is, also a list or a bare value, and each required decision with its own | 18 | G27 |
 
-All four were tried on 2026-12-28 with the same requests against a container of v1.11.0 and one of this commit:
+The first four were tried on 2026-12-28 with the same requests against a container of v1.11.0 and one of commit
+`cb4b5592`, the pin of that day:
 
 | Request | v1.11.0 | `cb4b5592` |
 |---|---|---|
@@ -70,6 +73,24 @@ All four were tried on 2026-12-28 with the same requests against a container of 
 | assign with `null` | `400` | `204`, assignee cleared |
 | assign with an empty string | `204`, assignee cleared | the same |
 | advance by `PT5M` with a five-minute timer waiting | no such call | `200`, the instance has completed when the call returns; `403` without the test mode |
+
+The fifth, #1011, is the only change between `cb4b5592` and the pin, and it touches the evaluation of decisions over
+REST and nothing else. What was tried at `cb4b5592` therefore holds at the pin. #1011 itself was tried on 2026-12-29 with
+the same requests against a container of each commit:
+
+| Decision | `cb4b5592` | `a1c174fe` |
+|---|---|---|
+| `FIRST`, one unnamed output | `500` | `42` |
+| `FIRST`, several named outputs | `{"discount":20,"reason":"high"}` | the same |
+| `FIRST`, no rule matches | `null` | the same |
+| `COLLECT`, one named output | `500` | `[{"discount":10},{"discount":2.5}]` |
+| `COLLECT`, one unnamed output | `500` | `[10,2.5]` |
+| `COLLECT`, no rule matches | `500` | `[]` |
+| `COLLECT` with `SUM`, one named output | `{"discount":12.5}` | the same |
+| `COLLECT` with `SUM`, one unnamed output | `500` | `3` |
+| `RULE ORDER`, one named output | `500` | `[{"discount":20},{"discount":5},{"discount":15}]` |
+| literal expression with a string | `500` | the string |
+| required decisions over four levels | each with the output of the decision asked for | each with its own |
 
 The VanillaBP adapter stays on its own pin.
 
