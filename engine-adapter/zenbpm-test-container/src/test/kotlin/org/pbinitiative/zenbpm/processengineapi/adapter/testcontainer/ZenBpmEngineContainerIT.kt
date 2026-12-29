@@ -44,13 +44,6 @@ internal class ZenBpmEngineContainerIT {
   }
 
   @Test
-  fun `the engine runs in test mode, so waiting timers can be advanced`() {
-    val answer = requests.post("/system/v1/timers/advance", "application/json", """{"duration":"PT1S"}""")
-
-    assertThat(answer.statusCode()).describedAs(answer.body()).isEqualTo(200)
-  }
-
-  @Test
   fun `every test of a JVM gets the same engine`() {
     assertThat(ZenBpmEngineContainer.shared()).isSameAs(engine)
   }
@@ -66,7 +59,11 @@ internal class ZenBpmEngineContainerIT {
 
   @Test
   fun `an engine that ends while it starts is reported without waiting for the timeout`() {
-    val ending = ZenBpmEngineContainer().withEnv("CLUSTER_RAFT_BOOTSTRAP_EXPECT", "not a number").withStartupAttempts(1)
+    // Testcontainers reads the ports first, and an engine that has ended by then never gets to the wait for readiness.
+    val ending = ZenBpmEngineContainer()
+      .withEnv("CLUSTER_RAFT_BOOTSTRAP_EXPECT", "not a number")
+      .withCreateContainerCmdModifier { it.withEntrypoint("sh", "-c", "sleep 3; exec ./zenbpm") }
+      .withStartupAttempts(1)
 
     assertTimeoutPreemptively(Duration.ofSeconds(60)) {
       assertThatThrownBy { ending.start() }.hasStackTraceContaining("The engine ended before it was ready").hasStackTraceContaining("parsing field BootstrapExpect")

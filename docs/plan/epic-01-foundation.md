@@ -209,3 +209,38 @@ mutants, all killed: commit not compared; image not compared; README left out; a
 **Evidence.** `CitationConventionTest` (29 tests). Mutants, all killed: a missing entry ignored; another form ignored; a doubled
 number ignored; an empty repository accepted; wrapped citations not seen; the engine copies read whole, or not at all;
 workflows, POMs or scripts left out. A citation of decision 5 put into the root POM fails the build.
+
+## Answers to the reviews of E01, 2026-12-29
+
+Three independent reviews read the epic at its last story. They found no blocker. Every finding was checked again before it was
+fixed; all of them held.
+
+- *Java sources were skipped silently.* The root POM set `src/main/kotlin` and `src/test/kotlin` as the only source folders, as the
+  bpm-crafters parent does, so a class or a test in Maven's own folders for Java was neither compiled nor run, and the build was
+  green. The setting is gone; the Kotlin plugin adds its folders itself. Tried in a copy: a Java class is in the jar, a failing Java
+  test fails the build, and so does `Thread.ofVirtual()` in `src/main/java`.
+- *A cut of `TcpRelay` could hang.* An engine that leaves a connection unanswered held the thread the cut waits for, and the open
+  connections stayed open. Each connection attempt now has a thread of its own, and the cut ends it. Test: "a cut does not wait for a
+  connection the engine leaves unanswered".
+- *Connections opened while the relay swallows were kept* after the client had closed them. Test: "a connection opened while the
+  relay swallows is let go when the client closes it". Both faults are in the original as well.
+- *A waiting run on `main` could be dropped* by the next push, because GitHub keeps one waiting run per concurrency group. Each run
+  on `main` is now a group of its own.
+- *The test of an engine that ends at once depended on some 50 ms*, and failed in 2 of 30 runs under load. The engine of that test now
+  ends after three seconds; six of six runs passed with twice as many busy threads as processors.
+- *In the starter, Spring Boot's BOM decided the versions of Kotlin (2.3.21) and JUnit (6.0.3).* The starter imports the root's BOMs in
+  front of it; its effective POM now names 2.4.21 and 6.1.3.
+- *The citation check let "story", "epic", "issue" and plurals pass.* The patterns cover them.
+- *A test moved the timers of the shared engine.* It is now part of `EngineRestartIT`, which has an engine of its own.
+- *Three rules had no test.* `SourceFileConventionsTest` refuses the switch that skips tests without Docker. The new
+  `ModelConventionTest` holds every model to its diagram and to `incoming` and `outgoing`.
+- *`restart()` read the new ports once.* It now repeats that until they are mapped, as Testcontainers does. Nobody has seen it fail,
+  so no test shows the difference.
+- *Decision 36 promised the header check for every source file.* It is for Kotlin and Java, and the entry says so.
+
+Mutants, all killed: the attempt on the accepting thread; an attempt the cut does not know; no reading while swallowing; connections
+left open by the cut; no wait for the accepting thread; each of the seven rules of the model check; the three new citation patterns;
+the check for skipped tests.
+
+`TZ=Etc/UTC ./mvnw clean verify` on JDK 21 (eight projects) and on Temurin 17 (six): green, 27 unit tests and 8 engine tests in
+`zenbpm-test-container`, 64 tests in `adapter-testing`, none skipped.

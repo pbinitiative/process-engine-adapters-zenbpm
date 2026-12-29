@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # On a pull request the newest commit wins. On main every commit keeps its own answer.
-  group: checks-${{ github.ref }}
+  # On a pull request the newest commit wins. On main every commit keeps its own answer, so each run there is a group of its
+  # own: in a shared one GitHub drops a run that still waits as soon as the next one comes.
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

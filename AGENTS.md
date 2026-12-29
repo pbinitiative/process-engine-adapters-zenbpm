@@ -68,8 +68,11 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   `PROCESS-ENGINE-ZENBPM-nnn`. An id is never used for a second message. *Planned: none exists yet.*
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
-- Versions are managed in the root POM. The root POM declares no `<dependencies>` and a module no `<resources>`; both
-  have their reason beside them.
+- Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for the
+  module's JVM.
+- Versions are managed in the root POM. A module that imports a BOM of its own, as the starter does with Spring Boot's, imports
+  the root's BOMs in front of it; Maven would prefer the module's otherwise.
+- The root POM declares no `<dependencies>` and a module no `<resources>`; both have their reason beside them.
 
 Every Kotlin and Java file starts with one of four headers. `SourceFileConventionsTest` fails the build on any other
 beginning, and on a wildcard import.
@@ -117,15 +120,16 @@ Ported from the VanillaBP adapter, from a file whose header names Phactum:
 
 A file of another origin needs a header of its own in the check, and its origin in `NOTICE`.
 
-Every `.bpmn` file carries its diagram. After writing or changing a model by hand run `bin/add-bpmn-diagram.py <file>`. Give each
+Every `.bpmn` file carries its diagram, and `ModelConventionTest` holds it to that. After writing or changing a model by hand run `bin/add-bpmn-diagram.py <file>`. Give each
 flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
-model without them deploys, and its instance fails at the start event (tried on 2026-12-29 at the pinned commit).
+model without them deploys, and its instance fails at the start event (tried on 2026-12-29 at the pinned commit). The same test
+refuses such a model.
 
 ## 5. Working agreements
 
 - **The decision log is binding.** Read [DECISIONS.md](DECISIONS.md) before changing behaviour. Code cites a decision in
   this form and no other: `see decision 36 in the repository's DECISIONS.md`. The entry has to exist. `CitationConventionTest`
-  fails the build otherwise, and on a gap, story or question cited in a source file. Documents may use the shorthands of the
+  fails the build otherwise, and on a gap, story, epic, question or issue cited in a source file. Documents may use the shorthands of the
   plan.
 - **[GAPS.md](GAPS.md) holds what the engine does not carry.** A row enters with the story that measures it.
 - **A decision is replaced only after asking the owners.** The old entry stays and names its successor; the new one takes

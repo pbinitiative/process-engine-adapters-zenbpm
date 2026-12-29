@@ -12,7 +12,7 @@ import java.io.IOException
 internal class EngineRestartIT {
 
   @Test
-  fun `a restarted engine still has its instances and jobs, and a relay reaches it at the old address`() {
+  fun `a restarted engine still has its instances, jobs and test mode, and a relay reaches it at the old address`() {
     ZenBpmEngineContainer().use { engine ->
       engine.start()
       TcpRelay.to(engine.restAddress.removePrefix("http://")).use { relay ->
@@ -30,6 +30,9 @@ internal class EngineRestartIT {
 
         assertThat(engine.containerId).isEqualTo(container)
         assertThat(activeJob(throughRelay)).isEqualTo(job)
+        // Here and not on the shared engine, because the call moves the timers of every test.
+        val advanced = throughRelay.post("/system/v1/timers/advance", "application/json", """{"duration":"PT1S"}""")
+        assertThat(advanced.statusCode()).describedAs("the engine is in test mode: %s", advanced.body()).isEqualTo(200)
       }
       engine.stop()
       assertThat(engine.containerInfo).describedAs("nothing of a stopped engine is remembered").isNull()

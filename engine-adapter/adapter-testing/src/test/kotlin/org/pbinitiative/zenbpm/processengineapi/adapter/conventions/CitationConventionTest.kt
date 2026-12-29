@@ -60,7 +60,8 @@ internal class CitationConventionTest {
   @ValueSource(
     strings = [
       "see decision #", "see decision # in DECISIONS.md", "Decision # says so", "see decisions # and 8 in the repository's DECISIONS.md",
-      "VanillaBP adapter decision\n * #", "see D#", "GAPS #", "gap #", "question #", "G#", "E0#", "E#.2", "F1.#", "S1.3.#",
+      "VanillaBP adapter decision\n * #", "see D#", "GAPS #", "gap #", "gaps # and 8", "question #", "Questions # and 8",
+      "story #", "stories # and 8", "epic #", "epics # and 8", "issue ##", "G#", "E0#", "E#.2", "F1.#", "S1.3.#",
     ]
   )
   fun `a citation in another form, or of anything else, is a violation`(text: String) {

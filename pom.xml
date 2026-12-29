@@ -179,8 +179,8 @@
   <!-- No <dependencies> here: they would become dependencies of every published artifact. -->
 
   <build>
-    <sourceDirectory>${project.basedir}/src/main/kotlin</sourceDirectory>
-    <testSourceDirectory>${project.basedir}/src/test/kotlin</testSourceDirectory>
+    <!-- The Kotlin plugin adds 'src/main/kotlin' and 'src/test/kotlin' to Maven's own folders for Java, so both are
+         compiled. A <sourceDirectory> here would replace the ones for Java, and what lies there would be skipped silently. -->
 
     <!-- A module must not declare <resources> of its own: they would replace these, and the licence with them. What
          Maven fills in goes to 'src/main/resources-filtered'. -->

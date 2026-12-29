@@ -57,6 +57,13 @@ internal class SourceFileConventionsTest {
   }
 
   @Test
+  fun `a test that is skipped without Docker is a violation`() {
+    val test = "${OWN_HEADER}package a\n\n@Testcontainers(disabledWithout${"Docker"} = true)\nclass A\n"
+
+    assertThat(SourceFileConventions.violations(test)).singleElement().asString().contains("Docker is missing")
+  }
+
+  @Test
   fun `Kotlin and Java are checked in main and in test, build output is not`() {
     write("a/src/main/kotlin/A.kt")
     write("a/src/test/java/B.java")

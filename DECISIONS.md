@@ -75,7 +75,8 @@ and pins that one by tag and digest.
 
 Behaviour of the engine is what this adapter adapts; a mock would encode guesses about it. Unit tests mock the client.
 Everything that claims engine behaviour runs against the pinned image. Without Docker those tests fail. They are not
-skipped, because a build that skipped them would look like one that proved something.
+skipped, because a build that skipped them would look like one that proved something; `SourceFileConventionsTest` refuses the
+switch of Testcontainers that would skip them.
 
 `ZenBpmEngineContainer` starts the engine, once per test JVM for all tests that take `shared()`. Nothing cleans it, so each
 test uses ids of its own. A test that stops the engine or cuts its connection takes a container of its own and puts a
@@ -95,7 +96,7 @@ closes, because a contract scenario may leave its task open and the next one sel
 
 Carried over from the VanillaBP adapter. Code cites a decision only in the form
 `see decision N in the repository's DECISIONS.md`, and `CitationConventionTest` fails the build on another form, on an entry that
-does not exist, and on a gap, story or question cited in a source file. A decision is replaced only after asking the owners.
+does not exist, and on a gap, story, epic, question or issue cited in a source file. A decision is replaced only after asking the owners.
 Every row of [GAPS.md](GAPS.md) names the engine source it rests on and the test that measured the adapter's behaviour.
 Documentation that states a behaviour names the test that holds it.
 
@@ -104,8 +105,8 @@ Documentation that states a behaviour names the test that holds it.
 The structure and parts of the code are ported from the Apache-2.0 Camunda 8 adapter, and the API's ecosystem is
 Apache-2.0 throughout. What is ported from the MIT-licensed VanillaBP adapter is pbinitiative's own code and is
 relicensed here by its owner. Some files there are adapted from the Apache-2.0 `vanillabp/camunda8-adapter`; their ports
-keep that origin and its copyright. Each source file says in its header where it comes from, and the build fails on a
-file without such a header (`SourceFileConventionsTest`).
+keep that origin and its copyright. Each Kotlin and Java file says in its header where it comes from, and the build
+fails on one without such a header (`SourceFileConventionsTest`).
 
 The copies of `api.yaml` and `zenbpm.proto`, and the classes generated from the proto, are Apache-2.0 as well, so that
 the adapter has one licence. In the engine's repository the two files are under the AGPL or the enterprise licence, and

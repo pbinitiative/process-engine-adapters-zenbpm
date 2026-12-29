@@ -8,7 +8,7 @@ import kotlin.io.path.name
 import kotlin.io.path.readText
 
 /**
- * Source files cite decisions, and nothing else that has a number: no gap, no story, no question. A citation has one form, and
+ * Source files cite decisions, and nothing else that has a number: no gap, no story, no epic, no question, no issue. A citation has one form, and
  * the decision it names is in `DECISIONS.md`. See decision 35 in the repository's DECISIONS.md.
  */
 internal object CitationConvention {
@@ -22,7 +22,7 @@ internal object CitationConvention {
   private val otherForms = listOf(
     // a decision in another form, of this log or of another project's
     Regex("""\b[Dd]ecisions?\s+\d+"""),
-    Regex("""\b(?:GAPS|[Gg]ap|[Qq]uestion)\s+\d+"""),
+    Regex("""\b(?:GAPS|[Gg]aps?|[Qq]uestions?|[Ss]tory|[Ss]tories|[Ee]pics?|[Ii]ssues?)\s+#?\d+"""),
     // the shorthands of the plan, a letter for decision, gap, epic, feature or story and its number
     Regex("""\b(?:[DG]\d{1,2}|E\d{2}|[EF]\d{1,2}\.\d{1,2}|S\d{1,2}\.\d{1,2}\.\d{1,2})\b"""),
   )

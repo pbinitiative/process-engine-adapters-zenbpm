@@ -40,6 +40,7 @@ class ZenBpmEngineContainer internal constructor(private val image: DockerImageN
   /** An engine that is not started yet. */
   constructor() : this(pinnedImage())
 
+  @Volatile
   private var infoAfterRestart: InspectContainerResponse? = null
 
   init {
@@ -81,9 +82,23 @@ class ZenBpmEngineContainer internal constructor(private val image: DockerImageN
     check(isRunning) { "Only a running engine can be restarted." }
     dockerClient.stopContainerCmd(containerId).exec()
     dockerClient.startContainerCmd(containerId).exec()
-    // Testcontainers read the ports when it created the container, and does not look again.
-    infoAfterRestart = currentContainerInfo
+    // Testcontainers read the ports when it started the container, and does not look again.
+    infoAfterRestart = infoWithPorts()
     waitUntilContainerStarted()
+  }
+
+  // Docker may answer before it has mapped the ports. Testcontainers waits for them in the same way after its own start.
+  private fun infoWithPorts(): InspectContainerResponse {
+    val deadline = Instant.now() + Duration.ofSeconds(10)
+    while (true) {
+      val info = currentContainerInfo
+      val mapped = info.networkSettings.ports.bindings.filterValues { !it.isNullOrEmpty() }.keys.map { it.port }
+      if (mapped.containsAll(listOf(REST_PORT, GRPC_PORT)) || info.state.running != true) {
+        return info
+      }
+      check(Instant.now() < deadline) { "Docker did not map the ports of the restarted engine." }
+      Thread.sleep(50)
+    }
   }
 
   override fun stop() {
@@ -145,7 +160,8 @@ class ZenBpmEngineContainer internal constructor(private val image: DockerImageN
 
 /**
  * Waits until the engine answers ready, which it does once it is the leader and its partitions are initialised. Unlike the
- * strategy of Testcontainers it notices when the container has ended, and does not wait for it any longer.
+ * strategy of Testcontainers it notices when the container has ended, and does not wait for it any longer. An engine that ends
+ * within its first moments does not get here: Testcontainers waits for the ports first, and gives up after a few seconds.
  */
 private class EngineReady : AbstractWaitStrategy() {
 

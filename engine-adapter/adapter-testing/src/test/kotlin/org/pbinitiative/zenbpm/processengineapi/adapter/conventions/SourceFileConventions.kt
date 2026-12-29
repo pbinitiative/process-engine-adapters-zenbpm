@@ -7,8 +7,9 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.conventions
 import kotlin.io.path.readText
 
 /**
- * What every Kotlin and Java file has to keep: one of the licence headers of `AGENTS.md`, and no wildcard import.
- * See decision 36 in the repository's DECISIONS.md.
+ * What every Kotlin and Java file has to keep: one of the licence headers of `AGENTS.md`, see decision 36 in the repository's
+ * DECISIONS.md; no wildcard import; and no test that is skipped where Docker is missing, see decision 33 in the repository's
+ * DECISIONS.md.
  */
 internal object SourceFileConventions {
 
@@ -36,6 +37,9 @@ internal object SourceFileConventions {
 
   private val wildcardImport = Regex("""(?m)^\s*import\s+[\w.\s]*\.\*.*$""")
 
+  // the switch of Testcontainers that turns a missing Docker into a green build, put together so that this file does not have it
+  private val skippedWithoutDocker = Regex("disabledWithout" + "Docker\\s*=\\s*true")
+
   fun violations(repository: RepositoryFiles): List<String> {
     val sources = repository.withExtension("kt", "kts", "java")
     check(sources.isNotEmpty()) { "There is no Kotlin or Java file below ${repository.root}: this check looks in the wrong place." }
@@ -45,6 +49,9 @@ internal object SourceFileConventions {
   fun violations(source: String): List<String> = buildList {
     if (headers.none { it.matchesAt(source, 0) }) {
       add("does not start with one of the licence headers of AGENTS.md")
+    }
+    if (skippedWithoutDocker.containsMatchIn(source)) {
+      add("is skipped where Docker is missing")
     }
     wildcardImport.findAll(source).forEach { add("has the wildcard import '${it.value.trim()}'") }
   }

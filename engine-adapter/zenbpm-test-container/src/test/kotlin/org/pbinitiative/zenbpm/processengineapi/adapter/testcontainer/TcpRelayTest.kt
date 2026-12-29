@@ -8,11 +8,13 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -110,8 +112,64 @@ internal class TcpRelayTest {
     }
   }
 
+  @Test
+  fun `a connection opened while the relay swallows is let go when the client closes it`() {
+    server().use { engine ->
+      TcpRelay.to(addressOf(engine)).use { relay ->
+        relay.swallow(true)
+        connect(relay).use { client ->
+          client.getOutputStream().write(1)
+          // the client's half only, so that it can still see what the relay does with the other one
+          client.shutdownOutput()
+
+          assertThat(client.isAtItsEnd()).isTrue()
+        }
+      }
+    }
+  }
+
+  /** An engine that is paused, or too busy to accept, neither takes a connection nor refuses it. */
+  @Test
+  fun `a cut does not wait for a connection the engine leaves unanswered`() {
+    server(backlog = 1).use { engine ->
+      TcpRelay.to(addressOf(engine)).use { relay ->
+        connect(relay).use { client ->
+          assertRelayed(client, engine)
+          val waiting = fillTheBacklogOf(engine)
+          connect(relay).use { unanswered ->
+            assertTimeoutPreemptively(Duration.ofSeconds(5)) { relay.cut() }
+
+            assertThat(client.isAtItsEnd()).isTrue()
+            assertThat(unanswered.isAtItsEnd()).isTrue()
+          }
+
+          // Once the engine takes connections again, that attempt must not arrive after all. TCP repeats it after a second.
+          waiting.forEach { _ -> engine.accept().close() }
+          engine.soTimeout = 2_500
+          assertThatThrownBy { engine.accept() }.isInstanceOf(SocketTimeoutException::class.java)
+          waiting.forEach(Socket::close)
+        }
+      }
+    }
+  }
+
+  // Until the operating system leaves the next connection without an answer.
+  private fun fillTheBacklogOf(engine: ServerSocket): List<Socket> = buildList {
+    repeat(20) {
+      val socket = Socket()
+      try {
+        socket.connect(engine.localSocketAddress, 500)
+        add(socket)
+      } catch (e: SocketTimeoutException) {
+        socket.close()
+        return@buildList
+      }
+    }
+    error("The operating system answers more connections than the backlog holds.")
+  }
+
   // Every blocking call has a limit: an interrupt does not end one, so JUnit could not stop a test that hangs in it.
-  private fun server() = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).apply { soTimeout = LIMIT }
+  private fun server(backlog: Int = 50) = ServerSocket(0, backlog, InetAddress.getLoopbackAddress()).apply { soTimeout = LIMIT }
 
   private fun addressOf(server: ServerSocket) = "localhost:${server.localPort}"
 

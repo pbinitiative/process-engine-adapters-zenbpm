@@ -10,13 +10,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
+import java.time.Duration
+import kotlin.concurrent.thread
 
 /**
  * Stands in for the network between a client and an engine in a test of what happens when that network, or the engine behind
@@ -32,20 +27,12 @@ import java.util.concurrent.TimeoutException
  * }
  * ```
  */
-class TcpRelay private constructor(@Volatile private var target: InetSocketAddress) : AutoCloseable {
-
-  // daemons, so that a relay a test forgot to close does not keep the JVM alive
-  private val threads: ExecutorService = Executors.newCachedThreadPool { task -> Thread(task, "tcp-relay").apply { isDaemon = true } }
-
-  private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+class TcpRelay private constructor(address: String) : AutoCloseable {
 
   @Volatile
-  private var listener: ServerSocket = listen(0)
+  private var line = Line(listen(0), address)
 
-  private val port: Int = listener.localPort
-
-  @Volatile
-  private var accepting: Future<*> = accept(listener)
+  private val port: Int = line.listener.localPort
 
   @Volatile
   private var swallowing = false
@@ -53,123 +40,152 @@ class TcpRelay private constructor(@Volatile private var target: InetSocketAddre
   /** Where the client connects to, as `host:port`. */
   val address: String = "localhost:$port"
 
+  init {
+    line.open()
+  }
+
   /**
    * Breaks every connection and refuses new ones, like a network that went away. When it returns, the port is free, and
    * [restoreTo] may follow at once.
    */
-  fun cut() {
-    closeQuietly(listener)
-    untilNobodyAcceptsAnyMore()
-    sockets.forEach(::closeQuietly)
-    sockets.clear()
-  }
+  fun cut() = line.cut()
 
   /** Takes connections again on the same port, after a [cut], and relays them to [address], given as `host:port`. */
   fun restoreTo(address: String) {
-    target = socketAddress(address)
-    listener = listen(port)
-    accepting = accept(listener)
+    line = Line(listen(port), address).apply { open() }
   }
 
   /**
-   * Passes nothing on while [swallow] is `true`, and closes nothing either, like a path a NAT or a load balancer dropped
-   * silently. What was sent meanwhile is lost, and a connection opened meanwhile never reaches the engine.
+   * Passes nothing on while [swallow] is `true`, and does not say so to anybody, like a path a NAT or a load balancer dropped
+   * silently. What was sent meanwhile is lost, and a connection opened meanwhile never reaches the engine. A connection one
+   * side closes is closed on the other one as well.
    */
   fun swallow(swallow: Boolean) {
     swallowing = swallow
   }
 
   /** Breaks every connection for good. */
-  override fun close() {
-    cut()
-    threads.shutdownNow()
-  }
+  override fun close() = cut()
 
-  // Closing a server socket returns before its port is free: the thread that waits in accept() holds the socket until it has
-  // woken up, and until then a new socket cannot listen on the port ("Address already in use"). That thread is also the only
-  // one that adds connections, so once it is gone every connection is known and none is left out of the cut.
-  private fun untilNobodyAcceptsAnyMore() {
-    try {
-      accepting.get(10, TimeUnit.SECONDS)
-    } catch (e: InterruptedException) {
-      Thread.currentThread().interrupt()
-      throw IllegalStateException("Interrupted while the relay on port $port was cut.", e)
-    } catch (e: ExecutionException) {
-      throw IllegalStateException("The relay on port $port did not stop accepting connections.", e)
-    } catch (e: TimeoutException) {
-      throw IllegalStateException("The relay on port $port did not stop accepting connections.", e)
+  /**
+   * What the relay does between two cuts: the socket it listens on, and the connections it took there. A thread that is still at
+   * work after the cut finds its own line broken, and cannot add a connection to the next one.
+   */
+  private inner class Line(val listener: ServerSocket, private val target: String) {
+
+    private val sockets = mutableSetOf<Socket>()
+    private var broken = false
+    private lateinit var accepting: Thread
+
+    fun open() {
+      accepting = start { acceptConnections() }
     }
-  }
 
-  private fun accept(server: ServerSocket): Future<*> = threads.submit {
-    while (!server.isClosed) {
-      val client = try {
-        server.accept()
+    // Closing a server socket returns before its port is free: the thread that waits in accept() holds the socket until it has
+    // woken up, and until then a new socket cannot listen on the port ("Address already in use").
+    fun cut() {
+      closeQuietly(listener)
+      try {
+        accepting.join(LIMIT.toMillis())
+        check(!accepting.isAlive) { "The relay on port ${listener.localPort} did not stop accepting connections." }
+      } finally {
+        breakConnections()
+      }
+    }
+
+    private fun breakConnections() = synchronized(sockets) {
+      broken = true
+      sockets.forEach(::closeQuietly)
+      sockets.clear()
+    }
+
+    private fun acceptConnections() {
+      while (!listener.isClosed) {
+        val client = try {
+          listener.accept()
+        } catch (e: IOException) {
+          // the relay was cut
+          continue
+        }
+        // On a thread of its own, because an engine that does not answer holds whoever connects to it, and a cut waits for this one.
+        if (add(client)) {
+          start { if (swallowing) discard(client) else connectToTarget(client) }
+        }
+      }
+    }
+
+    private fun connectToTarget(client: Socket) {
+      val engine = Socket()
+      // Added before it connects, so that a cut ends the attempt.
+      if (!add(engine)) {
+        return
+      }
+      try {
+        engine.connect(InetSocketAddress(target.substringBeforeLast(':'), target.substringAfterLast(':').toInt()))
       } catch (e: IOException) {
-        // the relay was cut
-        continue
+        // the engine is not there, which the client learns from a closed connection
+        close(client)
+        close(engine)
+        return
       }
-      sockets.add(client)
+      start { pump(client, engine) }
+      pump(engine, client)
+    }
+
+    private fun pump(from: Socket, to: Socket) = readUntilTheEnd(from, closeAlso = to) { bytes, count ->
       if (!swallowing) {
-        connectToTarget(client)
+        to.getOutputStream().write(bytes, 0, count)
       }
     }
-  }
 
-  private fun connectToTarget(client: Socket) {
-    val engine = try {
-      Socket(target.hostString, target.port)
-    } catch (e: IOException) {
-      // the engine is not there, which the client learns from a closed connection
-      close(client)
-      return
-    }
-    sockets.add(engine)
-    threads.execute { pump(client, engine) }
-    threads.execute { pump(engine, client) }
-  }
+    private fun discard(client: Socket) = readUntilTheEnd(client) { _, _ -> }
 
-  private fun pump(from: Socket, to: Socket) {
-    val buffer = ByteArray(8192)
-    try {
-      val input = from.getInputStream()
-      val output = to.getOutputStream()
-      while (true) {
-        val read = input.read(buffer)
-        if (read < 0) {
-          break
+    private fun readUntilTheEnd(from: Socket, closeAlso: Socket? = null, handle: (ByteArray, Int) -> Unit) {
+      val buffer = ByteArray(8192)
+      try {
+        val input = from.getInputStream()
+        while (true) {
+          val read = input.read(buffer)
+          if (read < 0) {
+            break
+          }
+          handle(buffer, read)
         }
-        if (!swallowing) {
-          output.write(buffer, 0, read)
-          output.flush()
-        }
+      } catch (e: IOException) {
+        // one side went away
+      } finally {
+        close(from)
+        closeAlso?.let(::close)
       }
-    } catch (e: IOException) {
-      // one side went away
-    } finally {
-      close(from)
-      close(to)
     }
-  }
 
-  private fun close(socket: Socket) {
-    closeQuietly(socket)
-    sockets.remove(socket)
+    /** `false`, and [socket] closed, when the line was cut in the meantime. */
+    private fun add(socket: Socket): Boolean = synchronized(sockets) {
+      if (broken) closeQuietly(socket) else sockets.add(socket)
+      !broken
+    }
+
+    private fun close(socket: Socket) {
+      closeQuietly(socket)
+      synchronized(sockets) { sockets.remove(socket) }
+    }
   }
 
   companion object {
 
+    private val LIMIT = Duration.ofSeconds(10)
+
     /** A relay to [address], given as `host:port`, on a port the operating system picks. */
     @JvmStatic
-    fun to(address: String): TcpRelay = TcpRelay(socketAddress(address))
+    fun to(address: String): TcpRelay = TcpRelay(address)
 
     private fun listen(port: Int): ServerSocket = ServerSocket().apply {
       reuseAddress = true
       bind(InetSocketAddress(InetAddress.getLoopbackAddress(), port))
     }
 
-    private fun socketAddress(address: String): InetSocketAddress =
-      InetSocketAddress.createUnresolved(address.substringBeforeLast(':'), address.substringAfterLast(':').toInt())
+    // a daemon, so that a relay a test forgot to close does not keep the JVM alive
+    private fun start(work: () -> Unit): Thread = thread(isDaemon = true, name = "tcp-relay", block = work)
 
     private fun closeQuietly(closeable: AutoCloseable) {
       try {
