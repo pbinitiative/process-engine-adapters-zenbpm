@@ -37,6 +37,9 @@ class TcpRelay private constructor(address: String) : AutoCloseable {
   @Volatile
   private var swallowing = false
 
+  @Volatile
+  private var swallowingAnswers = false
+
   /** Where the client connects to, as `host:port`. */
   val address: String = "localhost:$port"
 
@@ -62,6 +65,11 @@ class TcpRelay private constructor(address: String) : AutoCloseable {
    */
   fun swallow(swallow: Boolean) {
     swallowing = swallow
+  }
+
+  /** Passes on what the client sends, and nothing of what comes back, while [swallow] is `true`: the engine acts, and nobody hears of it. */
+  fun swallowAnswers(swallow: Boolean) {
+    swallowingAnswers = swallow
   }
 
   /** Breaks every connection for good. */
@@ -128,12 +136,12 @@ class TcpRelay private constructor(address: String) : AutoCloseable {
         close(engine)
         return
       }
-      start { pump(client, engine) }
-      pump(engine, client)
+      start { pump(client, engine) { swallowing } }
+      pump(engine, client) { swallowing || swallowingAnswers }
     }
 
-    private fun pump(from: Socket, to: Socket) = readUntilTheEnd(from, closeAlso = to) { bytes, count ->
-      if (!swallowing) {
+    private fun pump(from: Socket, to: Socket, swallowed: () -> Boolean) = readUntilTheEnd(from, closeAlso = to) { bytes, count ->
+      if (!swallowed()) {
         to.getOutputStream().write(bytes, 0, count)
       }
     }

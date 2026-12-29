@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter.deploy
+
+import dev.bpmcrafters.processengineapi.deploy.DeployBundleCommand
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
+import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.resource
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+internal class DeploymentApiIT {
+
+  private val engine = EngineUnderTest()
+  private val api = DeploymentApiImpl(engine.commands)
+
+  @AfterAll
+  fun close() = engine.close()
+
+  @Test
+  fun `a deployed model is in the engine under the returned key`() {
+    val process = TestModel.bpmn("service-task")
+
+    val information = api.deploy(bundle(process)).get()
+
+    val definition = engine.requests.get("/v1/process-definitions/${information.deploymentKey}")
+    assertThat(definition.statusCode()).isEqualTo(200)
+    assertThat(definition.body()).contains(""""bpmnProcessId":"${process.id}"""")
+    assertThat(information.deploymentTime).isNull()
+  }
+
+  @Test
+  fun `a bundle has the keys of its processes in their order`() {
+    val processes = List(3) { TestModel.bpmn("service-task") }
+
+    val keys = api.deploy(bundle(*processes.toTypedArray())).get().deploymentKey.split(",")
+
+    assertThat(keys).isEqualTo(processes.map { "${versions(it).single().key}" })
+  }
+
+  @Test
+  fun `the same resource again has the same key`() {
+    val process = TestModel.bpmn("service-task")
+
+    val first = api.deploy(bundle(process)).get()
+
+    assertThat(api.deploy(bundle(process)).get()).isEqualTo(first)
+    assertThat(versions(process)).hasSize(1)
+  }
+
+  @Test
+  fun `a bundle that fails in the middle leaves the resources before it deployed`() {
+    val first = TestModel.bpmn("service-task")
+    val last = TestModel.bpmn("service-task")
+    val command = DeployBundleCommand(listOf(first.resource(), TestModel.bpmn("service-task").with("targetRef=\"task\"", "targetRef=\"nowhere\"").resource("broken.bpmn"), last.resource()))
+
+    assertThatThrownBy { api.deploy(command).get() }
+      .cause()
+      .isInstanceOf(ZenBpmException.Permanent::class.java)
+      .hasMessageContainingAll("400", "'broken.bpmn' was not deployed. Deployed before it: '${first.id}.bpmn'.")
+
+    assertThat(versions(first)).hasSize(1)
+    assertThat(versions(last)).isEmpty()
+  }
+
+  @Test
+  fun `a tenant changes nothing`() {
+    val process = TestModel.bpmn("service-task")
+
+    val withTenant = api.deploy(bundle(process).copy(tenantId = "tenant")).get()
+
+    assertThat(withTenant.tenantId).isNull()
+    assertThat(api.deploy(bundle(process)).get()).isEqualTo(withTenant)
+  }
+
+  @Test
+  fun `an older version that is deployed again becomes the latest one`() {
+    val older = TestModel.bpmn("service-task")
+    val newer = older.with("Waits at a service task", "Still waits")
+
+    val keys = listOf(older, newer, older).map { api.deploy(bundle(it)).get().deploymentKey }
+
+    assertThat(keys).doesNotHaveDuplicates()
+    assertThat(versions(older).map { it.version to "${it.key}" }).containsExactly(1 to keys[0], 2 to keys[1], 3 to keys[2])
+  }
+
+  @Test
+  fun `an older version with a version tag that is deployed again keeps its key and its place`() {
+    fun TestModel.tagged(tag: String) = with(
+      "isExecutable=\"true\">",
+      "isExecutable=\"true\"><bpmn:extensionElements><zenbpm:versionTag value=\"$tag\"/></bpmn:extensionElements>",
+    )
+
+    val process = TestModel.bpmn("service-task")
+    val older = process.tagged("1.0")
+    val newer = process.with("Waits at a service task", "Still waits").tagged("1.1")
+
+    val keys = listOf(older, newer, older).map { api.deploy(bundle(it)).get().deploymentKey }
+
+    assertThat(keys[2]).isEqualTo(keys[0])
+    assertThat(versions(process).map { it.version to "${it.key}" }).containsExactly(1 to keys[0], 2 to keys[1])
+  }
+
+  /** What the refusal of such a file is for. */
+  @Test
+  fun `the engine runs the elements of all processes of a file as the last one`() {
+    val pools = TestModel.bpmn("two-pools")
+
+    assertThat(engine.requests.deploy("/v1/process-definitions", pools).statusCode()).isEqualTo(201)
+
+    assertThat(engine.client.processDefinitions("${pools.id}-customer").items).isEmpty()
+    assertThat(engine.client.startInstance("${pools.id}-supplier").activeElementInstances?.map { it.elementId })
+      .containsExactlyInAnyOrder("customer-task", "supplier-task")
+  }
+
+  @Test
+  fun `a file with an empty pool in front of its process runs that process`() {
+    val process = TestModel.bpmn("service-task")
+    val withPartner = process.with("<bpmn:process ", "<bpmn:process id=\"partner\" isExecutable=\"false\"/><bpmn:process ")
+
+    api.deploy(bundle(withPartner)).get()
+
+    assertThat(engine.client.startInstance(process.id).activeElementInstances?.map { it.elementId }).containsExactly("task")
+  }
+
+  @Test
+  fun `a deployment whose answer is lost is repeated, and there is one version`() {
+    TcpRelay.to(ZenBpmEngineContainer.shared().restAddress.removePrefix("http://")).use { relay ->
+      EngineUnderTest("http://${relay.address}", requestTimeout = Duration.ofSeconds(1)).use { behindRelay ->
+        val process = TestModel.bpmn("service-task")
+        relay.swallowAnswers(true)
+
+        val future = DeploymentApiImpl(behindRelay.commands).deploy(bundle(process))
+        val deployed = engine.commands.execute(bundle(process), { }) { readUntil(Duration.ofSeconds(10), { processDefinitions(process.id).items }) { it.isNotEmpty() } }
+        assertThat(deployed.get()).hasSize(1)
+        assertThat(future).isNotDone()
+        relay.swallowAnswers(false)
+
+        assertThat(future.get(1, TimeUnit.MINUTES).deploymentKey).isEqualTo("${versions(process).single().key}")
+      }
+    }
+  }
+
+  private fun versions(process: TestModel): List<ProcessDefinitionRef> = engine.client.processDefinitions(process.id).items
+}

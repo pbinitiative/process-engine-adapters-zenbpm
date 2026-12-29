@@ -24,6 +24,10 @@
 - A deployed decision is listed by the engine.
 - A bundle of one BPMN and one DMN resource deploys both, and a business rule task of the process finds the decision.
 
+**Note from E03, 2026-12-29.** `DeploymentApiImpl` refuses `.dmn` in `requireBpmn` and reads every file into a `BpmnFile`; both have to learn the second
+type, and so do decision 28 and the test that refuses `b.dmn`. The check for several processes (decision 46) is for BPMN files only. Evaluating runs through
+`EngineCommands.execute` (decision 41).
+
 ### S9.1.2 Evaluate
 
 - [ ] **Depends on:** S9.1.1; the bean also needs S7.1.2.

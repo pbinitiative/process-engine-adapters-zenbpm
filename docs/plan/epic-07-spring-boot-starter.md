@@ -48,6 +48,10 @@ properties.
 - With strategy `DISABLED` for user tasks, no user-task delivery bean exists, and the completion and modification beans do.
 - A bean of the application's own replaces the adapter's.
 
+**Note from E03, 2026-12-29.** The API implementations take one `EngineCommands`, built from the client, a `ZenBpmCommandRetry` with
+`engine.command-retry-time`, and an executor of its own. That executor is one virtual thread per command and no bounded pool, also not the application's
+`TaskExecutor` (decision 39). The starter owns it and ends it before the client is closed.
+
 ## F7.2 Lifecycle and operation
 
 ### S7.2.1 Lifecycle bindings

@@ -17,12 +17,29 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
  * @property status the status the engine answered with, `null` when no answer came
  */
 sealed class ZenBpmException(
-  message: String,
+  private val reason: String,
   cause: Throwable?,
   val method: String,
   val path: String,
   val status: Int?,
-) : RuntimeException("$method $path: $message", cause) {
+) : RuntimeException("$method $path: $reason", cause) {
+
+  /**
+   * The same failure with one more sentence, for a caller who knows more about it than the call did. The class stays, since that is what
+   * the application goes by. This one is the cause.
+   */
+  fun explained(sentence: String): ZenBpmException {
+    val text = "$reason. $sentence"
+    // The four that are an answer of the engine always have a status.
+    return when (this) {
+      is Gone -> Gone(text, method, path, status!!, this)
+      is NotWaiting -> NotWaiting(text, method, path, status!!, this)
+      is LockLost -> LockLost(text, method, path, status!!, this)
+      is Permanent -> Permanent(text, method, path, status!!, this)
+      is Unavailable -> Unavailable(text, method, path, status, this)
+      is OutcomeUnknown -> OutcomeUnknown(text, method, path, status, this)
+    }
+  }
 
   /**
    * The job does not wait for this command any more: the engine does not know it, or it was completed, failed or terminated.

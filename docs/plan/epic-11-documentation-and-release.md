@@ -27,6 +27,11 @@ the VanillaBP adapter (`bin/release.sh`, its decisions 65, 66 and 75).
 
 - The convention test passes, and fails when a property is removed from the page.
 
+**Note from E03, 2026-12-29.** For the section on deployment: one process per file (gap 32); version tags, since an older version sent again becomes the
+latest without one (decision 28); a resource made with `NamedResource.fromFile` of version 1.8 of the API cannot be deployed, because its stream is
+closed already, so open the file yourself and pass `NamedResource(name, stream)`, or use `fromClasspath`; a command can be deployed once, for its
+streams are read then.
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.

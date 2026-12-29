@@ -21,7 +21,7 @@ runs on Java 17.0.21.1. Point JAVA_HOME to a newer JDK." `actionlint` 1.7.12 pas
 
 ### S3.1.1 Deploy BPMN
 
-- [ ] **Depends on:** S2.1.3.
+- [x] **Depends on:** S2.1.3.
 
 **Instructions**
 
@@ -37,6 +37,32 @@ runs on Java 17.0.21.1. Point JAVA_HOME to a newer JDK." `actionlint` 1.7.12 pas
 - A command with a tenant is deployed as one without, and `DeploymentInformation.tenantId` is `null`.
 - A command with `PREFLIGHT_CHECK` is refused and no request reaches the engine.
 - Deploying version 1 again after version 2 makes it the latest once more; with version tags it does not. This measures the limit in D28.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *One class runs the commands of every API, `EngineCommands`.* It handles the execution mode, turns a failure into a failed future, and hands an
+  API the engine only through the repetition of `ZenBpmCommandRetry`. Later epics build on it.
+- *How a refusal arrives was open*: the plan says "throws", "fails the future" and "is refused", and the Camunda 8 adapter mixes them. What is wrong
+  with the command is thrown by the call, what happens later fails the future (decision 41).
+- *The commands of version 1.8 cannot name a mode.* `PREFLIGHT_CHECK` is tested with a spy of the command, the modes with a command of the
+  test's own.
+- *The executor is passed in, and is meant to be one virtual thread per command* (decision 39). The architecture had a pool that grows.
+- *Streams are read on the caller's thread before `deploy` returns.* A caller may close them as soon as it has the future. The adapter does not
+  close them.
+- *`NamedResource.fromFile` of version 1.8 returns a stream that is closed already.* It cannot be repaired here. The error names the file and says what to do;
+  S11.1.1 has a note for the reference page.
+- *A file with several processes is refused* (decision 46, gap 32). The brief had found that only the last process is stored. It is worse: the
+  engine adds the elements of all of them to it, and an instance runs them together. An empty process in front of the last one is accepted.
+- *Decision 7 announced a limit of its own for repeating a deployment.* There is none in time, and decision 28 says why.
+- *`TcpRelay` can swallow the answers only*, for the case that the engine acted and nobody heard of it.
+
+**Evidence.** `DeploymentApiIT` (10 tests), `DeploymentApiImplTest` (21), `EngineCommandsTest` (15), `BpmnProcessesTest` (9), and one more in `TcpRelayTest`. 25
+mutants, all killed: the preflight check not refused; a synchronous command on the executor, an asynchronous one on the caller's thread; an `Error`
+lost, a failure wrapped, a rejected command thrown; the command prepared late; a call and a read without repetition, and a deployment
+without it on an engine; an empty bundle, another ending, an ending in upper case, names checked too late; a closed stream, an empty one;
+several processes sent, an empty one refused in front and accepted behind; each failure called a refusal, its class lost; nested elements
+counted, a document type read, an undeclared prefix refused; the tenant returned. Gap 18: a bundle whose second resource is refused leaves the first one deployed, and
+version 1 sent again after version 2 becomes version 3, or with a version tag stays where it is. Gap 2 for a deployment.
 
 ## F3.2 Start
 

@@ -105,6 +105,27 @@ internal class TcpRelayTest {
   }
 
   @Test
+  fun `a relay that swallows the answers passes on what the client sends`() {
+    server().use { engine ->
+      TcpRelay.to(addressOf(engine)).use { relay ->
+        relay.swallowAnswers(true)
+        connect(relay).use { client ->
+          val arrived = assertRelayed(client, engine)
+          client.soTimeout = 300
+
+          arrived.getOutputStream().write(1)
+          assertThatThrownBy { client.getInputStream().read() }.isInstanceOf(SocketTimeoutException::class.java)
+
+          relay.swallowAnswers(false)
+          client.soTimeout = LIMIT
+          arrived.getOutputStream().write(2)
+          assertThat(client.getInputStream().read()).isEqualTo(2)
+        }
+      }
+    }
+  }
+
+  @Test
   fun `a client learns from a closed connection that the engine is not there`() {
     val address = server().use { addressOf(it) }
     TcpRelay.to(address).use { relay ->

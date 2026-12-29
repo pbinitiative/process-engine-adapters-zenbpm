@@ -4,7 +4,7 @@ An implementation of the [bpm-crafters Process Engine API](https://github.com/bp
 for the [ZenBPM](https://github.com/pbinitiative/zenbpm) process engine.
 
 **Status: under construction, nothing is released.** The build, the conventions, the tests' engine and the client that
-talks to ZenBPM are there; nothing implements the Process Engine API yet. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis
+talks to ZenBPM are there, and of the Process Engine API the deployment of BPMN models. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis
 and the architecture in [docs/README.md](docs/README.md), why things are as they are in [DECISIONS.md](DECISIONS.md),
 and what the engine does not carry in [GAPS.md](GAPS.md).
 

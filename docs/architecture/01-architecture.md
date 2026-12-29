@@ -49,7 +49,7 @@ The client is a module of its own because it knows the engine and nothing of the
 Quarkus extension uses it as it is. It stays in this repository: there is no client library shared with the
 VanillaBP adapter (answer to question 14).
 
-Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `client`, `process`, `correlation`,
+Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `client`, `command`, `process`, `correlation`,
 `deploy`, `decision`, `task`, `springboot`, `testing` (D2), and `testcontainer` for the engine container, so that no package
 is spread over two jars.
 
@@ -72,6 +72,7 @@ is spread over two jars.
 
 | Class | Implements | Engine calls |
 |---|---|---|
+| `EngineCommands` | | none of its own; runs the commands of every API in their execution mode, hands them the client with its repetition, and turns a failure into a failed future (D39, D41) |
 | `StartProcessApiImpl` | `StartProcessApi` | `POST /process-instances`, `GET /process-definitions`, `POST /modify/start-process-instance`, `POST /messages` |
 | `CorrelationApiImpl` | `CorrelationApi` | `POST /messages` |
 | `SignalApiImpl` | `SignalApi` | none; refuses (D26) |
@@ -249,13 +250,14 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 |---|---|---|
 | gRPC executor | receives pushed jobs, registers them with the lock keeper, puts them into the queue of the handler pool | gRPC default |
 | handler pool | enrichment, matching, the handler call | `service-tasks.handler-threads` |
-| command executor | commands and reads for the API; never a handler | grows with the load, idle threads end |
+| command executor | commands and reads for the API, and what the application adds to their futures; never a handler | one virtual thread per command (D39) |
 | lock keeper | one scheduled thread and an executor of its own for the extensions and reads | 1, and a small fixed number |
 | user-task scheduler | one look at a time, with the handlers of user tasks (D17); a look that overruns skips the next | 1 |
 
 The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
-Every module runs on Java 21 (decision 45 in [DECISIONS.md](../../DECISIONS.md)), so virtual threads are available everywhere.
+Every module runs on Java 21 (decision 45 in [DECISIONS.md](../../DECISIONS.md)), so virtual threads are available everywhere. The command
+executor uses them, because its threads only wait: for the engine, or for the next attempt.
 
 ## 6. Failure handling
 

@@ -13,7 +13,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `zenbpm-client`: talks to the engine over REST (`ZenBpmRestClient`) and gRPC (`ZenBpmJobStream`), knows nothing of the Process
     Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
     replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
-  - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
+  - `zenbpm-core`: the API implementations and the task delivery. `EngineCommands` runs the commands of every API, `deploy` holds the
+    deployment. *Planned: the start (E03), the other APIs and the delivery (E04 to E06, E09).*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
@@ -57,6 +58,7 @@ newer Java than 21, whatever JDK it runs on.
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+- In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`
@@ -77,6 +79,8 @@ newer Java than 21, whatever JDK it runs on.
   | `zenbpm-core` | 100 to 399 |
   | `zenbpm-spring-boot-starter` | 400 to 499 |
   | `zenbpm-testing` | 500 to 599 |
+- A command of the API runs through `EngineCommands.execute`. What is wrong with the command itself belongs into `prepare`, which throws to the
+  caller; what fails later fails the future (decision 41). An API gets the client from there only, so that no call misses its repetition.
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
 - Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for Java 21.

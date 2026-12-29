@@ -28,6 +28,9 @@ instance.
 - The same for a boundary event and a receive task.
 - `messageId` and `messageTTL` are refused; a `tenantId` is accepted and changes nothing.
 
+**Note from E03, 2026-12-29.** Commands run through `EngineCommands.execute`. A restriction that is not supported is thrown by the call and does not
+fail the future (decision 41); the same holds for S5.2.1 and S5.3.1.
+
 ### S5.1.2 Nothing waits
 
 - [ ] **Depends on:** S5.1.1.
