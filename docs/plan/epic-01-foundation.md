@@ -16,7 +16,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 **Instructions**
 
-1. Create the root `pom.xml` with the module tree of D3: `engine-adapter/zenbpm-client`, `engine-adapter/zenbpm-core`, `engine-adapter/zenbpm-testing`, `engine-adapter/zenbpm-spring-boot-starter`, `engine-adapter/adapter-testing`, `bom`; `examples` in a profile, as in the Camunda 8 adapter.
+1. Create the root `pom.xml` with the module tree of D3: `engine-adapter/zenbpm-client`, `engine-adapter/zenbpm-core`, `engine-adapter/zenbpm-test-container`, `engine-adapter/zenbpm-testing`, `engine-adapter/zenbpm-spring-boot-starter`, `engine-adapter/adapter-testing`, `bom`; `examples` in a profile, as in the Camunda 8 adapter.
 2. Take the Kotlin, JaCoCo and dependency-management setup from `process-engine-adapters-camunda-8/pom.xml`. Pin `process-engine-api` 1.8, `process-engine-api-lifecycle-spring-boot` and `process-engine-api-testing` to the versions that adapter uses.
 3. Add the Maven wrapper.
 
@@ -64,8 +64,8 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 1. Put `zenbpm.version`, `zenbpm.commit` and `zenbpm.image` into the root POM, with the values in [../README.md](../README.md). While the pin is a commit without a published image, `zenbpm.image` is the local tag `zenbpm:<first 12 characters of the commit>`.
 2. Write `bin/build-engine-image.sh`: fetch the engine at `zenbpm.commit` into a temporary folder and build that tag with the engine's `make docker-build-local`, passing `BUILD_COMMIT`, `BUILD_BRANCH` and `LOCAL_DOCKER_IMAGE`; do nothing when the tag exists. CI runs it before the tests and caches the image by the commit (D6). It goes away when the pin is a release.
-3. Port `EngineUnderTest` from `zenbpm-vanillabp-adapter/engine-test-support` into `zenbpm-testing` as `ZenBpmEngineContainer`: the image from a build property, `REST_API_ADDR`, `GRPC_API_ADDR`, `CLUSTER_RAFT_BOOTSTRAP_EXPECT=1`, `POLL_TIMER_DELAY_SECONDS=1`, `CLUSTER_ENGINE_TEST_MODE=true` (D33), wait for `/system/health/ready`.
-4. Start it once per test JVM.
+3. Port `EngineUnderTest` from `zenbpm-vanillabp-adapter/engine-test-support` into `zenbpm-test-container` as `ZenBpmEngineContainer`. The module depends on no other module of the adapter, so that client and core can use it in their tests (D3): the image from a build property, `REST_API_ADDR`, `GRPC_API_ADDR`, `CLUSTER_RAFT_BOOTSTRAP_EXPECT=1`, `POLL_TIMER_DELAY_SECONDS=1`, `CLUSTER_ENGINE_TEST_MODE=true` (D33), wait for `/system/health/ready`.
+4. Start it once per test JVM. A test that stops the engine or cuts its connection takes a container of its own, reached through a port of `TcpRelay` (`zenbpm-vanillabp-adapter/core/src/test/.../client/TcpRelay.java`), which is ported into the same module: a restarted container gets new ports, and the client must find it at the old address.
 5. Allow `-Dzenbpm.image=` and `-Dzenbpm.commit=` to override the pin from the command line.
 
 **Tests**
@@ -95,7 +95,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 **Instructions**
 
-1. Create `DECISIONS.md` with the header rules of D35 and the entries stories of this epic rely on (1, 2, 3, 6, 33, 35, 36), copied from the draft and adjusted to what was built.
+1. Create `DECISIONS.md` with the header rules of D35 and the entries stories of this epic rely on (1, 2, 3, 4, 6, 33, 35, 36, 37), copied from the draft and adjusted to what was built.
 2. Create `GAPS.md` with the table header and no rows; a row enters with the story that measures it.
 3. State in both files that numbers follow the drafts in `docs/architecture/` and are never reused.
 

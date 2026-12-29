@@ -4,7 +4,7 @@
 
 **Done when.** A DMN table is deployed and evaluated through the API.
 
-**Contract references.** D28, D29.
+**Contract references.** D28, D29. G27 (closed at the pin), question 18.
 
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-core/.../decision/`.
 
@@ -26,17 +26,20 @@
 
 ### S9.1.2 Evaluate
 
-- [ ] **Depends on:** S9.1.1.
+- [ ] **Depends on:** S9.1.1; the bean also needs S7.1.2.
 
 **Instructions**
 
 1. Implement `EvaluateDecisionApiImpl` for `DecisionByRefEvaluationCommand`: `POST /decision-definitions/{decisionId}/evaluate` with the payload; `bindingType` `latest`, or `versionTag` when the restriction `processDefinitionVersionTag` is set (D29).
-2. Map the answer to `DecisionEvaluationResult` and `DecisionEvaluationOutput`, with `asSingle`, `asList`, `asType` and `asMap` behaving as in the Camunda 8 adapter for single-result and collect hit policies.
+2. Map the answer to `DecisionEvaluationResult` and `DecisionEvaluationOutput`, as D29 describes: `asType` converts a bare value and unwraps an object with one entry, `asMap` returns the object, `asList` returns one output per entry of a list, and `null` is no result. Do not port the result classes of the Camunda 8 adapter; its answers have another shape.
 3. Register the bean in the starter, replaceable.
 
 **Tests**
 
 - A table with one matching rule returns its output through `asSingle().asMap()`.
-- A collect table returns every output through `asList()`.
+- A table with a single named output returns its value through `asSingle().asType(...)`.
+- A table whose single output has no name, and a literal expression with a string, return their value through `asSingle().asType(...)`.
+- A `COLLECT` table with one named output returns its values through `asList()`, each with `asType(...)` and with `asMap()`; one with an unnamed output returns them with `asType(...)`; one where no rule matches returns an empty list. These hold the fix of G27.
+- A `FIRST` table where no rule matches returns `null` through `asSingle().asType(...)`.
 - An unknown decision fails the future with a permanent error.
-- The unit tests of the Camunda 8 adapter's result classes, ported, pass.
+- Unit: the mapping of an object with one entry, with several, of a bare string, number and boolean, of `null`, and of a list of each; `asMap` on a bare value and `asList` on an object fail.

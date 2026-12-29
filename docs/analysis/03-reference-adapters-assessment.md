@@ -16,11 +16,11 @@ Paths are relative to `process-engine-adapters-camunda-8/engine-adapter/`.
 | What | Where | How it is used here |
 |---|---|---|
 | Module layout: core, testing, Spring Boot starter, shared test fixtures, BOM, examples | root `pom.xml` | kept, plus one client module (D3) |
-| Subscription bookkeeping | `AbstractTaskSubscriptionApiImpl`, `SubscriptionRepository`, `InMemSubscriptionRepository` in `process-engine-api/api-impl` | used as they are; they are engine-neutral |
-| Service-task delivery | `c8-core/.../task/delivery/SubscribingServiceTaskDelivery.kt` | same shape: one subscription per job type, match restrictions, hand to the handler, fail back what does not match |
+| Subscription bookkeeping | `AbstractTaskSubscriptionApiImpl`, `SubscriptionRepository`, `InMemSubscriptionRepository` in `process-engine-api/api-impl` | the first two are used as they are; the in-memory repository is replaced by one that is safe for concurrent use (D8) |
+| Service-task delivery | `c8-core/.../task/delivery/SubscribingServiceTaskDelivery.kt` | same steps: match restrictions, hand to the handler, fail back what does not match. It opens one worker per API subscription; here one engine subscription per job type serves all of them (D8) |
 | User-task delivery by polling | `c8-core/.../task/delivery/PullUserTaskDelivery.kt` | same shape: compare each look with what was delivered; `create`, `update`, `delete` |
 | Completion | `c8-core/.../task/completion/C8ExternalServiceTaskCompletionApiImpl.kt` | same shape: send the command, then deactivate the subscription and call its termination handler |
-| Retry numbers for failures | `c8-core/.../task/completion/FailureRetrySupplier.kt` | same idea, fed from the job's own `retries` |
+| Retry numbers for failures | `c8-core/.../task/completion/FailureRetrySupplier.kt` | not needed: without a number in the request the engine takes one retry off itself (D15) |
 | Restrictions that fail closed | `getSupportedRestrictions` and `ensureSupported` in each API class | same |
 | Resolving the instance of a message start | `c8-core/.../process/MessageStartInstanceResolver.kt` | not taken: ZenBPM's answer names the instance (D38) |
 | Task meta keys | `c8-core/.../task/delivery/TaskInformationExtensions.kt` | same key names where the engine has the value |
@@ -46,7 +46,7 @@ Known weak spots of the Camunda 8 adapter that are not copied:
 - Completion calls block inside the calling thread and return a completed future. Here the future completes when
   the engine has answered.
 - A job that matches no subscription is failed back with a backoff, which hides it from other workers for that
-  time. Kept as it is the only choice (D10), with a short backoff.
+  time. Kept as it is the only choice (D10), with a pause that starts short and grows.
 - `meta(instance)` throws `TODO`. Here it returns an empty `MetaInfo`.
 
 ## 2. From the VanillaBP adapter
@@ -58,15 +58,18 @@ Paths are relative to `zenbpm-vanillabp-adapter/`.
 | REST client: `java.net.http.HttpClient` and Jackson, one method per endpoint | `core/src/main/java/org/pbinitiative/zenbpmadapter/client/ZenBpmRestClient.java` | ported to Kotlin, reduced to the endpoints of [01, section 2](01-zenbpm-capabilities.md) (D4) |
 | Job stream: subscribe, receive, reconnect with backoff and jitter, keepalive, re-subscribe after reconnect | `core/.../client/ZenBpmJobStream.java` | ported (D4, D8) |
 | Error classification by status, method and path | `core/.../client/ZenBpmErrors.java` | ported (D7) |
-| Retry of repeatable commands | `core/.../client/ZenBpmCommandRetry.java` | ported (D7) |
+| Retry of repeatable commands | `core/.../client/ZenBpmCommandRetry.java` | ported with its limits: only calls about a job and reads, never after a `500`, never past the job's lock (D7) |
 | Waiting for the engine at startup, logging its commit | `core/.../client/ZenBpmEngineWait.java` | ported (D6) |
 | Pinned copies of the engine contract | `core/src/main/zenbpm/api.yaml`, `core/src/main/proto/zenbpm.proto`, `bin/check-engine-copies.sh` | same files, same check (D4) |
 | Engine pin by digest, and how it moves | `pom.xml` properties `zenbpm.version`, `zenbpm.commit`, `zenbpm.image`; `bin/resolve-latest-engine.sh` | same, once the pin is a release; a commit and an image built from it until then (D6) |
 | Engine in tests | `engine-test-support/.../EngineUnderTest.java` | ported: Testcontainers, one node, waits for readiness, asserts the commit (D33) |
-| User-task poller | `core/.../wiring/ZenBpmUserTaskPoller.java` | its findings are kept: list `active` and `terminated`, every page; never subscribe user-task types on the stream (D17) |
+| User-task poller | `core/.../wiring/ZenBpmUserTaskPoller.java` | its findings are kept: read every page, do not take one absence as an end, do not revive an ended task, never subscribe user-task types on the stream (D17). It lists `terminated` jobs; here a missing task is read by its key instead |
 | Variables written before completion | VanillaBP adapter decisions 7 and 35 | not taken: the payload goes with the completion only, and the model's output mappings decide what reaches the process (D13) |
 | Transport rule: the stream delivers, REST does the rest | VanillaBP adapter decision 9 | same (D5) |
-| Lock extension while work is open | `POST /jobs/{key}/extend-lock`, VanillaBP adapter GAPS 2 and 3 | same call, different trigger: here the task stays open after the handler returns (D9) |
+| Lock extension while work is open | `POST /jobs/{key}/extend-lock`, VanillaBP adapter GAPS 2 and 3, decisions 36 and 40 | same call with the delivery token, different trigger: here the task stays open after the handler returns (D9) |
+| Cap of active jobs | VanillaBP adapter decision 37 | same: raised by the tasks that stay open (D42) |
+| Shutdown | VanillaBP adapter decision 39 | same: wait for handlers once, close the stream last, fail no job the stop cut off (D30) |
+| Health | VanillaBP adapter decision 58 | same: the state of the stream does not take the application down (S7.2.2) |
 | Engine findings | `GAPS.md`, `docs/open-questions.md` | carried over as evidence in [../architecture/03-deviations-and-gaps.md](../architecture/03-deviations-and-gaps.md), each re-read against the pin |
 | Documentation system | `docs/`, `DECISIONS.md`, `GAPS.md` | same formats (D35) |
 

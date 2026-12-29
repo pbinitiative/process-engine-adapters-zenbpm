@@ -42,7 +42,7 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 **Tests**
 
 - One engine test per method.
-- A convention test: every path the client calls exists in the pinned `api.yaml`.
+- A convention test: every path under `/v1` the client calls exists in the pinned `api.yaml`. The `/system` paths are in the engine's `system.yaml`, which is not copied; their engine tests hold them.
 
 ### S2.1.3 Error classification and retry
 
@@ -50,14 +50,19 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 
 **Instructions**
 
-1. Port `ZenBpmErrors` and `ZenBpmCommandRetry`. The classes are those of [architecture 01, section 6](../architecture/01-architecture.md).
-2. Map each class to an exception type of the client.
-3. Add a helper that repeats a read until a predicate holds or a deadline passes, for reads behind a write (G23).
+1. Port `ZenBpmErrors` and `ZenBpmCommandRetry`. The classes are those of [architecture 01, section 6](../architecture/01-architecture.md). Keep the limits of the ported class: no repeat after a `500`, none past the lock of the job.
+2. Give every client method a mark, repeatable or not, from the table of D7. A call that is not repeatable fails with the outcome-unknown exception when its answer is lost, unless the connection could not be opened.
+3. Map each class to an exception type of the client.
+4. Add a helper that repeats a read until a predicate holds or a deadline passes, for reads behind a write (G23).
 
 **Tests**
 
-- Each class is produced from a real engine answer: completing a completed job, failing an unknown job, publishing a message nothing waits for, starting an unknown process.
-- A repeatable error is repeated and then succeeds: stop and start the engine container during a command.
+- Each class is produced from a real engine answer: completing a job whose instance was cancelled, failing a completed job, failing an unknown job, publishing a message nothing waits for, starting an unknown process.
+- Completing a job twice is answered `201` twice.
+- A repeatable call is repeated and then succeeds: stop and start an engine container of the test's own, behind the relay, during a completion.
+- With a local HTTP server that takes the request and closes the connection: a start, a start at an element and a publication are sent once and fail with the outcome-unknown exception; a completion is sent again.
+- A `500` is not repeated.
+- Unit: a convention test fails when a client method has no mark.
 - A read right after a write is found within the deadline. Record the delay seen; this measures G23.
 
 ## F2.2 The job stream
@@ -91,7 +96,8 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 **Tests**
 
 - With a local gRPC server: the stream reconnects after the server closes the call, and re-sends its subscriptions.
-- With the engine: jobs arrive again after the container is restarted.
+- With an engine of the test's own behind the relay (S1.2.1): jobs arrive again after the container is restarted.
+- With the engine: a job that is open when the stream breaks is handed out again at once after the reconnect (the relay cuts the connection, the engine keeps running), with a new token and the same `attempt`. This measures the first half of G15.
 
 ### S2.2.3 Lock extension
 
@@ -99,10 +105,12 @@ its decisions 3, 9, 10, 30 and 73 before changing behaviour while porting.
 
 **Instructions**
 
-1. Add `extendLock(jobKey, duration, clientId)` over REST.
-2. Classify `409` as a lost lock.
+1. Add `extendLock(jobKey, duration, clientId, deliveryToken)` over REST. The token is required.
+2. Classify `409` as a lost lock of that delivery.
 
 **Tests**
 
 - A job extended beyond its first lock time is not pushed to a second client.
 - A job whose lock lapsed is pushed to a second client, and extending it from the first answers with a lost lock.
+- A job handed out again to the same client: extending with the old token answers with a lost lock, with the new one it succeeds.
+- The lock of a job whose instance was cancelled can still be extended. This measures G26.

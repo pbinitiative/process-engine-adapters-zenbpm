@@ -6,7 +6,7 @@ the process application lifecycle.
 **Done when.** A Spring Boot test context with the starter and an engine container exposes all API beans,
 delivers nothing before `RUNNING`, and closes the stream at `STOPPING`.
 
-**Contract references.** D30, D32, D34. [Architecture 01, section 7](../architecture/01-architecture.md) for the
+**Contract references.** D30, D32, D34, D39. [Architecture 01, section 7](../architecture/01-architecture.md) for the
 properties.
 
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-spring-boot-starter/`.
@@ -30,18 +30,20 @@ properties.
 
 ### S7.1.2 Auto-configuration
 
-- [ ] **Depends on:** S7.1.1, and the API implementations of E03 to E06.
+- [ ] **Depends on:** S7.1.1, and the API implementations of E03 to E06. The decision bean follows in S9.1.2.
 
 **Instructions**
 
 1. `ZenBpmClientAutoConfiguration`: the REST client and the stream from the properties.
-2. `ZenBpmAdapterAutoConfiguration`, ordered before `ProcessApplicationLifecycleAutoConfiguration`: the API beans with qualifiers `zenbpm-start-process-api` and so on; `InMemSubscriptionRepository` when none is present; every bean replaceable.
-3. Register both in `AutoConfiguration.imports`.
-4. Use the application's `ObjectMapper` when one is present (D31).
+2. `ZenBpmAdapterAutoConfiguration`, ordered before `ProcessApplicationLifecycleAutoConfiguration`: the API beans with qualifiers `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` when none is present; every bean replaceable.
+3. Collect the application's `TaskExecutionObserver` beans: pass them to the subscription API and wrap the completion APIs in `ObservedServiceTaskCompletionApi` and `ObservedUserTaskCompletionApi`.
+4. Register both in `AutoConfiguration.imports`.
+5. Use the application's `ObjectMapper` when one is present (D31).
 
 **Tests**
 
-- Each API interface resolves to one bean.
+- Each API interface of E03 to E06 resolves to one bean.
+- An observer bean of the application is told of a delivery, a completion and a termination.
 - With strategy `CUSTOM` for user tasks, no user-task delivery bean and no user-task completion bean exists.
 - With strategy `DISABLED` for user tasks, no user-task delivery bean exists, and the completion and modification beans do.
 - A bean of the application's own replaces the adapter's.
@@ -54,7 +56,7 @@ properties.
 
 **Instructions**
 
-1. `SubscribingServiceTaskDeliveryBinding`: open the stream and subscribe at `RUNNING`; unsubscribe, stop the lock keeper and close at `STOPPING`.
+1. `SubscribingServiceTaskDeliveryBinding`: open the stream and subscribe at `RUNNING`; at `STOPPING` unsubscribe every type, wait up to `service-tasks.shutdown-grace` for running handlers, stop the lock keeper, close the stream last. A handler that throws after the stop began fails no job (D30).
 2. `ScheduledUserTaskDeliveryBinding`: schedule the looks at `RUNNING`; cancel at `STOPPING`. No `@EnableScheduling`, no `@Async`.
 3. A second `RUNNING` must not open a second stream or schedule.
 
@@ -62,6 +64,8 @@ properties.
 
 - With the lifecycle driven by hand: a task created before `RUNNING` is delivered only after it.
 - After `STOPPING` the stream is closed and no look runs.
+- A handler that runs when the stop begins finishes and completes its task, and the task is delivered once.
+- A handler that the stop interrupts leaves no incident and the same number of retries.
 - A subscription registered at `SUBSCRIPTION_REGISTRATION` is part of the first set of stream subscriptions.
 
 ### S7.2.2 Startup check and health
@@ -70,10 +74,11 @@ properties.
 
 **Instructions**
 
-1. At `INFRASTRUCTURE_READY`: wait for the engine up to a configured time; log its version and commit; warn when the commit is not the tested one (D6).
-2. A health indicator: up when the engine answers and the stream is connected.
+1. At `INFRASTRUCTURE_READY`: wait for the engine up to `engine.startup-wait`; log its version and commit; warn when the commit is not the tested one (D6).
+2. A health indicator: up when the engine answers over REST. The state of the stream is a detail, because a fault there would otherwise take every application instance out of service at once.
 
 **Tests**
 
 - The log names the engine's commit.
-- The health indicator is down while the engine container is stopped and up again after it returns.
+- The health indicator is down while an engine container of the test's own (S1.2.1) is stopped and up again after it returns.
+- With REST reachable and gRPC not, the indicator is up and its details say that the stream is down.

@@ -1,6 +1,6 @@
 # Open questions
 
-Questions 1 to 8 and 17 go to the ZenBPM maintainers, questions 9 to 16 to the owners of this adapter. Each says
+Questions 1 to 8, 17 and 18 go to the ZenBPM maintainers, questions 9 to 16 to the owners of this adapter. Each says
 why it matters, what was found, what the plan does until it is answered, and what is recommended. Answers are
 appended with a date and never rewritten.
 
@@ -203,6 +203,11 @@ jobs at a fixed rate and derives creation, change and end by comparing the lists
 2026-12-28, adapter owner: user-task delivery gets a third strategy, `DISABLED`, beside `SCHEDULED` and `CUSTOM`.
 It switches the polling off and refuses subscriptions for user tasks (D17). The property can be set as an
 environment variable.
+
+2026-12-28, review of the plan: one correction to the table under "What the adapter needs". Absence from a list is
+not enough to tell that a task ended, because a list by pages can skip a task that is still active. The adapter
+reads a missing task by its key, and that also tells a completion (`complete`) from a cancellation (`delete`)
+(D17). The answer stays as it is.
 
 ### 5. Can completion variables reach the process without output mappings?
 
@@ -559,3 +564,33 @@ naming the commit and the licence, `NOTICE`, the check script. The maintainers' 
 adapter's decision 76 names MIT; Apache-2.0 for these files is new with this adapter. A listing in the engine's
 `LICENSING.md` should therefore name Apache-2.0, alone or beside MIT.
 
+### 18. Can the engine answer a decision whose result is not an object?
+
+**Why it matters.** `EvaluateDecisionApi` has `asList()` for tables that collect several results, and `asType()`
+for a single value. At the pinned commit an application cannot use a `COLLECT` table at all, and a table whose
+single output has no name fails as well. Both are common, and both work on Camunda 8.
+
+**Found.** `POST /v1/decision-definitions/{decisionId}/evaluate` answers `500` for them (tried on 2026-12-28 at
+`cb4b5592`: `COLLECT` with a named and an unnamed output, `FIRST` with an unnamed output; `FIRST` with a named
+output works). `EvaluateDecision` in `zenbpm/internal/rest/server.go` reads the result into a
+`map[string]interface{}`, and a list or a bare value does not fit. The evaluation itself succeeds. In
+`zenbpm/openapi/api.yaml` the result is an object too.
+
+**Plan meanwhile.** Decisions are supported for results that are objects; the others fail the future (D29, G27).
+
+**Recommendation.** Fix it in the engine, beside the four changes already in
+`feature/process-engine-api-enablement` (E12.13): let the output be any JSON value in `api.yaml` and pass it on as
+it is.
+
+**Further findings of 2026-12-28.** `RULE ORDER` tables, `COLLECT` with an aggregation and an unnamed output, and
+literal expressions with a string or number fail in the same way. The evaluation is stored before the answer fails,
+and `GET /v1/decision-instances/{key}` shows the right value. A second fault is in the same lines: each required
+decision is reported with the output of the decision that was asked for.
+
+**Answer:** 2026-12-28, adapter owner: it is fixed in the engine, in the branch the adapter is pinned to. The work is
+item 5 of `plans/process-engine-api-enablement-prompts.md` in the engine's checkout. When it is merged, the pin moves
+and G27 closes.
+
+2026-12-29: fixed (#1011), and the pin carries it (`a1c174fe`). Lists, bare values and `null` are answered as they
+are, and each required decision has its own output. Tried on a running engine with the decisions that failed before.
+G27 is closed, and D29 says how each kind of result is mapped.

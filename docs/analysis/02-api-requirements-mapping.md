@@ -15,16 +15,18 @@ API classes live under `process-engine-api/api/src/main/kotlin/dev/bpmcrafters/p
 | Command | Engine call | Grade | See |
 |---|---|---|---|
 | `StartProcessByDefinitionCmd` | `POST /process-instances` with `bpmnProcessId`; the latest version starts | SUPPORTED | D22 |
-| `StartProcessByDefinitionAtElementCmd` | `GET /process-definitions` for the latest definition key, then `POST /modify/start-process-instance` | SUPPORTED, two calls | D23, G19 |
+| `StartProcessByDefinitionAtElementCmd` | `GET /process-definitions` for the latest definition key, then `POST /modify/start-process-instance` | SUPPORTED, two calls | D23, G19, G25 |
 | `StartProcessByMessageCmd` | `POST /messages` without a correlation key. The answer names the started instance. | SUPPORTED | D38 |
 | `StartProcessByMessageAtElementCmd` | none | MISSING | G19 |
 
 `ProcessInformation.instanceId` is the instance key as a string. `meta` carries `processDefinitionId` (the
 definition key), `processDefinitionKey` (the `bpmnProcessId`) and `processInstanceId`, as the Camunda 8 adapter
-does, without `tenantId`.
+does, without `tenantId`. A start by message has `processInstanceId` only, because the engine's answer names no
+definition (D38).
 
 Restrictions: `processDefinitionKey` (accepted and ignored, as in the Camunda 8 adapter) and `businessKey`
-(passed to the engine; the Camunda 8 adapter has no counterpart). `tenantId` is accepted and silently ignored (D27).
+(passed to the engine at a start by definition, refused at the others, G29; the Camunda 8 adapter has no
+counterpart). `tenantId` is accepted and silently ignored (D27).
 
 ## 2. Messages: `correlation/CorrelationApi`
 
@@ -41,7 +43,7 @@ Restrictions: `processDefinitionKey` (accepted and ignored, as in the Camunda 8 
 
 | Element | Engine call | Grade | See |
 |---|---|---|---|
-| `SendSignalCmd` | none; a model with a signal event does not deploy | MISSING | D26, G1 |
+| `SendSignalCmd` | none; a model with a signal catch, throw or boundary event does not deploy | MISSING | D26, G1 |
 
 ## 4. Deployment: `deploy/DeploymentApi`
 
@@ -60,11 +62,12 @@ Restrictions: `processDefinitionKey` (accepted and ignored, as in the Camunda 8 
 |---|---|---|---|
 | `SubscribeForTaskCmd`, `TaskType.EXTERNAL`, with `taskDescriptionKey` | a stream subscription for that job type | SUPPORTED | D8 |
 | `TaskType.EXTERNAL` without `taskDescriptionKey` | none; the engine has no subscription to all types | MISSING | D8, G24 |
-| `SubscribeForTaskCmd`, `TaskType.USER` | no events; the adapter polls `GET /jobs`, or refuses the subscription when user-task delivery is `DISABLED` | PARTIAL: delayed by the poll interval | D17, G9 |
+| `taskDescriptionKey` for `EXTERNAL`, the element id as a fallback | none; the engine subscribes by job type only | MISSING | D8, G24 |
+| `SubscribeForTaskCmd`, `TaskType.USER` | no events; the adapter polls `GET /jobs`, or refuses the subscription when user-task delivery is `DISABLED` | PARTIAL: delayed by the poll interval; payload changes made elsewhere are not delivered | D17, G9 |
 | `taskDescriptionKey` for user tasks | compared with the element id, as in the Camunda 8 adapter | SUPPORTED | D18 |
 | `payloadDescription` | the engine sends every variable; the adapter filters | PARTIAL | D16, G17 |
 | `UnsubscribeFromTaskCmd` | `TYPE_UNSUBSCRIBE` when no other subscription uses the job type | SUPPORTED | D8 |
-| Termination handler | called on completion, on failure, when the lock is lost, and when a look finds a user task gone | SUPPORTED | D9, D17 |
+| Termination handler | called on completion, on failure, when the lock is lost, when the lock keeper finds the job ended, and when a look finds a user task gone | SUPPORTED | D9, D17 |
 
 Restrictions on a subscription, all compared in the adapter after it has the job:
 
@@ -75,7 +78,7 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 | `processDefinitionId` | definition key of the instance | PARTIAL: same read |
 | `activityId` | `element_id` of the job | SUPPORTED |
 | `executionId`, `activityInstanceId` | `elementInstanceKey`, from `GET /jobs/{key}` | PARTIAL: one more read, only when asked for |
-| `workerLockDurationInMilliseconds` | sets `lock_duration_ms` of the subscription | SUPPORTED |
+| `workerLockDurationInMilliseconds` | sets `lock_duration_ms` of the subscription; the longest wins among subscriptions of one type (D8); without effect on user tasks, which have no lock | PARTIAL |
 | `tenantId`, `withoutTenantId` | none; accepted and silently ignored | MISSING (D27) |
 | `businessKey` | `businessKey` of the owning instance | SUPPORTED by the same read; the Camunda 8 adapter has no counterpart |
 
@@ -94,7 +97,7 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 | Command | Engine call | Grade | See |
 |---|---|---|---|
 | `CompleteTaskCmd` | `POST /jobs/{key}/complete`, payload handled as for service tasks | SUPPORTED | D19, D13 |
-| `CompleteTaskByErrorCmd` | `POST /jobs/{key}/fail` with `errorCode`. The Camunda 8 adapter throws `UnsupportedOperationException` here. | SUPPORTED | D19 |
+| `CompleteTaskByErrorCmd` | `POST /jobs/{key}/fail` with `errorCode`. The Camunda 8 adapter throws `UnsupportedOperationException` here, except for job-based user tasks. | SUPPORTED | D19 |
 | `AssignTaskCmd` | `POST /jobs/{key}/assign` | SUPPORTED | D20 |
 | `UnassignTaskCmd` | `POST /jobs/{key}/assign` with an empty assignee, which clears it | SUPPORTED | D20, question 3 |
 | `UpdatePayloadTaskCmd` | `PATCH /process-instances/{key}/variables`; the variables belong to the instance, not to the task | PARTIAL | D20, G11 |
@@ -132,7 +135,7 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 | Element | Engine call | Grade | See |
 |---|---|---|---|
 | `DecisionByRefEvaluationCommand.decisionRef` and payload | `POST /decision-definitions/{decisionId}/evaluate` with `bindingType: latest` | SUPPORTED | D29 |
-| Restriction `processDefinitionVersionTag` | `bindingType: versionTag` | SUPPORTED | D29 |
+| Restriction `processDefinitionVersionTag` | `bindingType: versionTag` with `versionTag` | SUPPORTED | D29 |
 | Restriction `tenantId` | none; accepted and silently ignored | MISSING | D27 |
 
 ## 10. Lifecycle and execution mode
@@ -140,9 +143,9 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 | Element | Carried by | Grade | See |
 |---|---|---|---|
 | `lifecycle/ProcessApplicationLifecycle` phases | the adapter alone: the stream and the poller start at `RUNNING` and stop at `STOPPING` | SUPPORTED | D30 |
-| `ExecutionMode` on commands | not read, as in the Camunda 8 adapter | as in the Camunda 8 adapter | |
+| `ExecutionMode` on commands | `DEFAULT` and `ASYNC` on the command executor, `SYNC` on the caller's thread; `PREFLIGHT_CHECK` is refused | PARTIAL | D41 |
 | `MetaInfoAware.meta` | not implemented in the Camunda 8 adapter (`TODO`); the adapter returns an empty `MetaInfo` | as in the Camunda 8 adapter | |
-| `task/TaskExecutionObserver` | handled by `process-engine-api-impl`; no engine part | SUPPORTED | |
+| `task/TaskExecutionObserver` | passed to `AbstractTaskSubscriptionApiImpl`; both completion APIs wrapped in `ObservedServiceTaskCompletionApi` and `ObservedUserTaskCompletionApi` (S4.1.1, S7.1.2) | SUPPORTED | |
 
 ## 11. The contract suites
 
@@ -175,6 +178,8 @@ The testing interfaces the adapter implements are in
 | `ProcessTestAssertApi.processHasPassed`, `processHasPassedInOrder`, `processHasNotPassed` | `GET /process-instances/{key}/history` | SUPPORTED |
 | `ProcessTestAssertApi.processIsFinished` | `state` of the instance | SUPPORTED |
 | `ProcessTestAssertApi.processHasIncidents` | `GET /process-instances/{key}/incidents` | SUPPORTED |
+| `ProcessTestAssertApi.processWaitsInUserTask`, `userTaskIsSelected`, `externalTaskIsSelected` | `GET /jobs`, among the instances the context started; fails on none and on more than one (D33) | SUPPORTED |
+| `ProcessTestPayloadApi.updateProcessPayload`, `getProcessPayload`, `getTaskPayload` | `PATCH` and `GET` of the instance; the payload rule of D20 for a task | SUPPORTED |
 | `ProcessTestCapabilities.supportsTimeTravel`, `timePasses` | `POST /system/v1/timers/advance` | PARTIAL: the timers move, the time does not (D33, G20) |
 
 ## 12. Types without an engine part
@@ -190,15 +195,16 @@ corresponds to them, and none is a risk.
 | `CommonRestrictions`, `RestrictionsBuilder`, `RestrictionAware`, `ExecutionModeAware` | restriction keys and checks; the supported keys are in sections 1 to 9 |
 | `TaskHandler`, `TaskTerminationHandler`, `CompositeTaskHandler`, `CompositeTaskTerminationHandler` | the application's callbacks; called by the two deliveries |
 | `TaskExecutionOutcome` (`Completed`, `BpmnError`, `Failed`, `Thrown`), `TaskExecutionCleanup` | observation of task execution in `process-engine-api-impl` |
-| `UserTaskSupport`, `AssignmentDetector` | an application-side store of delivered user tasks. It relies on a delivery for a new or changed task and a termination for a removed one, which D17 provides. |
+| `UserTaskSupport`, `AssignmentDetector` | an application-side store of delivered user tasks. It relies on a delivery for a new or changed task and a termination for a removed one, which D17 provides, except for a payload changed elsewhere (G9). |
 | `ProcessApplicationLifecycleContext`, `ProcessApplicationLifecycleParticipant`, `ProcessApplicationPhase`, `TaskSubscriptionRegistrationContext` | lifecycle types; used by the starter (D30) |
 
 ## 13. Summary
 
 | Grade | Count | Which |
 |---|---|---|
-| SUPPORTED | most of the surface | start by definition, at element and by message, service tasks, user-task completion and error, assignment, decisions, lifecycle |
-| PARTIAL | 5 areas | correlation, deployment bundles, user-task delivery, completion payload, time in tests |
+| SUPPORTED | most of the surface | start by definition, at element and by message, service tasks, user-task completion and error, assignment, lifecycle |
+| PARTIAL | 6 areas | correlation, deployment bundles, user-task delivery, completion payload, decisions, time in tests |
 | MISSING | 4 areas | signals, tenants, user-task candidates and dates, subscription to all job types |
 
-Two things ZenBPM carries that Camunda 8 does not: a BPMN error on a user task, and a business key at start.
+Two things this adapter carries that the Camunda 8 adapter does not: a BPMN error on every user task (there only
+for job-based ones), and a business key at start.

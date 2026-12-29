@@ -1,0 +1,25 @@
+# Placeholder until story S1.1.3 brings the build. The rules of `main` require a check named `build`, and there is
+# no code to build yet. It fails once a pom.xml exists, so that it cannot stand in for the real build.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing to build yet
+        run: |
+          if [ -e pom.xml ]; then
+            echo "::error::There is code now: replace this placeholder with the build of story S1.1.3."
+            exit 1
+          fi
+          echo "This repository holds documents only."
