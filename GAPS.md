@@ -13,3 +13,4 @@ commit (see [Supported engine](README.md#supported-engine)), and what the adapte
 
 | # | Gap | Evidence in the engine | Adapter behaviour | Measured by | Engine change that would close it |
 |---|---|---|---|---|---|
+| 31 | A path parameter with a percent sign is decoded twice: deleting the variable `a%2Fb` deletes `a/b`, and `100%` is answered `400` | `zenbpm/internal/rest/public/zz_generated.go` decodes the value the router took from the path; the router (`go-chi/chi`, `mux.go`) reads the decoded path unless the request has an escape that need not be one | the client escapes such a value to its last character, which makes the router read the path as it was sent. A name of nothing but percent signs and characters that always need an escape is still refused with `400`. A proxy that rewrites escapes undoes this. | `ZenBpmRestClientIT` ("a variable is deleted, whatever its name") | decode a path parameter once |

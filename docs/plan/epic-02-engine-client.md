@@ -49,7 +49,7 @@ default; the name of the `null` field left out.
 
 ### S2.1.2 REST calls
 
-- [ ] **Depends on:** S2.1.1.
+- [x] **Depends on:** S2.1.1.
 
 **Instructions**
 
@@ -62,6 +62,26 @@ default; the name of the `null` field left out.
 
 - One engine test per method.
 - A convention test: every path under `/v1` the client calls exists in the pinned `api.yaml`. The `/system` paths are in the engine's `system.yaml`, which is not copied; their engine tests hold them.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *Not in the client:* `POST /system/v1/timers/advance`, which decision 33 keeps in the testing module, and
+  `POST /process-instances/{key}/cancel`, which the adapter never needs; the tests cancel with `EngineRequests` in `adapter-testing`.
+  `ZenBpmEngineWait` of the architecture's class table is S7.2.2; `status()` and `ready()`, which it needs, are here. `extendLock` comes
+  with S2.2.3, whose tests need the stream.
+- *The exceptions and the mark of each method came with this story*, because every method throws the one and carries the other.
+  S2.1.3 tests them and adds the repetition. Decisions 7 and 34 entered `DECISIONS.md` here.
+- *A page has to be asked for with a size the engine takes*, 100 at most and 1000 for the history, and is ordered by key. `everyPage`
+  reads a list to its end; whether a page is the last one is asked of each partition.
+- *`404` is an answer* where something is read or a variable deleted: `null`, or `false`.
+- *What cannot be sent is refused at construction:* a header the JDK's client or gRPC would not take, a user in the address, an address
+  that already ends with `/v1`.
+- *Found: the engine decodes a path parameter twice* when it holds a percent sign. The client works around it; gap 31 in `GAPS.md`.
+
+**Evidence.** `ZenBpmRestClientIT` (30 tests, at least one per method, which `ZenBpmRestClientTest` checks), `ZenBpmRestClientTest` (15,
+with the convention test for method and path), `ZenBpmClientConfigurationTest` (44). 18 mutants, all killed: headers not sent; call after
+close; a space as `+`; the percent sign; seven guards of the configuration; page size; whole seconds; a wrong path; a wrong method; the
+two orders; nobody as `null`.
 
 ### S2.1.3 Error classification and retry
 

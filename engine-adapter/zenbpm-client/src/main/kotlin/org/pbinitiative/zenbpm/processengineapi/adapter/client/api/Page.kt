@@ -14,3 +14,12 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client.api
  * @property last whether no page follows. Nothing else tells: neither [items] nor [totalCount] does with several partitions.
  */
 data class Page<T>(val items: List<T>, val totalCount: Long, val last: Boolean)
+
+/** The items of all pages. A page is read when the sequence gets to it. */
+fun <T> everyPage(read: (page: Int) -> Page<T>): Sequence<T> = sequence {
+  var number = 1
+  do {
+    val page = read(number++)
+    yieldAll(page.items)
+  } while (!page.last)
+}

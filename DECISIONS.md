@@ -159,12 +159,42 @@ extension.
 
 ## Runtime
 
+### 7. Errors are classified by HTTP status, method and path, and only calls that are safe to repeat are repeated
+
+The client turns an answer into one of: the job is gone, nothing waits for the message, the lock is lost, permanent, unavailable,
+outcome unknown (the subclasses of `ZenBpmException`). Message texts change between engine releases; status, method and path are part of
+the contract. The table is in [the architecture, section 6](docs/architecture/01-architecture.md).
+
+A call is repeated only when two things hold: the engine could not be asked (`502`, `503`, `504`, no answer in time, a broken
+connection), and a second execution does no harm:
+
+| Repeated | Not repeated |
+|---|---|
+| reads; completing a job; failing a job with its delivery token; extending a lock; assigning; setting and deleting variables; deploying (with a limit of its own, planned with the deployment); evaluating a decision | starting an instance, by definition or at an element; publishing a message; failing a job without its delivery token; advancing timers |
+
+The calls on the right have no request id in the engine, and an engine node that could not be reached "may have carried a mutation out
+all the same" (`callFailure` in `zenbpm/internal/cluster/node.go`). Repeating one could start a second instance or spend a second
+attempt. It fails with an exception that says the outcome is unknown, and the application decides. The one exception is a connection that
+could not be opened: nothing was sent, so the call is repeated.
+
+A `500` is never repeated. The engine answers it for faults that come back, for example an unknown element id at a start. Repetition
+ends after a time the application configures, 30 seconds unless it says otherwise, and for a call about a job before its lock lapses.
+The end of the lock is counted from the receipt of the job, because the time the engine names is on the engine's clock.
+
 ### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
 
 Payloads are written and read with the application's `ObjectMapper` when one is present. *That part is planned with the starter;
 the client offers the place to plug it in, `VariablesConverter` (decision 44).* Without one, a plain Jackson mapper is used.
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded; the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
+
+### 34. The adapter does not authenticate, and it can be pointed at a proxy that does
+
+The engine checks no credentials. The adapter accepts an `https` REST address, TLS for gRPC, and fixed headers on every call, which is
+enough for a reverse proxy with a static token. OAuth client flows are not built until the engine or a common proxy setup needs them.
+
+The values of the headers are secrets, so no text of the client holds one (`ZenBpmClientConfigurationTest`). A header the client cannot
+send is refused when the configuration is made and not by the first call.
 
 ### 44. The client's own JSON is Jackson 2 and cannot be configured, and the application's variables go through an interface
 
