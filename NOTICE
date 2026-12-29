@@ -1,0 +1,33 @@
+process-engine-adapters-zenbpm
+Copyright (c) 2026 Process Builders Initiative
+
+This product is licensed under the Apache License, Version 2.0, see LICENSE.
+
+Parts of it are ported from other projects. A source file that is ported names its origin in its header.
+
+  - bpm-crafters/process-engine-adapters-camunda-8
+    https://github.com/bpm-crafters/process-engine-adapters-camunda-8
+    Copyright 2024 Holisticon AG
+    Licensed under the Apache License, Version 2.0.
+
+  - pbinitiative/zenbpm-vanillabp-adapter
+    https://github.com/pbinitiative/zenbpm-vanillabp-adapter
+    Copyright (c) 2026 Process Builders Initiative
+    Licensed there under the MIT License. The Process Builders Initiative, which wrote it, distributes the
+    ported parts here under the Apache License, Version 2.0.
+
+  - vanillabp/camunda8-adapter
+    https://github.com/vanillabp/camunda8-adapter
+    Copyright 2026 Phactum Softwareentwicklung GmbH
+    Licensed under the Apache License, Version 2.0. Some files of pbinitiative/zenbpm-vanillabp-adapter
+    are adapted from it, and what is ported from those files keeps this origin.
+
+Two files are copies of interface descriptions of the ZenBPM engine (pbinitiative/zenbpm,
+https://github.com/pbinitiative/zenbpm), which is licensed under the AGPL-3.0-or-later or an enterprise licence:
+
+  - engine-adapter/zenbpm-client/src/main/zenbpm/api.yaml
+  - engine-adapter/zenbpm-client/src/main/proto/zenbpm.proto
+
+Their first lines name the engine commit they were copied from. The Process Builders Initiative, which owns the engine,
+distributes these two copies and the classes generated from zenbpm.proto here under the Apache License, Version 2.0.
+The licence api.yaml names in its own text is the one of the engine.

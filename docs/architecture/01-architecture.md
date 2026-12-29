@@ -1,6 +1,7 @@
 # 01. Proposed architecture
 
-Proposed on 2026-12-13. Nothing here exists yet. D*n* points to
+Proposed on 2026-12-13. The modules exist since 2026-12-29 (E01); classes and flows exist once the story that builds them is
+ticked off in the [plan](../plan/00-roadmap.md). D*n* points to
 [02-design-decisions.md](02-design-decisions.md), G*n* to [03-deviations-and-gaps.md](03-deviations-and-gaps.md).
 
 ## 1. The adapter in one picture
@@ -251,7 +252,8 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 
 The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
-Virtual threads are an option on JVM 21 and later; the baseline is JVM 17 (D1).
+Virtual threads are an option on JVM 21 and later; the baseline of client and core is JVM 17 (decision 43 in
+[DECISIONS.md](../../DECISIONS.md)).
 
 ## 6. Failure handling
 

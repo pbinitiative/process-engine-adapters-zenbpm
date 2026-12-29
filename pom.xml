@@ -171,6 +171,27 @@
     <sourceDirectory>${project.basedir}/src/main/kotlin</sourceDirectory>
     <testSourceDirectory>${project.basedir}/src/test/kotlin</testSourceDirectory>
 
+    <!-- A module must not declare <resources> of its own: they would replace these, and the licence with them. What
+         Maven fills in goes to 'src/main/resources-filtered'. -->
+    <resources>
+      <resource>
+        <directory>${project.basedir}/src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/src/main/resources-filtered</directory>
+        <filtering>true</filtering>
+      </resource>
+      <!-- An artifact travels without the repository around it, see decision 36 in the repository's DECISIONS.md. -->
+      <resource>
+        <targetPath>META-INF</targetPath>
+        <directory>${maven.multiModuleProjectDirectory}</directory>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+        </includes>
+      </resource>
+    </resources>
+
     <pluginManagement>
       <plugins>
         <plugin>
@@ -296,6 +317,44 @@
           </executions>
         </plugin>
         <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-antrun-plugin</artifactId>
+          <version>3.2.0</version>
+          <executions>
+            <!-- reads the jars as they were built, not the configuration that should have put the files there -->
+            <execution>
+              <id>check-licence-in-jars</id>
+              <phase>verify</phase>
+              <goals>
+                <goal>run</goal>
+              </goals>
+              <configuration>
+                <target>
+                  <fail message="${project.artifactId}: the jar or the sources jar lacks META-INF/LICENSE or META-INF/NOTICE.">
+                    <condition>
+                      <and>
+                        <not>
+                          <equals arg1="${project.packaging}" arg2="pom"/>
+                        </not>
+                        <not>
+                          <resourcecount count="4">
+                            <union>
+                              <zipfileset src="${project.build.directory}/${project.build.finalName}.jar"
+                                          includes="META-INF/LICENSE,META-INF/NOTICE"/>
+                              <zipfileset src="${project.build.directory}/${project.build.finalName}-sources.jar"
+                                          includes="META-INF/LICENSE,META-INF/NOTICE"/>
+                            </union>
+                          </resourcecount>
+                        </not>
+                      </and>
+                    </condition>
+                  </fail>
+                </target>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
           <groupId>org.jacoco</groupId>
           <artifactId>jacoco-maven-plugin</artifactId>
           <version>0.8.16</version>
@@ -338,6 +397,10 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-source-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
       </plugin>
       <plugin>
         <groupId>org.jacoco</groupId>

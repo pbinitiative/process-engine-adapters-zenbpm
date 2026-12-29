@@ -43,7 +43,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 ### S1.1.2 Conventions, licence headers and `AGENTS.md`
 
-- [ ] **Depends on:** S1.1.1. The licence is Apache-2.0 (D36; answer to question 9).
+- [x] **Depends on:** S1.1.1. The licence is Apache-2.0 (D36; answer to question 9).
 
 **Instructions**
 
@@ -55,6 +55,22 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 - The build fails on a source file without a header.
 - Every published jar has `META-INF/LICENSE` and `META-INF/NOTICE`.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The header check is a test, `SourceFileConventionsTest` in `adapter-testing`, not a plugin.* There are four allowed
+  headers, one per origin (written here; ported from the Camunda 8 adapter; ported from the VanillaBP adapter; ported from
+  a file there that is itself adapted from `vanillabp/camunda8-adapter`). A plugin compares with one text or needs a file
+  set per origin that somebody has to keep. The same test refuses wildcard imports and holds the headers shown in `AGENTS.md`.
+- *The jars are checked by the build of each module*, with Ant's `<fail>` in the phase `verify`, and not by a test: a test
+  that reads every jar would have to run in a module after all the others.
+- *The filtered resources of all modules are in `src/main/resources-filtered`*, configured once in the root POM. A module
+  that declares `<resources>` of its own would drop `LICENSE` and `NOTICE`.
+
+**Evidence.** `SourceFileConventionsTest` (12 tests). Tried in a copy, the build fails on a Kotlin file without a header, on one
+with the MIT header, on a module with its own `<resources>`, and without `NOTICE` in the root POM's resources. Mutants, all
+killed: header check off; header allowed anywhere in the file; wildcard check off; an empty repository accepted; Java files
+left out; build output read.
 
 ### S1.1.3 CI
 

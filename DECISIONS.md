@@ -38,6 +38,31 @@ The engine container has a module of its own because the client and core test ag
 which publishes it to applications, depends on core. Inside the testing module it would close a circle that Maven
 refuses.
 
+### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
+
+Carried over from the VanillaBP adapter. Code cites a decision only in the form
+`see decision N in the repository's DECISIONS.md`. A decision is replaced only after asking the owners. Every gap row names
+the engine source it rests on and the test that measured the adapter's behaviour. Documentation that states a behaviour
+names the test that holds it.
+
+### 36. The adapter is licensed under Apache-2.0, the copies of the engine's interface files included
+
+The structure and parts of the code are ported from the Apache-2.0 Camunda 8 adapter, and the API's ecosystem is
+Apache-2.0 throughout. What is ported from the MIT-licensed VanillaBP adapter is pbinitiative's own code and is
+relicensed here by its owner. Some files there are adapted from the Apache-2.0 `vanillabp/camunda8-adapter`; their ports
+keep that origin and its copyright. Each source file says in its header where it comes from, and the build fails on a
+file without such a header (`SourceFileConventionsTest`).
+
+The copies of `api.yaml` and `zenbpm.proto`, and the classes generated from the proto, are Apache-2.0 as well, so that
+the adapter has one licence. In the engine's repository the two files are under the AGPL or the enterprise licence, and
+an application that links the generated classes must not have to ask whether the AGPL reaches it. Only the Process
+Builders Initiative, which holds the rights to the engine, can grant another licence. It ships the same two files as MIT
+in the VanillaBP adapter and in `zenbpm-java-client`; Apache-2.0 for them is new with this adapter. Each copy names its
+origin and its licence in its first lines.
+
+`LICENSE` and `NOTICE` are in `META-INF` of every jar and sources jar. The build reads both jars of each module and fails
+where one of the files is missing.
+
 ### 37. The build has its own root POM and no parent
 
 The bpm-crafters adapters inherit `dev.bpm-crafters.maven.parent:maven-parent`, which carries the Kotlin setup and

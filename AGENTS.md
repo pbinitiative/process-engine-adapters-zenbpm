@@ -1,0 +1,119 @@
+# AGENTS.md
+
+## 1. Overview
+
+This repository implements the bpm-crafters Process Engine API for the ZenBPM engine. It is a Maven multi-module
+project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built epic by epic after the plan in
+[docs/plan/00-roadmap.md](docs/plan/00-roadmap.md). What is planned and not built yet is marked *planned* here.
+
+## 2. Folder structure
+
+- `pom.xml`: the root build. It has no parent and holds every version.
+- `engine-adapter`
+  - `zenbpm-client`: talks to the engine over REST and gRPC, knows nothing of the Process Engine API. *Planned: E02.*
+  - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
+  - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
+  - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
+  - `zenbpm-test-container`: the engine in a container, for tests. *Planned: later in E01.*
+  - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
+    published.
+- `bom`: the versions of the published artifacts.
+- `examples`: *planned: E10.*
+- `docs`: the plan and the architecture. `DECISIONS.md` is binding (section 5).
+
+A module only depends on modules below it: starter and testing on core, core on client. `zenbpm-test-container` depends on
+no module of the adapter, so that client and core can use it in their tests. Engine calls belong in the client, the
+translation between API and engine in core, Spring in the starter. Client and core use no Spring type, no static state
+and no reflection beyond Jackson's.
+
+## 3. Building and testing
+
+```bash
+./mvnw clean verify                                            # everything: unit tests, engine tests, conventions
+./mvnw -pl engine-adapter/adapter-testing clean test           # the conventions alone
+./mvnw -pl engine-adapter/zenbpm-core -am clean verify         # one module with what it needs
+./mvnw -pl engine-adapter/adapter-testing clean test -Dtest=SourceFileConventionsTest                  # one test class
+./mvnw -pl engine-adapter/zenbpm-core -am clean verify -Dit.test=SomeIT -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false
+```
+
+`-am` builds the modules a module depends on. Without it Maven would look for them in the local repository, where they
+are not installed.
+
+**The JDK decides what is built.** Client, core, test container and `adapter-testing` run on JVM 17 and are built on every
+JDK from 17 on. The starter and the testing module need JVM 21, because the bpm-crafters artifacts they use do; a build
+on JDK 17 leaves them out and proves nothing about them (decision 43). Use JDK 21 locally. In the modules for 17 the
+build refuses bytecode, JDK API and dependencies that need a newer Java.
+
+- `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
+- What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
+  are not skipped.
+- Every engine test uses its own process ids, message names and business keys.
+- JaCoCo writes a report per module to `target/site/jacoco`. Nothing is gated on it.
+
+## 4. Conventions
+
+- Kotlin with two spaces, constructor injection, expression bodies for simple functions, no wildcard imports.
+- Loggers are private and top-level: `private val logger = KotlinLogging.logger {}`. A message carries an id of the form
+  `PROCESS-ENGINE-ZENBPM-nnn`. An id is never used for a second message. *Planned: none exists yet.*
+- Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
+- Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
+- Versions are managed in the root POM. The root POM declares no `<dependencies>` and a module no `<resources>`; both
+  have their reason beside them.
+
+Every Kotlin and Java file starts with one of four headers. `SourceFileConventionsTest` fails the build on any other
+beginning, and on a wildcard import.
+
+Written here:
+
+```kotlin
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+```
+
+Ported from the Camunda 8 adapter, whose files carry no header themselves:
+
+```kotlin
+/*
+ * Copyright 2024 Holisticon AG
+ * Copyright (c) 2026 Process Builders Initiative
+ * Ported from bpm-crafters/process-engine-adapters-camunda-8, see NOTICE.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+```
+
+Ported from the VanillaBP adapter, from a file whose header names the MIT licence:
+
+```kotlin
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * Ported from pbinitiative/zenbpm-vanillabp-adapter, see NOTICE.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+```
+
+Ported from the VanillaBP adapter, from a file whose header names Phactum:
+
+```kotlin
+/*
+ * Copyright 2026 Phactum Softwareentwicklung GmbH
+ * Copyright (c) 2026 Process Builders Initiative
+ * Ported from pbinitiative/zenbpm-vanillabp-adapter, adapted there from vanillabp/camunda8-adapter, see NOTICE.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+```
+
+A file of another origin needs a header of its own in the check, and its origin in `NOTICE`.
+
+## 5. Working agreements
+
+- **The decision log is binding.** Read [DECISIONS.md](DECISIONS.md) before changing behaviour. Code cites a decision in
+  this form and no other: `see decision 36 in the repository's DECISIONS.md`. The entry has to exist.
+- **A decision is replaced only after asking the owners.** The old entry stays and names its successor; the new one takes
+  the number after the highest in use, in `DECISIONS.md` or in the draft it came from. Numbers are never reused.
+- **A claim about behaviour names its test.** That holds for documentation, for a gap and for a decision that says what
+  the engine or the adapter does.
+- Before editing, look for the usages, tests and wiring of the same thing. Keep a change in the module it belongs to.
+- Prefer an explicit failure to a guess. A command that failed is reported as failed.
+- See a new guard fail once: switch it off, or break what it guards, and restore it.
