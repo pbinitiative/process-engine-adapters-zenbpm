@@ -6,6 +6,15 @@ that tests can start, and the two logs.
 **Done when.** `./mvnw verify` builds every module on JDK 17 and 21, a test reads the status of the pinned engine
 from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
+**Answered on 2026-12-29.**
+
+- *The build: met on JDK 21, and on JDK 17 for every module that can run there.* `./mvnw clean verify` builds all eight projects on
+  JDK 21. On JDK 17 it builds six and leaves out `zenbpm-spring-boot-starter` and `zenbpm-testing`, whose bpm-crafters
+  dependencies are compiled for Java 21. "Every module on JDK 17" cannot be met with the versions the plan pins (decision 43
+  in `DECISIONS.md`, question 19). Run by hand on Temurin 17 and on JDK 21; in CI the jobs `build` and `build on Java 21` prove it.
+- *The status of the pinned engine: met.* `ZenBpmEngineContainerIT`, "the engine reports the pinned commit".
+- *The logs: met.* Both files exist, and `CitationConventionTest` holds the first to the sources.
+
 **Contract references.** D1, D2, D3, D6, D33, D35, D36, D37. Questions 9, 10, 11.
 
 ## F1.1 Repository and build
@@ -176,7 +185,7 @@ mutants, all killed: commit not compared; image not compared; README left out; a
 
 ### S1.3.1 `DECISIONS.md` and `GAPS.md`
 
-- [ ] **Depends on:** S1.1.2.
+- [x] **Depends on:** S1.1.2.
 
 **Instructions**
 
@@ -187,3 +196,16 @@ mutants, all killed: commit not compared; image not compared; README left out; a
 **Tests**
 
 - A convention test fails when a decision number cited in the sources is missing from `DECISIONS.md`.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *`DECISIONS.md` came with S1.1.1 and grew with the stories*, so that no commit holds a citation without its entry. It has the
+  entries this story names and 43. What an entry says about later epics is marked as planned in it.
+- *The convention test refuses more than the story asks*: a citation in another form, a gap, story or question cited in a source
+  file, and a number the log gives twice. It reads Kotlin, Java, POMs, scripts, workflows and property files, and of the two
+  engine copies the comment lines at the beginning. Documents are not read; they use the plan's shorthands.
+- *`GAPS.md` has one column more than the draft's table*, "Measured by", for the test D35 asks for.
+
+**Evidence.** `CitationConventionTest` (29 tests). Mutants, all killed: a missing entry ignored; another form ignored; a doubled
+number ignored; an empty repository accepted; wrapped citations not seen; the engine copies read whole, or not at all;
+workflows, POMs or scripts left out. A citation of decision 5 put into the root POM fails the build.

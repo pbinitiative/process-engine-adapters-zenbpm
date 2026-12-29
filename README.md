@@ -5,7 +5,8 @@ for the [ZenBPM](https://github.com/pbinitiative/zenbpm) process engine.
 
 **Status: under construction, nothing is released.** The build, the conventions and the tests' engine are being laid;
 the adapter itself does nothing yet. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis
-and the architecture in [docs/README.md](docs/README.md), and why things are as they are in [DECISIONS.md](DECISIONS.md).
+and the architecture in [docs/README.md](docs/README.md), why things are as they are in [DECISIONS.md](DECISIONS.md),
+and what the engine does not carry in [GAPS.md](GAPS.md).
 
 | | |
 |---|---|

@@ -29,7 +29,8 @@ private const val GRPC_PORT = 9090
 
 /**
  * The ZenBPM engine for tests: one node, started from the image this version of the adapter is tested against, in the
- * engine's test mode. See decisions 6 and 33 in the repository's DECISIONS.md.
+ * engine's test mode. Which image that is: see decision 6 in the repository's DECISIONS.md. Why there is no mock instead: see
+ * decision 33 in the repository's DECISIONS.md.
  *
  * Most tests take [shared], one engine for the whole test JVM. A test that stops or restarts the engine, or that moves its
  * timers, creates a container of its own.

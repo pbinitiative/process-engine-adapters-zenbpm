@@ -22,7 +22,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
   files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
 - `examples`: *planned: E10.*
-- `docs`: the plan and the architecture. `DECISIONS.md` is binding (section 5).
+- `docs`: the plan and the architecture.
+- `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
 A module only depends on modules below it: starter and testing on core, core on client. `zenbpm-test-container` depends on
 no module of the adapter, so that client and core can use it in their tests. Engine calls belong in the client, the
@@ -123,7 +124,10 @@ model without them deploys, and its instance fails at the start event (tried on 
 ## 5. Working agreements
 
 - **The decision log is binding.** Read [DECISIONS.md](DECISIONS.md) before changing behaviour. Code cites a decision in
-  this form and no other: `see decision 36 in the repository's DECISIONS.md`. The entry has to exist.
+  this form and no other: `see decision 36 in the repository's DECISIONS.md`. The entry has to exist. `CitationConventionTest`
+  fails the build otherwise, and on a gap, story or question cited in a source file. Documents may use the shorthands of the
+  plan.
+- **[GAPS.md](GAPS.md) holds what the engine does not carry.** A row enters with the story that measures it.
 - **A decision is replaced only after asking the owners.** The old entry stays and names its successor; the new one takes
   the number after the highest in use, in `DECISIONS.md` or in the draft it came from. Numbers are never reused.
 - **A claim about behaviour names its test.** That holds for documentation, for a gap and for a decision that says what

@@ -94,9 +94,10 @@ closes, because a contract scenario may leave its task open and the next one sel
 ### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
 
 Carried over from the VanillaBP adapter. Code cites a decision only in the form
-`see decision N in the repository's DECISIONS.md`. A decision is replaced only after asking the owners. Every gap row names
-the engine source it rests on and the test that measured the adapter's behaviour. Documentation that states a behaviour
-names the test that holds it.
+`see decision N in the repository's DECISIONS.md`, and `CitationConventionTest` fails the build on another form, on an entry that
+does not exist, and on a gap, story or question cited in a source file. A decision is replaced only after asking the owners.
+Every row of [GAPS.md](GAPS.md) names the engine source it rests on and the test that measured the adapter's behaviour.
+Documentation that states a behaviour names the test that holds it.
 
 ### 36. The adapter is licensed under Apache-2.0, the copies of the engine's interface files included
 

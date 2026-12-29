@@ -55,6 +55,10 @@ the VanillaBP adapter (`bin/release.sh`, its decisions 65, 66 and 75).
 
 - A sample consumer project builds with the BOM import and the starter without naming another version.
 
+**Found in E01 (2026-12-29).** The `bom` module inherits the root POM, as the Camunda 8 adapter's does. Whoever imports it
+therefore gets the `<dependencyManagement>` of the root POM too: JUnit, Kotlin, Testcontainers and the rest. That is more than
+"the published artifacts", and it can override versions of the application. Give the BOM no such parent, or flatten it.
+
 ### S11.2.2 Release pipeline
 
 - [ ] **Depends on:** S11.2.1. Questions 9, 11 and 17 are answered: Apache-2.0, coordinates of D2, the copies of the engine's files under Apache-2.0 as well.
