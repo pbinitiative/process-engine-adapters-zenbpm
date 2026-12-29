@@ -1,0 +1,16 @@
+# Updates of Maven dependencies and GitHub Actions. The engine pin is no dependency Dependabot knows: it is moved by hand,
+# together with the copies of the engine's files, see the README.
+#
+# The limit of 0 keeps version updates off until the first release. The maintainer raises it then.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0

@@ -1,7 +1,8 @@
 # Planning documents
 
 These documents plan an adapter from the bpm-crafters Process Engine API to ZenBPM. They were written on
-2026-12-13, before any code. Nothing of the adapter is implemented. On 2026-12-28 they were revised for the engine
+2026-12-13, before any code. What is implemented since then is ticked off in the [roadmap](plan/00-roadmap.md)'s epics; the
+rest of the architecture is a plan. On 2026-12-28 they were revised for the engine
 branch that carries the engine changes this plan asked for, and corrected after independent reviews and
 trials against that engine. On 2026-12-29 the pin moved to the commit that carries the fifth change. Passages changed by the review say so.
 

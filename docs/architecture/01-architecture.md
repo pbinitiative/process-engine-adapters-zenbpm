@@ -1,6 +1,7 @@
 # 01. Proposed architecture
 
-Proposed on 2026-12-13. Nothing here exists yet. D*n* points to
+Proposed on 2026-12-13. The modules exist since 2026-12-29 (E01); classes and flows exist once the story that builds them is
+ticked off in the [plan](../plan/00-roadmap.md). D*n* points to
 [02-design-decisions.md](02-design-decisions.md), G*n* to [03-deviations-and-gaps.md](03-deviations-and-gaps.md).
 
 ## 1. The adapter in one picture
@@ -49,7 +50,8 @@ Quarkus extension uses it as it is. It stays in this repository: there is no cli
 VanillaBP adapter (answer to question 14).
 
 Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `client`, `process`, `correlation`,
-`deploy`, `decision`, `task`, `springboot`, `testing` (D2).
+`deploy`, `decision`, `task`, `springboot`, `testing` (D2), and `testcontainer` for the engine container, so that no package
+is spread over two jars.
 
 ## 3. Classes
 
@@ -104,7 +106,8 @@ Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `
 |---|---|
 | `ZenBpmProcessTestInitializer` | registered through `ServiceLoader`; qualifier `zenbpm` |
 | `ZenBpmProcessTestContext` | builds the client, the APIs and the deliveries against a running engine; remembers the instances it started, selects among them, cancels them on close (D33) |
-| `ZenBpmEngineContainer` | in `zenbpm-test-container`: the pinned image in Testcontainers, in the engine's test mode (ported from `EngineUnderTest`) |
+| `ZenBpmEngineContainer` | in `zenbpm-test-container`: the pinned image in Testcontainers, in the engine's test mode (ported from `EngineUnderTest`); built |
+| `TcpRelay` | in `zenbpm-test-container`: cuts and restores the connection to an engine (ported); built |
 | `ZenBpmTimeTravel` | `timePasses` through `POST /system/v1/timers/advance` (D33) |
 | `ZenBpmQueryApi`, `ZenBpmAssertApi`, `ZenBpmPayloadApi` | the testing interfaces over REST reads |
 
@@ -251,7 +254,8 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 
 The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
-Virtual threads are an option on JVM 21 and later; the baseline is JVM 17 (D1).
+Virtual threads are an option on JVM 21 and later; the baseline of client and core is JVM 17 (decision 43 in
+[DECISIONS.md](../../DECISIONS.md)).
 
 ## 6. Failure handling
 

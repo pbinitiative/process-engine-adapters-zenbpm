@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- No parent: the build is the project's own, see decision 37 in the repository's DECISIONS.md. -->
+  <groupId>org.pbinitiative.zenbpm</groupId>
+  <artifactId>process-engine-adapter-zenbpm-root</artifactId>
+  <version>2026.12.1-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>POM: ZenBPM Adapter Project root</name>
+  <description>Implementation of the bpm-crafters Process Engine API for the ZenBPM process engine.</description>
+  <!-- The four 'inherit.append.path' attributes keep Maven from appending a module's name to these addresses. -->
+  <url>https://github.com/pbinitiative/process-engine-adapters-zenbpm</url>
+
+  <licenses>
+    <license>
+      <name>The Apache Software License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>pbinitiative</id>
+      <name>Process Builders Initiative</name>
+      <organization>Process Builders Initiative</organization>
+      <organizationUrl>https://github.com/pbinitiative</organizationUrl>
+    </developer>
+  </developers>
+
+  <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false"
+       child.scm.url.inherit.append.path="false">
+    <connection>scm:git:https://github.com/pbinitiative/process-engine-adapters-zenbpm.git</connection>
+    <developerConnection>scm:git:https://github.com/pbinitiative/process-engine-adapters-zenbpm.git</developerConnection>
+    <url>https://github.com/pbinitiative/process-engine-adapters-zenbpm</url>
+  </scm>
+
+  <!-- The modules that run on JVM 17 and are built on every JDK from 17 on. Those that need JVM 21 are in the profile
+       'jvm-21' below, see decision 43 in the repository's DECISIONS.md. -->
+  <modules>
+    <module>engine-adapter/zenbpm-test-container</module>
+    <module>engine-adapter/adapter-testing</module>
+    <module>engine-adapter/zenbpm-client</module>
+    <module>engine-adapter/zenbpm-core</module>
+    <module>bom</module>
+  </modules>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+    <!-- The oldest JVM a module runs on: the bytecode it is compiled to, the JDK API it may call and the bytecode its
+         dependencies may have. A module that needs 21 overrides this one property, see decision 43 in the repository's
+         DECISIONS.md. -->
+    <jvm.version>17</jvm.version>
+    <maven.compiler.release>${jvm.version}</maven.compiler.release>
+
+    <kotlin.version>2.4.21</kotlin.version>
+    <!-- Older than the compiler on purpose, as in the other bpm-crafters adapters: an application on Kotlin 2.1 or newer
+         can compile against the jars. -->
+    <kotlin.compiler.languageVersion>2.2</kotlin.compiler.languageVersion>
+    <kotlin.compiler.apiVersion>2.2</kotlin.compiler.apiVersion>
+    <kotlin.compiler.jvmTarget>${jvm.version}</kotlin.compiler.jvmTarget>
+
+    <!-- ENGINE: what the adapter is written and tested against, see decision 6 in the repository's DECISIONS.md. The pin is a
+         commit of a branch, because no engine release contains it yet. The README says how it is moved. -->
+    <zenbpm.commit>a1c174fe0ba20c19ae63fa77334af8fe79d8f7a2</zenbpm.commit>
+    <zenbpm.branch>feature/process-engine-api-enablement</zenbpm.branch>
+    <!-- What the engine built from that commit REPORTS as its version. It is the number of the last release, which does not
+         contain the commit, so it identifies nothing; the commit does. -->
+    <zenbpm.version>v1.11.0</zenbpm.version>
+    <!-- No image is published for the commit. bin/build-engine-image.sh builds it under this local tag, whose version is the
+         first 12 characters of the commit. -->
+    <zenbpm.image>zenbpm:a1c174fe0ba2</zenbpm.image>
+
+    <!-- PROCESS ENGINE API: the versions process-engine-adapters-camunda-8 uses -->
+    <process-engine-api.version>1.8</process-engine-api.version>
+    <process-engine-api-lifecycle-spring-boot.version>2026.11.2</process-engine-api-lifecycle-spring-boot.version>
+    <process-engine-api-testing.version>2026.11.1</process-engine-api-testing.version>
+
+    <!-- LIBRARIES -->
+    <spring-boot.version>4.1.0</spring-boot.version>
+    <kotlin-logging.version>8.0.7</kotlin-logging.version>
+    <slf4j.version>2.0.20</slf4j.version>
+    <testcontainers.version>2.0.5</testcontainers.version>
+
+    <!-- TEST -->
+    <!-- the JUnit process-engine-api-testing is built with -->
+    <junit.version>6.1.3</junit.version>
+    <assertj.version>3.27.7</assertj.version>
+    <awaitility.version>4.4.0</awaitility.version>
+    <mockito-kotlin.version>6.4.0</mockito-kotlin.version>
+
+    <!-- Set by JaCoCo; empty where it is skipped. -->
+    <jacoco.agent/>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-bom</artifactId>
+        <version>${kotlin.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-bom</artifactId>
+        <version>${testcontainers.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api</artifactId>
+        <version>${process-engine-api.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api-impl</artifactId>
+        <version>${process-engine-api.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api-lifecycle-spring-boot</artifactId>
+        <version>${process-engine-api-lifecycle-spring-boot.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api-testing</groupId>
+        <artifactId>process-engine-api-testing-bom</artifactId>
+        <version>${process-engine-api-testing.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>io.github.oshai</groupId>
+        <artifactId>kotlin-logging-jvm</artifactId>
+        <version>${kotlin-logging.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-api</artifactId>
+        <version>${slf4j.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-simple</artifactId>
+        <version>${slf4j.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.assertj</groupId>
+        <artifactId>assertj-core</artifactId>
+        <version>${assertj.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.awaitility</groupId>
+        <artifactId>awaitility</artifactId>
+        <version>${awaitility.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.mockito.kotlin</groupId>
+        <artifactId>mockito-kotlin</artifactId>
+        <version>${mockito-kotlin.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <!-- No <dependencies> here: they would become dependencies of every published artifact. -->
+
+  <build>
+    <!-- The Kotlin plugin adds 'src/main/kotlin' and 'src/test/kotlin' to Maven's own folders for Java, so both are
+         compiled. A <sourceDirectory> here would replace the ones for Java, and what lies there would be skipped silently. -->
+
+    <!-- A module must not declare <resources> of its own: they would replace these, and the licence with them. What
+         Maven fills in goes to 'src/main/resources-filtered'. -->
+    <resources>
+      <resource>
+        <directory>${project.basedir}/src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/src/main/resources-filtered</directory>
+        <filtering>true</filtering>
+      </resource>
+      <!-- An artifact travels without the repository around it, see decision 36 in the repository's DECISIONS.md. -->
+      <resource>
+        <targetPath>META-INF</targetPath>
+        <directory>${maven.multiModuleProjectDirectory}</directory>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+        </includes>
+      </resource>
+    </resources>
+
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.16.0</version>
+          <configuration>
+            <parameters>true</parameters>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.jetbrains.kotlin</groupId>
+          <artifactId>kotlin-maven-plugin</artifactId>
+          <version>${kotlin.version}</version>
+          <!-- binds the Kotlin compiler in front of the Java compiler -->
+          <extensions>true</extensions>
+          <configuration>
+            <args>
+              <arg>-java-parameters</arg>
+              <arg>-Xannotation-default-target=param-property</arg>
+              <!-- 'jvmTarget' sets the bytecode only. This one hides the JDK API that is newer. -->
+              <arg>-Xjdk-release=${jvm.version}</arg>
+            </args>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.6.1</version>
+          <configuration>
+            <!-- '@{...}' is resolved when the tests start, after JaCoCo has set the property -->
+            <argLine>@{jacoco.agent} -Djava.awt.headless=true</argLine>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <version>3.6.1</version>
+          <configuration>
+            <argLine>@{jacoco.agent} -Djava.awt.headless=true</argLine>
+          </configuration>
+          <executions>
+            <execution>
+              <id>integration-tests</id>
+              <goals>
+                <goal>integration-test</goal>
+                <!-- without it a failing test is reported and the build stays green -->
+                <goal>verify</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-source-plugin</artifactId>
+          <version>3.4.0</version>
+          <executions>
+            <execution>
+              <id>attach-sources</id>
+              <goals>
+                <goal>jar-no-fork</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-install-plugin</artifactId>
+          <version>3.2.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-deploy-plugin</artifactId>
+          <version>3.2.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>3.7.0</version>
+          <dependencies>
+            <dependency>
+              <groupId>org.codehaus.mojo</groupId>
+              <artifactId>extra-enforcer-rules</artifactId>
+              <version>1.15.0</version>
+            </dependency>
+          </dependencies>
+          <executions>
+            <execution>
+              <id>enforce-build-environment</id>
+              <goals>
+                <goal>enforce</goal>
+              </goals>
+              <configuration>
+                <rules>
+                  <requireMavenVersion>
+                    <version>3.9.0</version>
+                  </requireMavenVersion>
+                  <requireJavaVersion>
+                    <version>${jvm.version}</version>
+                  </requireJavaVersion>
+                  <!-- A dependency compiled for a newer Java compiles against, and fails at the user's. -->
+                  <enforceBytecodeVersion>
+                    <maxJdkVersion>${jvm.version}</maxJdkVersion>
+                  </enforceBytecodeVersion>
+                </rules>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-antrun-plugin</artifactId>
+          <version>3.2.0</version>
+          <executions>
+            <!-- reads the jars as they were built, not the configuration that should have put the files there -->
+            <execution>
+              <id>check-licence-in-jars</id>
+              <phase>verify</phase>
+              <goals>
+                <goal>run</goal>
+              </goals>
+              <configuration>
+                <target>
+                  <fail message="${project.artifactId}: the jar or the sources jar lacks META-INF/LICENSE or META-INF/NOTICE.">
+                    <condition>
+                      <and>
+                        <not>
+                          <equals arg1="${project.packaging}" arg2="pom"/>
+                        </not>
+                        <not>
+                          <resourcecount count="4">
+                            <union>
+                              <zipfileset src="${project.build.directory}/${project.build.finalName}.jar"
+                                          includes="META-INF/LICENSE,META-INF/NOTICE"/>
+                              <zipfileset src="${project.build.directory}/${project.build.finalName}-sources.jar"
+                                          includes="META-INF/LICENSE,META-INF/NOTICE"/>
+                            </union>
+                          </resourcecount>
+                        </not>
+                      </and>
+                    </condition>
+                  </fail>
+                </target>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>0.8.16</version>
+          <configuration>
+            <propertyName>jacoco.agent</propertyName>
+          </configuration>
+          <executions>
+            <!-- unit and engine tests write into the same file, so the report shows what both cover together -->
+            <execution>
+              <id>prepare-agent</id>
+              <goals>
+                <goal>prepare-agent</goal>
+              </goals>
+            </execution>
+            <execution>
+              <id>report</id>
+              <phase>verify</phase>
+              <goals>
+                <goal>report</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- The modules built on process-engine-api artifacts that are compiled for Java 21. A build on an older JDK leaves
+         them out, so it proves nothing about them, see decision 43 in the repository's DECISIONS.md. -->
+    <profile>
+      <id>jvm-21</id>
+      <activation>
+        <jdk>[21,)</jdk>
+      </activation>
+      <modules>
+        <module>engine-adapter/zenbpm-testing</module>
+        <module>engine-adapter/zenbpm-spring-boot-starter</module>
+      </modules>
+    </profile>
+  </profiles>
+</project>

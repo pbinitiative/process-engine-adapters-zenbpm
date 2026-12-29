@@ -1,6 +1,6 @@
 # 03. Deviations and gaps (draft)
 
-This is the draft of the future `GAPS.md`, followed by the draft of the user-facing deviations section.
+This is the draft of [GAPS.md](../../GAPS.md), followed by the draft of the user-facing deviations section.
 
 A gap is something the Process Engine API promises, or the Camunda 8 adapter offers, that ZenBPM does not carry as
 it is at the pinned commit `a1c174fe`. Each row names the evidence in the engine source, read at `b04e7d0f`
