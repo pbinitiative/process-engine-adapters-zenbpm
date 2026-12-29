@@ -104,7 +104,7 @@ builds six projects, the second eight.
 
 ### S1.2.1 Engine pin and container
 
-- [ ] **Depends on:** S1.1.1.
+- [x] **Depends on:** S1.1.1.
 
 **Instructions**
 
@@ -118,6 +118,31 @@ builds six projects, the second eight.
 
 - On a machine without the image, the build script produces an engine that reports the pinned commit.
 - A test reads `/system/status` and asserts the pinned commit. `git.commitId` holds its first 12 characters; `build.version` says `v1.11.0` for the branch too and proves nothing.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *The package is `...adapter.testcontainer`*, not `testing` as in the architecture's list: `zenbpm-testing` uses that one, and one
+  package in two jars is a trap for whoever turns them into modules.
+- *`restart()` keeps the container.* Testcontainers' `stop()` and `start()` create a new one without the data. Measured: the
+  restarted engine has its definitions, instances and jobs, and Docker gives it new ports.
+- *A fresh engine is started up to three times*, for the boot timeout the VanillaBP adapter has seen now and then. The wait for
+  readiness notices an engine that has ended; the one of Testcontainers would wait for its whole timeout.
+- *A missing local image is reported at once* and names the script. Testcontainers would ask Docker Hub for `zenbpm`.
+- *The image may have a tag or a digest.* `EngineUnderTest` accepts a digest only, which a local image does not have.
+- *Without Docker the engine tests fail.* `EngineUnderTest` skips them; tried with the Docker socket hidden.
+- *Reading JSON is left to the tests* (`json(path)` of `EngineUnderTest` is not ported), so that the module does not choose the
+  JSON library. The engine's log is under the logger `zenbpm-engine` (its `EngineLog`).
+- *`bin/add-bpmn-diagram.py` is ported* with the first model.
+- *Found:* a model whose flow nodes lack `<bpmn:incoming>` and `<bpmn:outgoing>` deploys, and its instance fails at the start event
+  (`TFlowNode` in `zenbpm/pkg/bpmn/model/bpmn20/core.go` reads the flows from there).
+  `AGENTS.md` says so to whoever writes the next model.
+
+**Evidence.** `EnginePinTest` (20), `TcpRelayTest` (5), `ZenBpmEngineContainerIT` (7), `EngineRestartIT` (2). The script built the pin
+under another tag in two minutes, and `ZenBpmEngineContainerIT` passed on that image (`-Dzenbpm.image=`); with the commit of
+v1.11.0 in `-Dzenbpm.commit=` it fails. Mutants, all killed: test mode off; no check for the local image; end of the engine not
+noticed; no wait for readiness; ports of before the restart; a new container instead of a restart; state kept after `stop()`;
+malformed or unfiltered pins accepted; relay without the wait for its accept loop; a cut that leaves connections open; bytes
+passed on while swallowing; the old target after `restoreTo`; the client's connection kept open when the engine is gone.
 
 ### S1.2.2 Contract copies
 

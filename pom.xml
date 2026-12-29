@@ -65,6 +65,17 @@
     <kotlin.compiler.apiVersion>2.2</kotlin.compiler.apiVersion>
     <kotlin.compiler.jvmTarget>${jvm.version}</kotlin.compiler.jvmTarget>
 
+    <!-- ENGINE: what the adapter is written and tested against, see decision 6 in the repository's DECISIONS.md. The pin is a
+         commit of a branch, because no engine release contains it yet. The README says how it is moved. -->
+    <zenbpm.commit>a1c174fe0ba20c19ae63fa77334af8fe79d8f7a2</zenbpm.commit>
+    <zenbpm.branch>feature/process-engine-api-enablement</zenbpm.branch>
+    <!-- What the engine built from that commit REPORTS as its version. It is the number of the last release, which does not
+         contain the commit, so it identifies nothing; the commit does. -->
+    <zenbpm.version>v1.11.0</zenbpm.version>
+    <!-- No image is published for the commit. bin/build-engine-image.sh builds it under this local tag, whose version is the
+         first 12 characters of the commit. -->
+    <zenbpm.image>zenbpm:a1c174fe0ba2</zenbpm.image>
+
     <!-- PROCESS ENGINE API: the versions process-engine-adapters-camunda-8 uses -->
     <process-engine-api.version>1.8</process-engine-api.version>
     <process-engine-api-lifecycle-spring-boot.version>2026.11.2</process-engine-api-lifecycle-spring-boot.version>

@@ -53,6 +53,30 @@ jobs:
           distribution: temurin
           cache: maven
           cache-dependency-path: ${{ matrix.cache-key-files }}
+      # No registry has an image of the pinned commit, so it is built here, see decision 6 in the repository's DECISIONS.md.
+      # It takes minutes, so it is kept by the commit and by the script that builds it. A wrong image under the right name
+      # would not pass: a test compares the commit the running engine reports with the pin.
+      - name: Read the engine pin
+        id: engine
+        run: |
+          echo "commit=$(sed -nE 's|^ *<zenbpm\.commit>([0-9a-f]{40})</zenbpm\.commit> *$|\1|p' pom.xml)" >> "$GITHUB_OUTPUT"
+          echo "image=$(sed -nE 's|^ *<zenbpm\.image>([^<]+)</zenbpm\.image> *$|\1|p' pom.xml)" >> "$GITHUB_OUTPUT"
+      - name: Restore the engine image
+        id: engine-image
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/zenbpm-image.tar
+          key: zenbpm-image-${{ steps.engine.outputs.commit }}-${{ hashFiles('bin/build-engine-image.sh') }}
+      - name: Load the engine image
+        if: steps.engine-image.outputs.cache-hit == 'true'
+        run: docker load --input "$RUNNER_TEMP/zenbpm-image.tar"
+      - name: Build the engine image
+        run: bin/build-engine-image.sh
+      - name: Save the engine image for the cache
+        if: steps.engine-image.outputs.cache-hit != 'true'
+        env:
+          IMAGE: ${{ steps.engine.outputs.image }}
+        run: docker save --output "$RUNNER_TEMP/zenbpm-image.tar" "$IMAGE"
       - name: Build and test
         run: ./mvnw clean verify -U -B -ntp
       # What a failing test printed is in its report, and seldom in the last lines of the log.
@@ -78,3 +102,6 @@ jobs:
           persist-credentials: false
       - name: Lint the workflows
         run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+      # actionlint reads the lines of a workflow's 'run:' only. Its image carries the shellcheck it uses.
+      - name: Lint the scripts
+        run: docker run --rm --volume "$PWD:/repo" --workdir /repo --entrypoint shellcheck rhysd/actionlint:1.7.12 bin/*.sh

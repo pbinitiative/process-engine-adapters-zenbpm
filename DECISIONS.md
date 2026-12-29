@@ -38,6 +38,44 @@ The engine container has a module of its own because the client and core test ag
 which publishes it to applications, depends on core. Inside the testing module it would close a circle that Maven
 refuses.
 
+### 6. Each adapter release is tested against one engine release, pinned by image digest
+
+The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the
+engine release it was tested with and promises nothing for newer ones. *Planned with the client: at startup the adapter
+reads `GET /system/status`, logs the engine's commit, and warns when it is not the tested one.* What identifies an engine
+is the commit and not the version, because an engine built from a branch reports the version of the last release.
+`git.commitId` holds the first 12 characters of the commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the
+pin that way.
+
+The pin should move together with the VanillaBP adapter's pin, so that one engine release is known to carry both. Nothing
+enforces that: each adapter has its own client and pins its own version.
+
+*Until an engine release contains the branch `feature/process-engine-api-enablement`, the pin is a commit of that branch,
+and there is no published image for it.* `bin/build-engine-image.sh` builds the image from the commit with the engine's own
+target and tags it `zenbpm:<first 12 characters of the commit>`. Developers and CI use the same script, and CI caches the
+result by the commit. The adapter is not released in this state: a release needs an engine release that its users can run,
+and pins that one by tag and digest.
+
+### 33. Tests run against the real engine in Testcontainers, and there is no mock engine
+
+Behaviour of the engine is what this adapter adapts; a mock would encode guesses about it. Unit tests mock the client.
+Everything that claims engine behaviour runs against the pinned image. Without Docker those tests fail. They are not
+skipped, because a build that skipped them would look like one that proved something.
+
+`ZenBpmEngineContainer` starts the engine, once per test JVM for all tests that take `shared()`. Nothing cleans it, so each
+test uses ids of its own. A test that stops the engine or cuts its connection takes a container of its own and puts a
+`TcpRelay` in front of it, because a restarted container gets new ports (`EngineRestartIT`).
+
+The engine runs in its test mode (`CLUSTER_ENGINE_TEST_MODE=true`), in which `POST /system/v1/timers/advance` is allowed.
+
+*Planned with the testing module:* `timePasses(duration)` makes that call. It lives in the testing module only: neither the
+client's production classes nor the starter can reach it. It takes whole seconds, so the duration is rounded up; a zero
+duration makes no call and a negative one is refused. The call is never repeated. It moves the timers of every instance on
+the engine, so tests that use it must not run beside other tests with timers on the same engine. The contract suites run
+there too; a suite or scenario the engine cannot carry is excluded with a reference to its gap, never silently. A test
+context remembers the instances started through it, selects tasks among them only, and cancels those still active when it
+closes, because a contract scenario may leave its task open and the next one selects a task without naming an instance.
+
 ### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
 
 Carried over from the VanillaBP adapter. Code cites a decision only in the form

@@ -50,7 +50,8 @@ Quarkus extension uses it as it is. It stays in this repository: there is no cli
 VanillaBP adapter (answer to question 14).
 
 Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `client`, `process`, `correlation`,
-`deploy`, `decision`, `task`, `springboot`, `testing` (D2).
+`deploy`, `decision`, `task`, `springboot`, `testing` (D2), and `testcontainer` for the engine container, so that no package
+is spread over two jars.
 
 ## 3. Classes
 
@@ -105,7 +106,8 @@ Packages: `org.pbinitiative.zenbpm.processengineapi.adapter` with sub-packages `
 |---|---|
 | `ZenBpmProcessTestInitializer` | registered through `ServiceLoader`; qualifier `zenbpm` |
 | `ZenBpmProcessTestContext` | builds the client, the APIs and the deliveries against a running engine; remembers the instances it started, selects among them, cancels them on close (D33) |
-| `ZenBpmEngineContainer` | in `zenbpm-test-container`: the pinned image in Testcontainers, in the engine's test mode (ported from `EngineUnderTest`) |
+| `ZenBpmEngineContainer` | in `zenbpm-test-container`: the pinned image in Testcontainers, in the engine's test mode (ported from `EngineUnderTest`); built |
+| `TcpRelay` | in `zenbpm-test-container`: cuts and restores the connection to an engine (ported); built |
 | `ZenBpmTimeTravel` | `timePasses` through `POST /system/v1/timers/advance` (D33) |
 | `ZenBpmQueryApi`, `ZenBpmAssertApi`, `ZenBpmPayloadApi` | the testing interfaces over REST reads |
 

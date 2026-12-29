@@ -14,10 +14,11 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
-  - `zenbpm-test-container`: the engine in a container, for tests. *Planned: later in E01.*
+  - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
     published.
 - `bom`: the versions of the published artifacts.
+- `bin`: `build-engine-image.sh` builds the image of the pinned engine, `add-bpmn-diagram.py` gives a model a diagram.
 - `examples`: *planned: E10.*
 - `docs`: the plan and the architecture. `DECISIONS.md` is binding (section 5).
 
@@ -29,6 +30,7 @@ and no reflection beyond Jackson's.
 ## 3. Building and testing
 
 ```bash
+bin/build-engine-image.sh                                      # once per engine pin; takes some minutes
 ./mvnw clean verify                                            # everything: unit tests, engine tests, conventions
 ./mvnw -pl engine-adapter/adapter-testing clean test           # the conventions alone
 ./mvnw -pl engine-adapter/zenbpm-core -am clean verify         # one module with what it needs
@@ -48,7 +50,12 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
-- Every engine test uses its own process ids, message names and business keys.
+- `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process
+  ids, message names and business keys, and does not stop that engine.
+- A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
+  the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+- `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`
+  (`-am`).
 - JaCoCo writes a report per module to `target/site/jacoco`. Nothing is gated on it.
 
 ## 4. Conventions
@@ -106,6 +113,10 @@ Ported from the VanillaBP adapter, from a file whose header names Phactum:
 ```
 
 A file of another origin needs a header of its own in the check, and its origin in `NOTICE`.
+
+Every `.bpmn` file carries its diagram. After writing or changing a model by hand run `bin/add-bpmn-diagram.py <file>`. Give each
+flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
+model without them deploys, and its instance fails at the start event (tried on 2026-12-29 at the pinned commit).
 
 ## 5. Working agreements
 
