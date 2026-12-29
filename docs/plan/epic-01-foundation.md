@@ -12,7 +12,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 ### S1.1.1 Root build and modules
 
-- [ ] **Depends on:** nothing. The coordinates are settled (D2; answer to question 11). The root POM is the project's own and has no parent (D37; answer to question 10).
+- [x] **Depends on:** nothing. The coordinates are settled (D2; answer to question 11). The root POM is the project's own and has no parent (D37; answer to question 10).
 
 **Instructions**
 
@@ -24,6 +24,22 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 - `./mvnw verify` succeeds with empty modules.
 - The effective POM of each published module has the coordinates of D2.
+
+**Notes of 2026-12-29** (decided by the Implementor unless they say otherwise)
+
+- *Not every module can run on JVM 17.* The lifecycle and testing artifacts this story pins are compiled for Java 21. The
+  modules that need them are built on JDK 21 and later only (decision 43 in `DECISIONS.md`, question 19). Checked by
+  reading the class files of the artifacts on Maven Central.
+- *No `examples` profile yet.* The folder has no module before E10, and an empty aggregator proves nothing. S10.1.1 adds it,
+  with JVM 21.
+- *The root POM has no `<dependencies>`*, unlike the Camunda 8 adapter's: they would be dependencies of every published
+  artifact, the BOM included.
+- *The version is `2026.12.1-SNAPSHOT`*, in the form the bpm-crafters adapters use. S11.2.2 decides the scheme.
+
+**Evidence.** `./mvnw clean verify` succeeds on the empty tree of eight projects. `help:effective-pom` shows group
+`org.pbinitiative.zenbpm` and `process-engine-adapter-zenbpm-<module>` for each. Tried in a copy, each fails the build:
+`Thread.ofVirtual()` in the client, in Kotlin and in Java (without `-Xjdk-release` the Kotlin one compiles);
+`process-engine-api-lifecycle-spring-boot` as a dependency of core; a failing `*Test`; a failing `*IT`.
 
 ### S1.1.2 Conventions, licence headers and `AGENTS.md`
 

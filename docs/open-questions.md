@@ -1,6 +1,6 @@
 # Open questions
 
-Questions 1 to 8, 17 and 18 go to the ZenBPM maintainers, questions 9 to 16 to the owners of this adapter. Each says
+Questions 1 to 8, 17 and 18 go to the ZenBPM maintainers, questions 9 to 16 and 19 to the owners of this adapter. Each says
 why it matters, what was found, what the plan does until it is answered, and what is recommended. Answers are
 appended with a date and never rewritten.
 
@@ -594,3 +594,24 @@ and G27 closes.
 2026-12-29: fixed (#1011), and the pin carries it (`a1c174fe`). Lists, bare values and `null` are answered as they
 are, and each required decision has its own output. Tried on a running engine with the decisions that failed before.
 G27 is closed, and D29 says how each kind of result is mapped.
+
+## To the adapter owners, added later
+
+### 19. Should the client and the core stay on JVM 17, or should everything move to 21?
+
+**Why it matters.** D1 says "Kotlin on JVM 17" because every bpm-crafters adapter was. That is no longer true, and
+the oldest Java an adapter runs on is a promise its users build on: raising it later is a breaking change.
+
+**Found.** Read from the class files on Maven Central on 2026-12-29: `process-engine-api` and `process-engine-api-impl`
+1.8 are compiled for Java 17. `process-engine-api-lifecycle-spring-boot` from 2026.11.2 on, `process-engine-api-testing`
+from 2026.11.1 on and `process-engine-worker` from 0.9.0 on are compiled for Java 21. The last versions for Java 17
+were built against version 1.7 of the API. The Camunda 8 adapter compiles everything for 21.
+
+**Plan meanwhile.** Decision 43 in [DECISIONS.md](../DECISIONS.md): `zenbpm-client`, `zenbpm-core` and
+`zenbpm-test-container` run on JVM 17, `zenbpm-spring-boot-starter`, `zenbpm-testing` and the examples need JVM 21. CI
+builds the first group on JDK 17 and everything on JDK 21.
+
+**Recommendation.** Leave it so. The split costs one Maven profile and one more CI job. It can end at any time by moving
+the first group to 21; then the check `build` would run on JDK 21 as well.
+
+**Answer:** open.
