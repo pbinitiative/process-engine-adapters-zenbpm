@@ -91,7 +91,7 @@ mutants: 30 killed at once; the guard of the shift in the pause was killed after
 
 ### S4.1.3 Enrichment and restriction matching
 
-- [ ] **Depends on:** S4.1.2.
+- [x] **Depends on:** S4.1.2.
 
 **Instructions**
 
@@ -109,6 +109,23 @@ mutants: 30 killed at once; the guard of the shift in the pause was killed after
 - A task inside an embedded sub-process carries the `processInstanceId` returned at start. This measures G13.
 - A task inside a called process carries the called instance's id.
 - The instance is read once for ten tasks of the same instance.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *When the instance cannot be read or is not there,* the job goes back like an unmatched one, with a warning of its own (`PROCESS-ENGINE-ZENBPM-115`). The handler's thread waits for five seconds at
+  most and not for the thirty of a command. Decision 11.
+- *An unknown type of a row ends the walk.* Decision 12.
+- *The element is compared before anything is read,* so a job of somebody else's element costs no read.
+- *The subscriptions are looked up again after the reads,* since one may have ended meanwhile.
+- *New gap 33:* each hand-back moves the model's `retryBackoff` list one step on. Decision 10 names it as part of the price.
+- *The pause has a part that is left to chance* (between one and two seconds up to the tenth attempt, then doubling, and always the upper half of it). With the exact second of the plan the test
+  with two applications failed in two of five runs: the engine serves its clients strictly in turns, and jobs that come back in step can go to the wrong one again and again. Decision 10.
+- `JobEnricher` is public and can be handed to a second delivery, so that E06 shares what it remembers.
+
+**Evidence.** `JobEnricherTest` (10 tests), `SubscribingServiceTaskDeliveryTest` (4 more: read once for ten tasks), `ServiceTaskMatchingIT` (9, on the engine). Gaps 12, 13 and 33 are measured, and 2 for
+subscriptions. Measured: with two applications twenty tasks reached the right one within 6.5 seconds, after four returns at most; 500 tasks nobody accepts came back 5,800 times in twenty
+seconds and 1,050 times in the next twenty, and a new task arrived after 0.1 seconds. 20 mutants, all killed; one of them only after a test was added for threads that wait for a read
+that fails.
 
 ## F4.2 Completion
 

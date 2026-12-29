@@ -22,6 +22,7 @@ import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,6 +40,7 @@ private val logger = KotlinLogging.logger {}
  * @param clientId the one [stream] connects with
  * @param subscriptionRepository has to be safe for concurrent use, as [ConcurrentSubscriptionRepository] is
  * @param openDeliveries shared with the completion of service tasks
+ * @param enricher may be shared with other deliveries, which then share what it remembers
  */
 class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   private val stream: ZenBpmJobStream,
@@ -47,6 +49,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   private val subscriptionRepository: SubscriptionRepository,
   private val openDeliveries: OpenDeliveries,
   private val configuration: ServiceTaskDeliveryConfiguration = ServiceTaskDeliveryConfiguration(),
+  private val enricher: JobEnricher = JobEnricher(calls),
 ) : TaskSubscriptionListener, AutoCloseable {
 
   private val subscriptions = JobTypeSubscriptions(stream, subscriptionRepository, configuration)
@@ -105,14 +108,19 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   private fun handle(job: WaitingJobRef, delivery: OpenDelivery) {
     if (stopping || !delivery.isOpen) return
-    val subscription = subscriptionFor(job) ?: return handBack(job, delivery)
+    val (subscription, information) = try {
+      match(job) ?: return unmatched(job, delivery)
+    } catch (e: Exception) {
+      logger.warn { "PROCESS-ENGINE-ZENBPM-115: The service task ${job.key} of type '${job.type}' cannot be delivered now, because its process instance could not be read: ${e.message}" }
+      return handBack(job, delivery, "The application '$clientId' could not read the process instance of this job.")
+    }
     val payload = try {
       job.inputVariables.filterBySubscription(subscription)
     } catch (e: Exception) {
       // Nobody could work on it, so it has to end as an incident somebody sees, and not to come back forever.
       return failed(delivery, e)
     }
-    val task = DeliveredTask(subscription, job.toTaskInformation())
+    val task = DeliveredTask(subscription, information)
     if (!delivery.begin(task)) return
     logger.debug { "PROCESS-ENGINE-ZENBPM-106: Delivering the service task ${delivery.taskId} of type '${delivery.type}'." }
     try {
@@ -122,7 +130,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     }
   }
 
-  private fun subscriptionFor(job: WaitingJobRef): TaskSubscriptionHandle? {
+  /** The oldest subscription that accepts the job, and what its handler learns of the task. */
+  private fun match(job: WaitingJobRef): Pair<TaskSubscriptionHandle, TaskInformation>? {
     if (job.isUserTask) {
       if (userTaskTypes.add(job.type)) {
         logger.warn {
@@ -132,40 +141,49 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
       }
       return null
     }
-    return subscriptionRepository.getTaskSubscriptions().firstOrNull { it.taskType == TaskType.EXTERNAL && it.taskDescriptionKey == job.type && it.accepts(job) }
+    // The job of another application costs no read when its element tells already that nobody here wants it.
+    val candidates = subscriptionsFor(job)
+    if (candidates.isEmpty()) return null
+    val elementInstanceKey = if (candidates.any { ELEMENT_INSTANCE.any(it.restrictions::containsKey) }) enricher.elementInstanceKey(job) else null
+    val information = job.toTaskInformation(enricher.owningInstance(job.processInstanceKey), elementInstanceKey)
+    // Asked again, because somebody may have unsubscribed during the reads.
+    return subscriptionsFor(job).firstOrNull { it.accepts(information) }?.let { it to information }
+  }
+
+  private fun subscriptionsFor(job: WaitingJobRef) = subscriptionRepository.getTaskSubscriptions().filter {
+    it.taskType == TaskType.EXTERNAL && it.taskDescriptionKey == job.type && it.restrictions[CommonRestrictions.ACTIVITY_ID] in setOf(null, job.elementId)
   }
 
   private val WaitingJobRef.isUserTask get() = elementType == USER_TASK && listenerEventType == null
 
-  private fun TaskSubscriptionHandle.accepts(job: WaitingJobRef) = restrictions.all { (key, value) ->
-    when (key) {
-      CommonRestrictions.ACTIVITY_ID -> value == job.elementId
-      in WITHOUT_EFFECT_ON_MATCHING -> true
-      else -> false
-    }
-  }
+  private fun TaskSubscriptionHandle.accepts(task: TaskInformation) =
+    restrictions.all { (key, value) -> key in WITHOUT_EFFECT_ON_MATCHING || task.meta[key] == value }
 
-  // The threads of the handlers do not wait for the engine to take a failure: it may be away.
-
-  private fun handBack(job: WaitingJobRef, delivery: OpenDelivery) {
-    delivery.end(TaskInformation.DELETE)?.let(openDeliveries::conclude) ?: return
-    if (stopping) return
-    val pause = unmatchedPause(job.attempt, configuration.unmatchedMaxBackoff)
-    logger.debug { "PROCESS-ENGINE-ZENBPM-108: No subscription accepts the job ${job.key} of type '${job.type}'. It goes back to the engine for $pause." }
+  private fun unmatched(job: WaitingJobRef, delivery: OpenDelivery) {
     if (!job.isUserTask && unmatchedTypes.add(job.type)) {
       logger.warn {
         "PROCESS-ENGINE-ZENBPM-109: No subscription of the application accepts the job ${job.key} of type '${job.type}', and it goes back to the engine for another worker, with " +
           "its retries unchanged. If this goes on, another application shares the job type, or a restriction is wrong. This is said once per job type."
       }
     }
-    val failure = delivery.named(JobFailure("No subscription of the application '$clientId' accepts this job.", retries = job.retries, retryBackoff = pause))
+    handBack(job, delivery, "No subscription of the application '$clientId' accepts this job.")
+  }
+
+  // The threads of the handlers do not wait for the engine to take a failure: it may be away.
+
+  private fun handBack(job: WaitingJobRef, delivery: OpenDelivery, reason: String) {
+    delivery.end(TaskInformation.DELETE)?.let(openDeliveries::conclude) ?: return
+    if (stopping) return
+    val pause = unmatchedPause(job.attempt, configuration.unmatchedMaxBackoff)
+    logger.debug { "PROCESS-ENGINE-ZENBPM-108: The job ${job.key} of type '${job.type}' goes back to the engine for $pause: $reason" }
+    val failure = delivery.named(JobFailure(reason, retries = job.retries, retryBackoff = pause))
     inBackground("hand-back") {
       try {
         calls.call(delivery::lockEnd) { failJob(delivery.key, failure) }
       } catch (e: ZenBpmException.Gone) {
         logger.debug { "PROCESS-ENGINE-ZENBPM-110: The job ${job.key} need not go back to the engine: ${e.message}" }
       } catch (e: RuntimeException) {
-        logger.warn { "PROCESS-ENGINE-ZENBPM-111: The job ${job.key} of type '${job.type}', which no subscription accepts, could not go back to the engine. Its lock lapses at ${delivery.lockEnd}: ${e.message}" }
+        logger.warn { "PROCESS-ENGINE-ZENBPM-111: The job ${job.key} of type '${job.type}' could not go back to the engine. Its lock lapses at ${delivery.lockEnd}: ${e.message}" }
       }
     }
   }
@@ -209,6 +227,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   private companion object {
     const val USER_TASK = "USER_TASK"
+    val ELEMENT_INSTANCE = setOf(CommonRestrictions.ACTIVITY_INSTANCE_ID, CommonRestrictions.EXECUTION_ID)
     val WITHOUT_EFFECT_ON_MATCHING = setOf(
       CommonRestrictions.WORKER_LOCK_DURATION_IN_MILLISECONDS,
       CommonRestrictions.TENANT_ID,
@@ -221,10 +240,15 @@ private fun nothingBefore() = CompletableFuture.completedFuture(Unit)
 
 private fun Throwable.describe() = listOfNotNull(javaClass.name, message).joinToString(": ")
 
-/** How long a job that nobody accepted stays away: a second for its first ten attempts, then twice as long each time, up to [longest]. */
+/**
+ * How long a job that nobody accepted stays away, in whole seconds: between one and two for its first ten attempts, then twice as long each time, up to
+ * [longest]. Which second in the upper half it is, is left to chance. The engine gives the jobs of a type to its clients in turns, and jobs that all
+ * come back after the same time are given out in the same order, so that each could go to the same wrong application every time.
+ */
 internal fun unmatchedPause(attempt: Int, longest: Duration): Duration {
   val doublings = (attempt - ATTEMPTS_WITH_THE_SHORTEST_PAUSE).coerceIn(0, 30)
-  return minOf(ServiceTaskDeliveryConfiguration.SHORTEST_PAUSE.multipliedBy(1L shl doublings), longest)
+  val most = minOf(Duration.ofSeconds(2L shl doublings), longest).toSeconds()
+  return Duration.ofSeconds(ThreadLocalRandom.current().nextLong((most + 1) / 2, most + 1))
 }
 
 private const val ATTEMPTS_WITH_THE_SHORTEST_PAUSE = 10

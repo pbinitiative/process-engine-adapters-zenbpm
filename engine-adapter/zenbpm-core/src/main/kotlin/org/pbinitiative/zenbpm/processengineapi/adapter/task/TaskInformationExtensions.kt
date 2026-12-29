@@ -10,11 +10,21 @@ import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 
-/** What the application learns of a service task besides its payload. */
-internal fun WaitingJobRef.toTaskInformation(): TaskInformation = TaskInformation(
+/**
+ * What the application learns of a service task besides its payload. A restriction of a subscription is compared with the entry of the same name.
+ *
+ * @param elementInstanceKey `null` when nobody asked for it
+ */
+internal fun WaitingJobRef.toTaskInformation(instance: OwningInstance, elementInstanceKey: Long?): TaskInformation = TaskInformation(
   taskId = "$key",
   meta = headerMeta(headers) + metaOf(
+    CommonRestrictions.PROCESS_INSTANCE_ID to "${instance.key}",
+    CommonRestrictions.PROCESS_DEFINITION_KEY to instance.bpmnProcessId,
+    CommonRestrictions.PROCESS_DEFINITION_ID to "${instance.processDefinitionKey}",
+    CommonRestrictions.BUSINESS_KEY to instance.businessKey,
     CommonRestrictions.ACTIVITY_ID to elementId,
+    CommonRestrictions.ACTIVITY_INSTANCE_ID to elementInstanceKey?.toString(),
+    CommonRestrictions.EXECUTION_ID to elementInstanceKey?.toString(),
     "topicName" to type,
     "creationDate" to "$createdAt",
     TaskInformation.RETRIES to "$retries",

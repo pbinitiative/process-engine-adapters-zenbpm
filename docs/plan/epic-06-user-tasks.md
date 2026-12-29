@@ -40,7 +40,9 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 - With strategy `DISABLED`, a `USER` subscription fails and names the property, and no request for user-task jobs reaches the engine.
 
 **Note from E04, 2026-12-29.** `ZenBpmTaskSubscriptionApiImpl` refuses `USER` with "not delivered yet"; open it here. Its key check is for `EXTERNAL` only and has to stay so. A
-delivery hears of subscriptions through `TaskSubscriptionListener`, and `ConcurrentSubscriptionRepository` serves both kinds.
+delivery hears of subscriptions through `TaskSubscriptionListener`, and `ConcurrentSubscriptionRepository` serves both kinds. `JobEnricher` finds the owning instance for a job of either kind;
+hand the one of the service tasks over, so that both remember together. `toTaskInformation` in `TaskInformationExtensions.kt` is for a job of the stream; a `JobRef` needs one of its own, with the element
+instance key it already has.
 
 ### S6.1.2 Termination
 

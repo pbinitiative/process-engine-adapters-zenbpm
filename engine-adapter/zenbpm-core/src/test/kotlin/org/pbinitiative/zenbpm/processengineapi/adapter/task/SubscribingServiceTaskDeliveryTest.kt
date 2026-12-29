@@ -19,12 +19,17 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.CLIENT_ID
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.gone
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.instanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.jobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.unavailable
 import java.time.Duration
 import java.time.Instant
@@ -128,7 +133,7 @@ internal class SubscribingServiceTaskDeliveryTest {
     assertThat(tasks.await().information.meta).containsAllEntriesOf(
       mapOf(
         "reason" to "create", "activityId" to "task", "topicName" to "charge", "retries" to "3", "creationDate" to "2026-12-29T10:00:00Z",
-        "header.url" to "https://example.com",
+        "header.url" to "https://example.com", "processInstanceId" to "77", "processDefinitionId" to "5", "processDefinitionKey" to "process",
       )
     )
     assertThat(tasks.await().information.getMetaValueAsOffsetDate("creationDate")).isNotNull()
@@ -151,6 +156,78 @@ internal class SubscribingServiceTaskDeliveryTest {
     assertThat(tasks.all.map { it.taskId }).containsExactly("3")
     assertThat(underTest.failures.map { it.second.retries }).containsOnly(3)
     assertThat(log).containsOnlyOnce("PROCESS-ENGINE-ZENBPM-107").contains("'charge'")
+  }
+
+  @Test
+  fun `the instance is read once for ten tasks, and not for a job whose element nobody wants`() {
+    val tasks = Tasks()
+    underTest.start().subscribe(tasks, mapOf(CommonRestrictions.ACTIVITY_ID to "task"))
+
+    (1L..10L).forEach { underTest.push(job(it)) }
+    underTest.push(job(11, elementId = "other", instance = 78))
+
+    tasks.await(10)
+    underTest.awaitFailure()
+    verify(underTest.client).instance(any())
+    verify(underTest.client).instance(DeliveryUnderTest.INSTANCE)
+  }
+
+  @Test
+  fun `the job is read only for a subscription that names an element instance`() {
+    val tasks = Tasks()
+    whenever(underTest.client.job(any())).doAnswer { jobRef(it.getArgument(0)) }
+    val plain = underTest.start().subscribe(tasks)
+    underTest.push(job(1))
+    tasks.await()
+    verify(underTest.client, never()).job(any())
+    underTest.unsubscribe(plain)
+    underTest.subscribe(tasks, mapOf(CommonRestrictions.EXECUTION_ID to "9"))
+
+    underTest.push(job(2))
+
+    assertThat(tasks.await(2).information.meta).containsEntry(CommonRestrictions.EXECUTION_ID, "9").containsEntry(CommonRestrictions.ACTIVITY_INSTANCE_ID, "9")
+  }
+
+  @Test
+  fun `a job whose instance cannot be read goes back, and nobody is told that no subscription accepts it`() {
+    whenever(underTest.client.instance(any())).doThrow(ZenBpmException.Permanent("no", "GET", "/", 500))
+    val tasks = Tasks()
+    underTest.start().subscribe(tasks)
+
+    val log = logged {
+      underTest.push(job(1))
+      underTest.awaitFailure()
+    }
+
+    assertThat(underTest.failures.single().second.retries).isEqualTo(3)
+    assertThat(log).contains("PROCESS-ENGINE-ZENBPM-115").doesNotContain("PROCESS-ENGINE-ZENBPM-109")
+    assertThat(tasks.all).isEmpty()
+    assertThat(tasks.ended).isEmpty()
+    assertThat(underTest.openDeliveries[1]).isNull()
+  }
+
+  @Test
+  fun `a task goes to the oldest subscription that accepts it, and to none that ended during the read of its instance`() {
+    val reading = CountDownLatch(1)
+    whenever(underTest.client.instance(any())).doAnswer {
+      reading.countDown()
+      release.await()
+      instanceRef(it.getArgument(0))
+    }
+    val (gone, other, oldest, youngest) = List(4) { Tasks() }
+    underTest.start()
+    val ended = underTest.subscribe(gone)
+    underTest.subscribe(other, mapOf(CommonRestrictions.PROCESS_DEFINITION_KEY to "another"))
+    underTest.subscribe(oldest)
+    underTest.subscribe(youngest)
+
+    underTest.push(job(1))
+    reading.await()
+    underTest.unsubscribe(ended)
+    release.countDown()
+
+    oldest.await()
+    assertThat(listOf(gone, other, youngest).flatMap { it.all }).isEmpty()
   }
 
   // A handler that fails
@@ -341,7 +418,8 @@ internal class SubscribingServiceTaskDeliveryTest {
 
     val failure = underTest.awaitFailure()
     assertThat(underTest.failures.single().first).isEqualTo(2)
-    assertThat(failure.copy(message = null)).isEqualTo(JobFailure(retries = 5, retryBackoff = Duration.ofSeconds(4), clientId = CLIENT_ID, deliveryToken = 9))
+    assertThat(failure.copy(message = null, retryBackoff = null)).isEqualTo(JobFailure(retries = 5, clientId = CLIENT_ID, deliveryToken = 9))
+    assertThat(failure.retryBackoff).isBetween(Duration.ofSeconds(4), Duration.ofSeconds(8))
     assertThat(tasks.all).hasSize(1)
     assertThat(tasks.ended).isEmpty()
   }
@@ -364,10 +442,13 @@ internal class SubscribingServiceTaskDeliveryTest {
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-111").contains("PROCESS-ENGINE-ZENBPM-109")
   }
 
+  /** The same pause for all would let the engine give each of them to the same wrong application again. */
   @ParameterizedTest
-  @CsvSource("0, 1", "1, 1", "10, 1", "11, 2", "12, 4", "15, 32", "16, 60", "17, 60", "74, 60", "2147483647, 60")
-  fun `the pause is one second up to the tenth attempt, then doubles to the maximum`(attempt: Int, seconds: Long) {
-    assertThat(unmatchedPause(attempt, Duration.ofMinutes(1))).isEqualTo(Duration.ofSeconds(seconds))
+  @CsvSource("0, 1, 2", "1, 1, 2", "10, 1, 2", "11, 2, 4", "12, 4, 8", "14, 16, 32", "15, 30, 60", "16, 30, 60", "74, 30, 60", "2147483647, 30, 60")
+  fun `the pause is one or two seconds up to the tenth attempt, then doubles to the maximum, and its upper half is left to chance`(attempt: Int, least: Long, most: Long) {
+    val pauses = List(2_000) { unmatchedPause(attempt, Duration.ofMinutes(1)).toSeconds() }
+
+    assertThat(pauses.distinct()).containsExactlyInAnyOrderElementsOf(least..most)
   }
 
   // The end
@@ -441,7 +522,7 @@ internal class SubscribingServiceTaskDeliveryTest {
       { ServiceTaskDeliveryConfiguration(handlerThreads = 0) },
       { ServiceTaskDeliveryConfiguration(maxActiveJobs = 0) },
       { ServiceTaskDeliveryConfiguration(retryTimeout = Duration.ofSeconds(-1)) },
-      { ServiceTaskDeliveryConfiguration(unmatchedMaxBackoff = Duration.ofMillis(999)) },
+      { ServiceTaskDeliveryConfiguration(unmatchedMaxBackoff = Duration.ofMillis(1_999)) },
       { ServiceTaskDeliveryConfiguration(shutdownGrace = Duration.ofSeconds(-1)) },
     ).forEach { assertThatIllegalArgumentException().isThrownBy { it() } }
   }

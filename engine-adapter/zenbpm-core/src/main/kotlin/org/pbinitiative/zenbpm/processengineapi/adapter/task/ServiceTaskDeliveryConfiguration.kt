@@ -31,11 +31,9 @@ class ServiceTaskDeliveryConfiguration @JvmOverloads constructor(
     require(handlerThreads > 0) { "Service tasks need at least one handler thread, and $handlerThreads were configured." }
     require(maxActiveJobs > 0) { "$maxActiveJobs active jobs were configured, so no service task would arrive." }
     require(retryTimeout == null || !retryTimeout.isNegative) { "A task cannot be tried again after $retryTimeout." }
-    require(unmatchedMaxBackoff >= SHORTEST_PAUSE) { "The longest pause of an unmatched job is $unmatchedMaxBackoff, and has to be a second at least." }
+    require(unmatchedMaxBackoff >= Duration.ofSeconds(2)) {
+      "The longest pause of an unmatched job is $unmatchedMaxBackoff, and has to be two seconds at least, so that a part of it can be left to chance."
+    }
     require(!shutdownGrace.isNegative) { "The shutdown cannot wait for $shutdownGrace." }
-  }
-
-  internal companion object {
-    val SHORTEST_PAUSE: Duration = Duration.ofSeconds(1)
   }
 }

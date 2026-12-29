@@ -265,7 +265,7 @@ completions queued behind them, and the lock extensions would wait there too. No
 | Work | Runs on |
 |---|---|
 | commands and reads for the API | an executor of their own, which never runs a handler |
-| handler calls and matching; reading the variables | a pool of `service-tasks.handler-threads`, with a queue; `SubscribingServiceTaskDelivery` owns it |
+| handler calls, enrichment and matching; reading the variables | a pool of `service-tasks.handler-threads`, with a queue; `SubscribingServiceTaskDelivery` owns it |
 | failures and hand-backs the delivery sends, and termination handlers | a virtual thread each, so that an engine that is away holds no handler thread |
 | lock extensions and the read beside them (*planned with the lock keeper*) | a scheduler and an executor of their own |
 
@@ -407,7 +407,7 @@ engines, which passes a tenant on every call, runs unchanged. The adapter does n
 `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, and no error or warning is written.
 `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT` and `StartProcessApiIT` hold this ("a tenant changes nothing").
 
-A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant. One
+A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`). One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that
 (`ZenBpmTaskSubscriptionApiImplTest`).
 
@@ -450,17 +450,51 @@ announced in, and a late change cannot subscribe a type again that was unsubscri
 
 ### 10. Restrictions are matched in the adapter, and a job that matches no subscription is failed back with its retries unchanged
 
-The engine filters by job type only. The adapter compares the other restrictions after it has the job. *Planned with the enrichment: all of them; so far
-`activityId`.* A job no subscription accepts goes back with `POST /jobs/{key}/fail`, the same number of retries and a pause, so that another worker can take it. The
+The engine filters by job type only. The adapter compares the other restrictions after it has the job, with the entry of the same name in the task's meta. The oldest
+subscription that accepts a job gets it. A job no subscription accepts goes back with `POST /jobs/{key}/fail`, the same number of retries and a pause, so that another worker can take it. The
 Camunda 8 adapter does the same.
 
-The pause is one second up to the tenth attempt and then doubles up to `service-tasks.unmatched-max-backoff`, one minute by default. It comes from the job's `attempt`,
-which every failure raises, so it needs no memory and all application instances agree on it.
+The pause is at most two seconds up to the tenth attempt and then doubles up to `service-tasks.unmatched-max-backoff`, one minute by default. It comes from the job's `attempt`,
+which every failure raises, so it needs no memory.
+
+**The upper half of a pause is left to chance:** one or two seconds at first, thirty to sixty at the end. This was planned as an exact second and changed on 2026-12-30, because the test failed. The
+engine gives the jobs of a type to its clients strictly in turns (`reserveDelivery` in `zenbpm/internal/cluster/jobmanager/server.go`). Jobs that all come back after the same time can be
+given out in the same order again, and then an even number of them goes to the same wrong application of two each time. With ten tasks for the one application and then ten for the other,
+some had not arrived after a minute in two of five runs with an exact second, and in two of four with exactly two. With chance in the pause all twenty arrived within 6.5 seconds in each of
+three runs, and none was returned more than four times.
+
+500 jobs nobody accepts came back 5,800 times in the first twenty seconds and 1,050 times in the next twenty, and a new job of the type arrived after 0.1 seconds. Without the
+doubling, each second would see some 330 returns, forever, and each is a write and an entry in the job's failure history. `ServiceTaskMatchingIT` measures both.
 
 The request names the client id and the delivery token. With neither, the lock stands and the pause is ignored. A job that waited in the queue when its
 subscription ended goes back the same way.
 
 When the engine does not take the hand-back, the lock lapses and the job comes again. The adapter warns once per job type.
+
+**The price is paid at the engine, and nothing in the adapter can avoid it.** The job's `attempts` and `lastFailureMessage` show the returns. And each return moves the
+`retryBackoff` list of the model one step on, as a failure does: a job that was handed back twice waits after its first real failure for as long as the third pause of the
+list says (gap 33). So a job type of its own for each application is worth more than a restriction.
+
+### 11. What a pushed job lacks is read once per process instance and cached
+
+A job names its instance but not the process definition (gap 12). `JobEnricher` reads the instance and keeps definition key, `bpmnProcessId`, business key, type and parent: nothing that
+ever changes, and neither the state nor the variables. It remembers ten thousand instances and forgets the one that was not asked for longest. Jobs of one instance that arrive together
+share the read that is under way. A read that failed or found nothing is not kept.
+
+The element instance key is only at the job itself, so `GET /jobs/{key}` costs one read per task. It is made only when a subscription that comes into question is restricted by
+`executionId` or `activityInstanceId`, and only then the two are in the task's meta. Type and element are compared before anything is read, so a job of somebody else's element costs
+nothing.
+
+A node that lags behind may not have the instance yet (gap 23), so it is looked for again for two seconds. An engine that is away is asked for five seconds and not for the
+thirty of a command, because a thread of the handlers waits. After that the job goes back as in decision 10, its handler is not called, and a warning says why.
+
+`JobEnricherTest`, `SubscribingServiceTaskDeliveryTest` and `ServiceTaskMatchingIT` hold this and the next entry.
+
+### 12. `processInstanceId` in a task's meta is the instance the caller started, not the row of a sub-process
+
+The engine keeps a sub-process and a multi-instance body as instance rows of their own (gap 13). The API requires that the `processInstanceId` of a task equals the
+`instanceId` returned at start. So the adapter walks up from the job's row while its type is `subprocess` or `multiInstance`, and stops at the first of another type. A called
+process is an instance of its own, as on Camunda 8. A type this version of the adapter does not know ends the walk as well: whether such a row belongs to its parent, nobody can say.
 
 ### 15. A failed task leaves the count of its retries to the engine and names its delivery
 

@@ -16,6 +16,11 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmJobStream
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import java.time.Duration
@@ -36,6 +41,7 @@ internal class DeliveryUnderTest(configuration: ServiceTaskDeliveryConfiguration
   val failures: MutableList<Pair<Long, JobFailure>> = CopyOnWriteArrayList()
 
   val client = mock<ZenBpmRestClient> {
+    on { instance(any()) } doAnswer { instanceRef(it.getArgument(0)) }
     on { failJob(any(), any()) } doAnswer { failures += it.getArgument<Long>(0) to it.getArgument(1) }
   }
   val stream = mock<ZenBpmJobStream> {
@@ -93,6 +99,14 @@ internal class DeliveryUnderTest(configuration: ServiceTaskDeliveryConfiguration
       key, type, instance, elementId, elementType, listenerEventType, mapOf("url" to "https://example.com"), Instant.parse("2026-12-29T10:00:00Z"), retries, attempt, token,
       receivedAt.plusSeconds(300), receivedAt, variables,
     )
+
+    fun instanceRef(key: Long, type: ProcessType = ProcessType.DEFAULT, parent: Long? = null) = ProcessInstanceRef(
+      key, processDefinitionKey = 5, bpmnProcessId = "process", version = 1, createdAt = Instant.EPOCH, state = ProcessInstanceState.ACTIVE, processType = type,
+      parentProcessInstanceKey = parent, variables = emptyMap(),
+    )
+
+    fun jobRef(key: Long, state: JobState = JobState.ACTIVE) =
+      JobRef(key, JOB_TYPE, state, "task", "SERVICE_TASK", elementInstanceKey = 9, processInstanceKey = INSTANCE, createdAt = Instant.EPOCH, inputVariables = emptyMap())
 
     fun gone(status: Int = 409) = ZenBpmException.Gone("answered $status", "POST", "/v1/jobs/1/fail", status)
 

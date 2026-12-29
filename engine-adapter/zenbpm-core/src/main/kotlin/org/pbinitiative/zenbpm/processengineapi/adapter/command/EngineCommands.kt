@@ -82,6 +82,9 @@ class EngineCalls internal constructor(private val client: ZenBpmRestClient, pri
   /**
    * Reads until the answer is [found] or [time] is over, and returns the last one. For what somebody may have written a moment ago: a node
    * of the engine that has not seen it yet may answer.
+   *
+   * @param giveUpAt when the read is not repeated any more while the engine cannot be asked. Without it that takes as long as for a command.
    */
-  fun <T> readUntil(time: Duration, read: ZenBpmRestClient.() -> T, found: (T) -> Boolean): T = retry.readUntil(time, { call(call = read) }, found)
+  fun <T> readUntil(time: Duration, read: ZenBpmRestClient.() -> T, giveUpAt: () -> Instant? = { null }, found: (T) -> Boolean): T =
+    retry.readUntil(time, { call(giveUpAt, read) }, found)
 }
