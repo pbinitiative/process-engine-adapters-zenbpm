@@ -167,7 +167,7 @@ commands under way, after a test was added for it.
 
 ### S4.2.2 BPMN error
 
-- [ ] **Depends on:** S4.2.1.
+- [x] **Depends on:** S4.2.1.
 
 **Instructions**
 
@@ -177,6 +177,16 @@ commands under way, after a test was added for it.
 
 - The instance leaves by the error boundary event that catches the code, and the payload reaches it.
 - A code nothing catches raises an incident.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The variables of an error* reach the process through the output mapping of the event, or all of them when it has none. The opposite of a completion; decision 14, and a note for the
+  reference page in S11.1.1.
+- *A blank error code is refused by the call.* The engine would take it for a failure without a code.
+- *After an answer `500`* the job tells whether the error was taken (gap 25). The future fails, and the task ends with `complete`.
+- *The demo of milestone M2* is `ServiceTaskProcessIT`. It uses the interfaces of the API alone.
+
+**Evidence.** `ServiceTaskFailureIT` (5 tests, on the engine), `ServiceTaskProcessIT` (1), `ZenBpmServiceTaskCompletionApiImplTest` (8 more). Gap 25 is measured for the BPMN error. 6 mutants, all killed.
 
 ### S4.2.3 Fail and retry
 

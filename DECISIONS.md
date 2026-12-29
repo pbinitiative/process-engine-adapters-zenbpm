@@ -514,6 +514,24 @@ The payload is asked for once, on the thread of the command, also when the call 
 *Before this entry was in force, the plan had the adapter write the payload to the instance before every completion, then made that the default of a property. Both were
 dropped on 2026-12-28 on the recommendation of the ZenBPM team (question 5 of the plan).*
 
+### 14. A BPMN error is a failure with an error code
+
+`completeTaskByError` sends `POST /jobs/{key}/fail` with `errorCode`, the message and the payload as variables, in the name of the delivery (decision 15). The engine
+routes the code to an error boundary event or an error event sub-process, and raises an incident when nothing catches it. The adapter does not check beforehand whether the
+model catches the code. In both cases the engine has accepted what the application asked for, so the task ends with `complete`, and the future succeeds.
+
+**The variables of an error take another way than those of a completion.** An error event with an output mapping hands on what the mapping names. One without a mapping
+hands on every variable of the error, where a completion would hand on none (decision 13). That is what the engine does, and the adapter does not even it out. The reference page is to say so.
+
+A blank code is refused by the call: the engine would take the error for a failure without a code and count a retry. A missing message is sent as "Unknown error", since the engine keeps one for every failure.
+
+**When the step after the error event fails, the engine answers `500`,** although the job has ended and the instance took the way of the error (gap 25). The adapter reads the job, ends the task, and
+fails the future with a text that says so.
+
+The job of an execution listener cannot end with an error. The engine answers `400`, and the task stays open.
+
+`ServiceTaskFailureIT` holds this.
+
 ### 15. A failed task leaves the count of its retries to the engine and names its delivery
 
 A handler that throws fails its task, an `Error` included, and the termination handler is called with `delete`. The request names no count, and the engine takes one off

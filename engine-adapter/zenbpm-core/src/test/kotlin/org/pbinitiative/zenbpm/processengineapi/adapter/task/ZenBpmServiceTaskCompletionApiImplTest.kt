@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.assertj.core.api.Assertions.assertThat
@@ -25,9 +26,11 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.CLIENT_ID
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.gone
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.jobRef
@@ -190,6 +193,58 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     val log = logged { api.completeTask(CompleteTaskCmd("1")).within() }
 
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-104")
+  }
+
+  // BPMN error
+
+  @Test
+  fun `a BPMN error is a failure with its code and the payload, in the name of the delivery`() {
+    val tasks = delivered()
+
+    api.completeTaskByError(CompleteTaskByErrorCmd("1", "out-of-stock", "none left", mapOf("missing" to 2))).within()
+
+    assertThat(underTest.failures.single()).isEqualTo(
+      1L to JobFailure("none left", errorCode = "out-of-stock", variables = mapOf("missing" to 2), clientId = CLIENT_ID, deliveryToken = 1)
+    )
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+  }
+
+  @Test
+  fun `a BPMN error needs a code and no message`() {
+    delivered()
+
+    assertThatThrownBy { api.completeTaskByError(CompleteTaskByErrorCmd("1", " ", null)) }.isInstanceOf(IllegalArgumentException::class.java)
+    assertThat(underTest.failures).isEmpty()
+    api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).within()
+
+    assertThat(underTest.failures.single().second.message).isEqualTo("Unknown error")
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobState::class)
+  fun `an error answered 500 has ended the task when its job has ended`(state: JobState) {
+    whenever(client.failJob(any(), any())).doThrow(ZenBpmException.Permanent("the next step failed", "POST", "/", 500))
+    whenever(client.job(1)).doReturn(jobRef(1, state))
+    val tasks = delivered()
+
+    val failure = api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).failure()
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java)
+    when (state) {
+      JobState.ACTIVE, JobState.UNKNOWN -> assertThat(tasks.ended).isEmpty()
+      else -> assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE).also { assertThat(failure).hasMessageContaining("as it was asked for") }
+    }
+  }
+
+  @Test
+  fun `an error the engine refuses leaves the task open`() {
+    whenever(client.failJob(any(), any())).doThrow(ZenBpmException.Permanent("a listener has no error", "POST", "/", 400))
+    val tasks = delivered()
+
+    assertThat(api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).failure()).isInstanceOf(ZenBpmException.Permanent::class.java)
+
+    assertThat(tasks.ended).isEmpty()
+    assertThat(underTest.openDeliveries[1]).isNotNull()
   }
 
   // A handler and its own command
