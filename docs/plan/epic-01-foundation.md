@@ -74,7 +74,7 @@ left out; build output read.
 
 ### S1.1.3 CI
 
-- [ ] **Depends on:** S1.1.1.
+- [~] **Depends on:** S1.1.1.
 
 **Instructions**
 
@@ -85,6 +85,20 @@ left out; build output read.
 **Tests**
 
 - A pull request shows both JDK jobs.
+
+**Notes of 2026-12-29**
+
+- *The workflow is `Checks`* with the jobs `build` (JDK 17, the check the ruleset of `main` requires) and `build on Java 21`,
+  as the maintainer decided. Both run the same command. JDK 17 leaves out the starter and the testing module (decision 43),
+  so only `build on Java 21` proves them. A third job lints the workflows.
+- *Left, for a later epic: the nightly workflow against the `dev` image.* It waits until the engine's `main` contains the
+  pinned commit, and so does `bin/resolve-latest-engine.sh`.
+- *Left, for the maintainer: Dependabot's limit.* `open-pull-requests-limit` is 0 for Maven and Actions until the first
+  release; the maintainer raises it then.
+- *Left, for the pull request of this epic: the test itself.* The branch is not pushed yet, so no run has shown both jobs.
+
+**Evidence.** `actionlint` 1.7.12 passes. The command of the workflow was run by hand on Temurin 17 and on JDK 21: the first
+builds six projects, the second eight.
 
 ## F1.2 The engine under test
 

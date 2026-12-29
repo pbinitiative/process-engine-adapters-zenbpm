@@ -1,5 +1,5 @@
-# Placeholder until story S1.1.3 brings the build. The rules of `main` require a check named `build`, and there is
-# no code to build yet. It fails once a pom.xml exists, so that it cannot stand in for the real build.
+# The build of every pull request and of every push to main. The ruleset of main requires the check named 'build', so the
+# job keeps that name, and this workflow has no path filters: a pull request it skipped would wait for the check forever.
 name: Checks
 
 on:
@@ -10,16 +10,71 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # On a pull request the newest commit wins. On main every commit keeps its own answer.
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
-    name: build
+    # 'build' runs on the oldest Java the client and the core promise, and Maven leaves out there what needs Java 21: the
+    # Spring Boot starter and the testing module, see decision 43 in the repository's DECISIONS.md. A green 'build' says
+    # nothing about those two. 'build on Java 21' builds and tests everything.
+    #
+    # The names are written out, because GitHub would append the matrix values to them.
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: build
+            java: '17'
+            reports: test-reports-java-17
+            cache-key-files: '**/pom.xml'
+          - check: build on Java 21
+            java: '21'
+            reports: test-reports-java-21
+            # A second file gives this job a Maven cache of its own. With one key, the job on 17 would store the cache
+            # first, without what the modules for Java 21 need.
+            cache-key-files: |
+              **/pom.xml
+              .mvn/wrapper/maven-wrapper.properties
     runs-on: ubuntu-latest
+    # well above a normal run, so that a container that hangs does not cost the six hours GitHub allows
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - name: Nothing to build yet
-        run: |
-          if [ -e pom.xml ]; then
-            echo "::error::There is code now: replace this placeholder with the build of story S1.1.3."
-            exit 1
-          fi
-          echo "This repository holds documents only."
+      - uses: actions/checkout@v7
+        with:
+          # no later step pushes or fetches, so the token does not stay in .git/config
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: ${{ matrix.java }}
+          distribution: temurin
+          cache: maven
+          cache-dependency-path: ${{ matrix.cache-key-files }}
+      - name: Build and test
+        run: ./mvnw clean verify -U -B -ntp
+      # What a failing test printed is in its report, and seldom in the last lines of the log.
+      - name: Upload the reports of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.reports }}
+          path: |
+            **/target/surefire-reports/**
+            **/target/failsafe-reports/**
+          retention-days: 7
+          if-no-files-found: warn
+
+  # Nothing else reads the workflows before they run, and a typo in an 'if:' shows only on the run that takes that branch.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Lint the workflows
+        run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color

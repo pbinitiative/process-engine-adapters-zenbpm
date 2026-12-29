@@ -41,7 +41,8 @@ are not installed.
 
 **The JDK decides what is built.** Client, core, test container and `adapter-testing` run on JVM 17 and are built on every
 JDK from 17 on. The starter and the testing module need JVM 21, because the bpm-crafters artifacts they use do; a build
-on JDK 17 leaves them out and proves nothing about them (decision 43). Use JDK 21 locally. In the modules for 17 the
+on JDK 17 leaves them out and proves nothing about them (decision 43). Use JDK 21 locally. CI runs
+`./mvnw clean verify -U -B -ntp` twice: the check `build` on JDK 17 and `build on Java 21`, which builds everything. In the modules for 17 the
 build refuses bytecode, JDK API and dependencies that need a newer Java.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
