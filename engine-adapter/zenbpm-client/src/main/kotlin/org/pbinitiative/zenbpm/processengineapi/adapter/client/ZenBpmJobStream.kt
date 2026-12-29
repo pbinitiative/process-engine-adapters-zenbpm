@@ -93,7 +93,7 @@ class ZenBpmJobStream internal constructor(
    *
    * @param listener gets each job, on a thread of gRPC and one job after the other. It must not block, since the next job and the end of the
    *   call wait for it: hand the job over to another thread. What it throws is logged, and the job comes again when its lock lapsed. A
-   *   job can still arrive shortly after its type was unsubscribed.
+   *   job can still arrive shortly after its type was unsubscribed, and one that is just being handed over while [close] returns.
    */
   fun open(listener: (WaitingJobRef) -> Unit) = synchronized(lock) {
     check(!closed) { "The job stream was closed." }
@@ -179,33 +179,36 @@ class ZenBpmJobStream internal constructor(
   }
 
   private fun received(from: Call, response: JobStreamResponse) {
-    val receiver = synchronized(lock) {
-      if (call !== from) {
-        // The end of its call gave the job back to the engine.
-        logger.debug { "PROCESS-ENGINE-ZENBPM-005: Job ${response.job.key} arrived over a call that has ended, and is left to its next delivery." }
-        return
-      }
-      if (response.hasError()) {
-        // The stream sends nothing but subscriptions, and the engine names the type only in its text. So all are sent again.
-        logger.error {
-          "PROCESS-ENGINE-ZENBPM-006: The engine refused to change a subscription of the job stream, and the stream is opened again: ${response.error.message}"
-        }
-        val reason = "the engine refused to change a subscription"
-        from.cancel(reason)
-        lost(from, reason)
-        return
-      }
-      from.delivered = from.delivered || response.hasJob()
-      listener
-    }
-    if (receiver != null && response.hasJob()) handOver(response.job, receiver)
+    val receivedAt = Instant.now()
+    if (response.hasError()) refused(from, response.error.message) else if (response.hasJob()) handOver(from, response.job, receivedAt)
   }
 
-  private fun handOver(job: WaitingJob, receiver: (WaitingJobRef) -> Unit) {
+  private fun refused(from: Call, text: String) = synchronized(lock) {
+    if (call !== from) return
+    // The stream sends nothing but subscriptions, and the engine names the type only in its text. So all are sent again.
+    logger.error {
+      "PROCESS-ENGINE-ZENBPM-006: The engine refused to change a subscription of the job stream, and the stream is opened again: " +
+        configuration.withoutSecrets(text)
+    }
+    val reason = "the engine refused to change a subscription"
+    from.cancel(reason)
+    lost(from, reason)
+  }
+
+  private fun handOver(from: Call, job: WaitingJob, receivedAt: Instant) {
+    synchronized(lock) { from.delivered = true }
     try {
-      receiver(job.toRef())
-    } catch (e: Exception) {
-      // Thrown on, it would end the call, and with it the locks of all other jobs.
+      val ref = job.toRef(receivedAt)
+      // Asked last, because reading the variables takes its time. The end of its call gave the job back to the engine.
+      val receiver = synchronized(lock) { listener.takeIf { call === from } }
+      if (receiver == null) {
+        logger.debug { "PROCESS-ENGINE-ZENBPM-005: Job ${job.key} arrived over a call that has ended, and is left to its next delivery." }
+      } else {
+        receiver(ref)
+      }
+    } catch (e: Throwable) {
+      // Thrown on, it would end the call, and with it the locks of all other jobs, once a second. An Error is no exception to that: gRPC
+      // would swallow it, and here it is logged.
       logger.error(e) { "PROCESS-ENGINE-ZENBPM-007: Job ${job.key} of type '${job.type}' was not taken over. It comes again when its lock lapsed." }
     }
   }
@@ -214,7 +217,8 @@ class ZenBpmJobStream internal constructor(
     if (call !== ended) return
     // The status of every error the engine ends a call with. It reads the client id before it answers anything.
     val refused = ended.connectedAt == null && status.code == Status.Code.UNKNOWN
-    val reason = if (status.isOk) "the engine ended the call" else listOfNotNull(status.code, status.description, status.cause?.message).joinToString(": ")
+    val reason = if (status.isOk) "the engine ended the call" else
+      configuration.withoutSecrets(listOfNotNull(status.code, status.description, status.cause?.message).joinToString(": "))
     lost(ended, reason, refused)
   }
 
@@ -262,7 +266,7 @@ class ZenBpmJobStream internal constructor(
     return JobStreamRequest.newBuilder().setSubscription(content)
   }
 
-  private fun WaitingJob.toRef() = WaitingJobRef(
+  private fun WaitingJob.toRef(receivedAt: Instant) = WaitingJobRef(
     key = key,
     type = type,
     processInstanceKey = instanceKey,
@@ -277,7 +281,7 @@ class ZenBpmJobStream internal constructor(
     // Zero is what a client reads that does not look whether the field is there, and no delivery has it.
     deliveryToken = deliveryToken.takeIf { it != 0L },
     lockUntil = Instant.ofEpochMilli(lockUntil),
-    receivedAt = Instant.now(),
+    receivedAt = receivedAt,
   )
 
   /** One call. Sending needs the lock, because gRPC's calls are not safe for concurrent use; only [cancel] is. */

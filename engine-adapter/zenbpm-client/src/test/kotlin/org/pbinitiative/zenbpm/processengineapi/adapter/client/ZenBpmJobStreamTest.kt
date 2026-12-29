@@ -10,11 +10,16 @@ import io.grpc.Metadata
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.LocalJobStreamEngine.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobStreamState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 
 /** What the job stream sends, and what it does with a listener or a job no engine sends. The rest is in [ZenBpmJobStreamIT]. */
 internal class ZenBpmJobStreamTest {
@@ -84,11 +89,13 @@ internal class ZenBpmJobStreamTest {
       stream(engine).use { stream ->
         stream.open { job ->
           if (job.key == 1L) error("not taken over")
+          if (job.key == 4L) throw NoClassDefFoundError("missing")
           jobs(job)
         }
         eventually { stream.state == JobStreamState.Connected }
 
         engine.calls.single().deliver(job(1))
+        engine.calls.single().deliver(job(4))
         engine.calls.single().deliver(job(2) { inputVariables = ByteString.copyFromUtf8("[1]") })
         engine.calls.single().deliver(job(3))
 
@@ -165,6 +172,56 @@ internal class ZenBpmJobStreamTest {
   }
 
   @Test
+  fun `a job whose variables were still being read when the stream was closed is not handed on`() {
+    LocalJobStreamEngine().use { engine ->
+      val reading = SlowConverter()
+      val stream = stream(engine, variables = reading)
+      stream.open(jobs)
+      eventually { stream.state == JobStreamState.Connected }
+      engine.calls.single().deliver(job(1) { inputVariables = ByteString.copyFromUtf8("{}") })
+      reading.begun.await()
+      stream.close()
+
+      reading.goOn.countDown()
+
+      Thread.sleep(300)
+      assertThat(jobs.all).isEmpty()
+    }
+  }
+
+  @Test
+  fun `a job was received when it arrived, and not when its variables were read`() {
+    LocalJobStreamEngine().use { engine ->
+      val reading = SlowConverter()
+      stream(engine, variables = reading).use { stream ->
+        stream.open(jobs)
+        eventually { stream.state == JobStreamState.Connected }
+        engine.calls.single().deliver(job(1) { inputVariables = ByteString.copyFromUtf8("{}") })
+        reading.begun.await()
+        val begun = Instant.now()
+        Thread.sleep(50)
+        reading.goOn.countDown()
+
+        eventually { jobs.all.isNotEmpty() }
+        assertThat(jobs.all.single().receivedAt).isBeforeOrEqualTo(begun)
+      }
+    }
+  }
+
+  /** The first byte of a TLS connection is the type of its first record, a handshake. HTTP/2 without TLS begins with `PRI`. */
+  @ParameterizedTest
+  @CsvSource("true, 80", "false, 22")
+  fun `the stream speaks TLS unless it was told not to`(plaintext: Boolean, firstByte: Int) {
+    ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+      ZenBpmJobStream(ZenBpmClientConfiguration("http://localhost:1", "localhost:${server.localPort}", "client", grpcPlaintext = plaintext)).use { stream ->
+        stream.open(jobs)
+
+        server.accept().use { assertThat(it.getInputStream().read()).isEqualTo(firstByte) }
+      }
+    }
+  }
+
+  @Test
   fun `what the engine would refuse, or take for something else, is refused here`() {
     LocalJobStreamEngine().use { engine ->
       val stream = stream(engine)
@@ -184,6 +241,19 @@ internal class ZenBpmJobStreamTest {
     }
   }
 
-  private fun stream(engine: LocalJobStreamEngine, headers: Map<String, String> = emptyMap()) =
-    ZenBpmJobStream(ZenBpmClientConfiguration("http://localhost:1", engine.address, "client", headers = headers))
+  /** Reads no variables before it is told to go on. */
+  private class SlowConverter(private val converter: VariablesConverter = JacksonVariablesConverter()) : VariablesConverter by converter {
+    val begun = CountDownLatch(1)
+    val goOn = CountDownLatch(1)
+
+    override fun fromJson(json: String): Map<String, Any?> {
+      begun.countDown()
+      goOn.await()
+      return converter.fromJson(json)
+    }
+  }
+
+  private fun stream(
+    engine: LocalJobStreamEngine, headers: Map<String, String> = emptyMap(), variables: VariablesConverter = JacksonVariablesConverter(),
+  ) = ZenBpmJobStream(ZenBpmClientConfiguration("http://localhost:1", engine.address, "client", headers = headers), variables)
 }

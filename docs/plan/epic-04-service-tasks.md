@@ -53,6 +53,10 @@ Camunda 8 adapter; `AbstractTaskSubscriptionApiImpl` and `SubscriptionRepository
 - After `unsubscribe` no task is delivered.
 - A task of a multi-instance element is delivered with its item and its mapped input, and without another variable of the process. This measures G30.
 
+**Note from the reviews of E02, 2026-12-29.** A job whose variables the `VariablesConverter` cannot read never reaches the listener: the
+stream logs it (`PROCESS-ENGINE-ZENBPM-007`), and the job comes again each time its lock lapses, without spending a retry. The client's own
+converter reads a text of any length; a mapper of the application's has its limits. Decide here whether such a job is failed instead.
+
 ### S4.1.3 Enrichment and restriction matching
 
 - [ ] **Depends on:** S4.1.2.

@@ -16,8 +16,8 @@ import java.time.Instant
  * [processType] and [parentProcessInstanceKey].
  *
  * @property bpmnProcessId absent in the answer to a start at an element
- * @property activeElementInstances where the tokens of this row stand. `null` where the engine does not say: in a list, and in the
- *   answer to a start at an element.
+ * @property activeElementInstances where the tokens of this row stand. `null` in a list and in the answer to a start at an element,
+ *   where the engine does not say, and nowhere else.
  * @property incidentCount unresolved incidents, in a list only
  */
 data class ProcessInstanceRef @JsonCreator constructor(

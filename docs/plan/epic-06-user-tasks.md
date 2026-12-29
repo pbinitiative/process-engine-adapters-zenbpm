@@ -122,6 +122,10 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 - An input mapping onto the name of a process variable is hidden by it. This measures the limit in G11.
 - The process instance has the same change: the payload is not local to the task. This measures G11.
 
+**Note from the reviews of E02, 2026-12-29.** Both calls make the engine read the instance first, in a cluster from a node that may lag
+behind (gap 23). A `404` is therefore not final right behind the write that made the instance or the variable: a deletion that answers
+`false` for a name this adapter set a moment ago has not deleted it. Decide here whether to read until the change is visible.
+
 ### S6.3.3 Unsupported modifications
 
 - [ ] **Depends on:** S6.3.1.

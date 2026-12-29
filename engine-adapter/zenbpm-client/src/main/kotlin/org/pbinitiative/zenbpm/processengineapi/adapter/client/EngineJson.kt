@@ -38,7 +38,7 @@ import java.time.Instant
  */
 internal class EngineJson(private val variables: VariablesConverter) {
 
-  private val mapper: JsonMapper = JsonMapper.builder()
+  private val mapper: JsonMapper = JsonMapper.builder(jsonOfAnySize())
     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
     .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
     // a key with a fraction or in quotes is no key

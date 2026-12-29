@@ -17,7 +17,8 @@ import java.time.Duration
  * @property clientId names this application instance on the job stream. The engine refuses a second stream with the same one.
  * @property requestTimeout how long one REST call may take, its answer included
  * @property headers fixed headers for every REST call and for the job stream, for a proxy that authenticates, see decision 34 in the
- *   repository's DECISIONS.md. Their values are secrets: nothing here or in the client puts one into a text.
+ *   repository's DECISIONS.md. Their values are secrets: nothing here or in the client puts one into a text, not even where a proxy quotes
+ *   it. One shorter than four characters is taken for no secret.
  */
 class ZenBpmClientConfiguration(
   restAddress: String,
@@ -31,8 +32,13 @@ class ZenBpmClientConfiguration(
   val restAddress: String = restAddress.trim().trimEnd('/')
   val headers: Map<String, String> = headers.toMap()
 
+  // A value, and what follows a scheme such as Bearer. The longest first, since one may be part of another.
+  private val secrets = this.headers.values.map { it.trim() }.flatMap { listOf(it, it.substringAfter(' ').trim()) }
+    .distinct().filter { it.length >= SHORTEST_SECRET }.sortedByDescending { it.length }
+
   init {
     requireRestAddress()
+    require('@' !in grpcAddress) { "The gRPC address of the engine must not carry a user. Use a header instead." }
     require(grpcAddress.isNotBlank() && "://" !in grpcAddress && grpcAddress.substringAfterLast(':').toIntOrNull() in 1..65535) {
       "The gRPC address '$grpcAddress' of the engine is not of the form host:port."
     }
@@ -47,12 +53,17 @@ class ZenBpmClientConfiguration(
 
   private fun requireRestAddress() {
     val uri = runCatching { URI(restAddress) }.getOrNull()
-    // A password in the address would show up in the text of an exception. The address is not quoted for the same reason.
-    require(uri == null || uri.rawUserInfo == null) { "The REST address of the engine must not carry a user. Use a header instead." }
-    require(uri != null && uri.scheme?.lowercase() in setOf("http", "https") && uri.host != null && uri.rawQuery == null && uri.rawFragment == null) {
-      "The REST address '$restAddress' of the engine is not of the form http://host:port or https://host:port."
+    // A password in the address would show up in the text of an exception. Where one may be the address is not quoted, whether it can be
+    // parsed or not.
+    val quoted = if (restAddress.any { it in "@?#" }) "" else " '$restAddress'"
+    require(uri?.rawAuthority?.contains('@') != true) { "The REST address of the engine must not carry a user. Use a header instead." }
+    require(uri?.host != null || uri?.rawAuthority?.contains('_') != true) {
+      "The REST address$quoted of the engine has an underscore in its host name, which the HTTP client of the JDK does not take."
     }
-    require(!restAddress.endsWith("/v1")) { "The REST address '$restAddress' of the engine must not end with /v1, the client adds that." }
+    require(uri != null && uri.scheme?.lowercase() in setOf("http", "https") && uri.host != null && uri.rawQuery == null && uri.rawFragment == null) {
+      "The REST address$quoted of the engine is not of the form http://host:port or https://host:port."
+    }
+    require(!restAddress.endsWith("/v1")) { "The REST address$quoted of the engine must not end with /v1, the client adds that." }
   }
 
   private fun requireHeader(name: String, value: String) {
@@ -70,12 +81,16 @@ class ZenBpmClientConfiguration(
     }
   }
 
+  /** A [text] of the other side, for an exception, a log or a state: whoever refuses a header may quote its value. */
+  internal fun withoutSecrets(text: String): String = secrets.fold(text) { rest, secret -> rest.replace(secret, "***") }
+
   override fun toString() = "ZenBpmClientConfiguration(restAddress=$restAddress, grpcAddress=$grpcAddress, grpcPlaintext=$grpcPlaintext, " +
     "clientId=$clientId, requestTimeout=$requestTimeout, headers=${headers.keys})"
 
   private companion object {
     val PRINTABLE = ' '..'~'
     val HEADER_NAME = Regex("[0-9A-Za-z_.-]+")
-    val OWN_HEADERS = setOf("accept", "content-type", "client_id", "te")
+    val OWN_HEADERS = setOf("accept", "content-type", "client_id", "te", "user-agent")
+    const val SHORTEST_SECRET = 4
   }
 }

@@ -16,6 +16,9 @@ import java.net.http.HttpResponse.BodyHandler
 import java.net.http.HttpResponse.BodyHandlers
 import java.net.http.HttpTimeoutException
 import java.time.Duration
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -74,6 +77,7 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
 
   @Volatile
   private var closed = false
+  private val inFlight: MutableSet<CompletableFuture<*>> = ConcurrentHashMap.newKeySet()
 
   fun send(call: EngineCall, contentType: String? = null, body: ByteArray? = null): EngineAnswer {
     check(!closed) { "$call was called after the client was closed." }
@@ -99,6 +103,9 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
       BodyHandlers.ofString().apply(info)
     }
     val future = http.sendAsync(request, keepingTheStatus)
+    inFlight += future
+    // close() may have looked for calls just before.
+    if (closed) future.cancel(true)
 
     fun failed(reason: String, cause: Throwable): EngineAnswer =
       if (status.get() != 0) EngineAnswer(call, status.get(), null, reason, cause)
@@ -112,6 +119,8 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
       when (val cause = e.cause ?: e) {
         is ConnectException, is HttpConnectTimeoutException -> throw ZenBpmErrors.notSent(call, "could not be sent: ${cause.text()}", cause)
         is HttpTimeoutException -> failed("nothing within $timeout", cause)
+        // This is how the JDK's client reports what close() cancelled; the future itself would throw the exception as it is.
+        is CancellationException -> failed("the client was closed", cause)
         else -> failed(cause.text(), cause)
       }
     } catch (e: TimeoutException) {
@@ -121,6 +130,10 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
       future.cancel(true)
       Thread.currentThread().interrupt()
       failed("the calling thread was interrupted", e)
+    } catch (e: CancellationException) {
+      failed("the client was closed", e)
+    } finally {
+      inFlight -= future
     }
   }
 
@@ -131,14 +144,21 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
     } catch (e: UnreadableAnswer) {
       return ""
     }
-    return listOfNotNull(error.code, error.message).joinToString(": ", prefix = " ").replace(Regex("\\s+"), " ").trimEnd()
+    // A proxy may quote the header it refused.
+    val text = configuration.withoutSecrets(listOfNotNull(error.code, error.message).joinToString(": ", prefix = " "))
+    return text.replace(Regex("\\s+"), " ").trimEnd()
   }
 
   private fun Throwable.text() = message?.let { "${javaClass.simpleName}: $it" } ?: javaClass.simpleName
 
-  /** Ends the threads of the HTTP client, which cannot be asked for that before Java 21: there they end when it is collected. */
+  /**
+   * Ends the calls that wait for an answer and the threads of the HTTP client, which cannot be asked for that before Java 21: there they
+   * end when it is collected.
+   */
   override fun close() {
     closed = true
+    // The HTTP client waits for them when it is closed, up to the timeout of the request.
+    inFlight.forEach { it.cancel(true) }
     (http as? AutoCloseable)?.close()
   }
 

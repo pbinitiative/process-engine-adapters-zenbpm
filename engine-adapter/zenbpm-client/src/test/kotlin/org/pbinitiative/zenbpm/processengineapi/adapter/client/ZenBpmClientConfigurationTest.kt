@@ -26,10 +26,31 @@ internal class ZenBpmClientConfigurationTest {
     assertThatThrownBy { configuration(rest = address) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("REST address")
   }
 
+  @ParameterizedTest
+  @ValueSource(
+    strings = [
+      "https://jane:secret@localhost", "https://jane:secret@my_host", "https://jane:secret@local host", "https://jane:sec%ret@localhost",
+      "jane:secret@localhost:8080", "https://jane:secret@localhost/v1", "https://localhost?token=secret", "https://local host?token=secret",
+      "https://localhost#secret",
+    ]
+  )
+  fun `refuses a secret in the address, and does not repeat it`(address: String) {
+    assertThatThrownBy { configuration(rest = address) }
+      .isInstanceOf(IllegalArgumentException::class.java).hasNoCause()
+      .message().contains("REST address").doesNotContain("secret", "sec%ret")
+  }
+
   @Test
-  fun `refuses a user in the address, and does not repeat the password`() {
-    assertThatThrownBy { configuration(rest = "https://jane:secret@localhost") }
-      .isInstanceOf(IllegalArgumentException::class.java).message().doesNotContain("secret")
+  fun `quotes an address without a secret, and says what is wrong with an underscore`() {
+    assertThatThrownBy { configuration(rest = "localhost:8080") }.hasMessageContaining("'localhost:8080'")
+    assertThatThrownBy { configuration(rest = "http://my_engine:8080") }.hasMessageContaining("'http://my_engine:8080'").hasMessageContaining("underscore")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["jane:secret@localhost:9090", "jane:secret@localhost", "http://jane:secret@localhost:9090"])
+  fun `refuses a user in the address of the job stream, and does not repeat the password`(address: String) {
+    assertThatThrownBy { configuration(grpc = address) }
+      .isInstanceOf(IllegalArgumentException::class.java).message().contains("gRPC address").doesNotContain("secret")
   }
 
   @ParameterizedTest
@@ -52,7 +73,7 @@ internal class ZenBpmClientConfigurationTest {
   @ValueSource(
     strings = [
       // the client's own
-      "Accept", "content-type", "client_id", "TE",
+      "Accept", "content-type", "client_id", "TE", "User-Agent",
       // refused by the HTTP client of the JDK
       "Host", "connection", "Content-Length", "expect", "Upgrade",
       // with a meaning in gRPC, or refused there
@@ -85,6 +106,14 @@ internal class ZenBpmClientConfigurationTest {
 
     assertThat(configuration.headers).containsEntry("Authorization", "Bearer secret")
     assertThat(configuration.toString()).contains("Authorization").doesNotContain("secret")
+  }
+
+  @Test
+  fun `takes the values of its headers out of a text, and what follows a scheme as well`() {
+    val headers = mapOf("Authorization" to "Bearer secret", "X-Longer" to "secret-and-more", "X-Tenant" to "abc", "X-Empty" to "")
+
+    assertThat(configuration(headers = headers).withoutSecrets("Bearer secret, secret-and-more, my-secret-1, abc")).isEqualTo("***, ***, my-***-1, abc")
+    assertThat(configuration().withoutSecrets("secret")).isEqualTo("secret")
   }
 
   private fun configuration(

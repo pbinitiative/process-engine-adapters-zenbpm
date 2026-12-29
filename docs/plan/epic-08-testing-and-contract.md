@@ -49,6 +49,10 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 - `processHasPassedInOrder` fails on the wrong order, and holds on a path longer than one page.
 - A selection with two matching tasks fails.
 
+**Note from the reviews of E02, 2026-12-29.** `ZenBpmRestClient.setVariables` can be answered `404` for an instance that was started a
+moment ago, and `deleteVariable` with `false` for a variable set a moment ago, when the node asked lags behind (gap 23). On the one node
+of the test engine neither was seen.
+
 ## F8.2 Contract
 
 ### S8.2.1 Contract: external task, user task, assignment

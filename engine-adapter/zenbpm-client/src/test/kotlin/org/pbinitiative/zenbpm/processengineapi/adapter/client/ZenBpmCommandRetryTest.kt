@@ -8,26 +8,19 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 /** On a clock that only the pauses move. */
 internal class ZenBpmCommandRetryTest {
 
   private val start = Instant.parse("2026-01-01T00:00:00Z")
-  private var now = start
-  private val clock = object : Clock() {
-    override fun instant() = now
-    override fun getZone(): ZoneId = ZoneOffset.UTC
-    override fun withZone(zone: ZoneId): Clock = this
-  }
+  private val clock = ClockOfPauses(start)
+  private val now get() = clock.now
   private val pauses = mutableListOf<Duration>()
   private val retry = ZenBpmCommandRetry(Duration.ofSeconds(30), clock) {
     pauses += it
-    now += it
+    clock.pass(it)
   }
   private var attempts = 0
 
@@ -53,6 +46,33 @@ internal class ZenBpmCommandRetryTest {
 
     assertThat(now).isEqualTo(start.plusMillis(350))
     assertThat(attempts).isEqualTo(4)
+  }
+
+  @Test
+  fun `no attempt begins when the pause before it took longer than it should`() {
+    val slow = ZenBpmCommandRetry(Duration.ofSeconds(30), clock) { clock.pass(it.plusSeconds(40)) }
+
+    assertThatThrownBy { slow.call { attempts++; throw UNAVAILABLE } }.isSameAs(UNAVAILABLE)
+
+    assertThat(attempts).isEqualTo(1)
+  }
+
+  @Test
+  fun `no attempt begins when the lock was lost during the pause`() {
+    var lockEnd = start.plusSeconds(20)
+    val losing = ZenBpmCommandRetry(Duration.ofSeconds(30), clock) {
+      clock.pass(it)
+      lockEnd = now
+    }
+
+    assertThatThrownBy { losing.call({ lockEnd }) { attempts++; throw UNAVAILABLE } }.isSameAs(UNAVAILABLE)
+
+    assertThat(attempts).isEqualTo(1)
+  }
+
+  @Test
+  fun `the first attempt is made without a look at the lock`() {
+    assertThat(retry.call({ start.minusSeconds(1) }) { "done" }).isEqualTo("done")
   }
 
   @Test

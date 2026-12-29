@@ -56,7 +56,7 @@ which, and the proto has one line more than the engine's, `option java_package`.
 ### 6. Each adapter release is tested against one engine release, pinned by image digest
 
 The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the
-engine release it was tested with and promises nothing for newer ones. *Planned with the client: at startup the adapter
+engine release it was tested with and promises nothing for newer ones. *Planned with the startup check: the adapter
 reads `GET /system/status`, logs the engine's commit, and warns when it is not the tested one.* What identifies an engine
 is the commit and not the version, because an engine built from a branch reports the version of the last release.
 `git.commitId` holds the first 12 characters of the commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the
@@ -163,7 +163,8 @@ extension.
 
 Jobs arrive on the stream (`ZenBpmJobStream`). Completion, failure and lock extension go over REST, although the stream offers them too.
 A REST call answers with a status the error classification can read, and it does not depend on the stream being connected at that
-moment: a task can be completed while the stream reconnects. This is VanillaBP adapter decision 9, kept.
+moment: a task can be completed while the stream reconnects. This is VanillaBP adapter decision 9, kept. The stream has no method that
+sends anything but subscriptions, and `ZenBpmJobStreamTest` holds what those are.
 
 ### 7. Errors are classified by HTTP status, method and path, and only calls that are safe to repeat are repeated
 
@@ -185,7 +186,11 @@ could not be opened: nothing was sent, so the call is repeated.
 
 A `500` is never repeated. The engine answers it for faults that come back, for example an unknown element id at a start. Repetition
 ends after a time the application configures, 30 seconds unless it says otherwise, and for a call about a job before its lock lapses.
-The end of the lock is counted from the receipt of the job, because the time the engine names is on the engine's clock.
+Both are looked at again when a pause is over. The end of the lock is counted from the receipt of the job, because the time the engine
+names is on the engine's clock.
+
+`ZenBpmErrorsTest` holds the class and the repetition of every call, `ZenBpmErrorsIT` what the engine really answers, and
+`ZenBpmCommandRetryTest` the limits.
 
 ### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
 
@@ -205,8 +210,14 @@ fails the build on a message without an id, on an id used twice and on one from 
 The engine checks no credentials. The adapter accepts an `https` REST address, TLS for gRPC, and fixed headers on every call, which is
 enough for a reverse proxy with a static token. OAuth client flows are not built until the engine or a common proxy setup needs them.
 
-The values of the headers are secrets, so no text of the client holds one (`ZenBpmClientConfigurationTest`). A header the client cannot
-send is refused when the configuration is made and not by the first call.
+The values of the headers are secrets, so no text of the client holds one. That includes what a proxy says about a header it refused: the
+value, and what follows a scheme such as `Bearer`, is taken out of every text the client quotes. A value of fewer than four characters is
+taken for no secret, since it would be found in any text. An address with a user in it is refused and not quoted
+(`ZenBpmClientConfigurationTest`, `ZenBpmErrorsTest`, `ZenBpmJobStreamReconnectTest`). A header the client cannot send is refused when the
+configuration is made and not by the first call.
+
+That an `https` address and a stream without plaintext begin with a TLS handshake is tested (`ZenBpmRestClientTest`,
+`ZenBpmJobStreamTest`). A whole call over TLS is not: the client trusts what the JVM trusts, and no test changes that.
 
 ### 44. The client's own JSON is Jackson 2 and cannot be configured, and the application's variables go through an interface
 

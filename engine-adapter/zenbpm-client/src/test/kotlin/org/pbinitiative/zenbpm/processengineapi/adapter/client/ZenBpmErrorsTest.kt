@@ -17,6 +17,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import kotlin.reflect.KClass
@@ -27,7 +28,8 @@ import kotlin.reflect.KClass
  */
 internal class ZenBpmErrorsTest {
 
-  private val retry = ZenBpmCommandRetry(Duration.ofMillis(100))
+  private val clock = ClockOfPauses()
+  private val retry = ZenBpmCommandRetry(Duration.ofMillis(100), clock, clock::pass)
   private val calls = ClientCalls.all
   private val harmful = calls.filter { !it.harmless }
   private val harmless = calls.filter { it.harmless }
@@ -216,6 +218,37 @@ internal class ZenBpmErrorsTest {
       val failure = engine.withClient(secrets) { client -> runCatching { client.startInstance("p", mapOf("a" to "secret"), "secret") }.exceptionOrNull() }
 
       assertThat(failure.toString()).contains("POST /v1/process-instances", "502").doesNotContain("secret")
+    }
+  }
+
+  @Test
+  fun `an exception does not repeat the value of a header a proxy quotes`() {
+    val headers = mapOf("Authorization" to "Bearer secret-token", "X-Key" to "other-secret", "X-Tenant" to "a")
+    val answer = """{"code":"other-secret","message":"a token 'secret-token' of 'Bearer secret-token' is not known"}"""
+    LocalEngine(answering(401, answer)).use { engine ->
+      val failure = engine.withClient(headers) { client -> runCatching { client.status() }.exceptionOrNull() }
+
+      assertThat(failure).hasMessage("GET /system/status: was answered with 401 ***: a token '***' of '***' is not known")
+    }
+  }
+
+  @Test
+  fun `closing the client ends the calls that wait for an answer, and does not wait for them`() {
+    val arrived = CountDownLatch(2)
+    LocalEngine { arrived.countDown(); Thread.sleep(60_000) }.use { engine ->
+      val client = client(engine.address, Duration.ofSeconds(30))
+      val failures = CopyOnWriteArrayList<Throwable?>()
+      val callers = listOf<() -> Unit>({ client.startInstance("p") }, { client.completeJob(1) })
+        .map { call -> thread { failures += runCatching(call).exceptionOrNull() } }
+      arrived.await()
+      val begin = System.nanoTime()
+
+      client.close()
+      callers.forEach { it.join(20_000) }
+
+      assertThat(Duration.ofNanos(System.nanoTime() - begin)).isLessThan(Duration.ofSeconds(10))
+      assertThat(failures.map { it?.javaClass?.simpleName }).containsExactlyInAnyOrder("OutcomeUnknown", "Unavailable")
+      assertThat(failures).allSatisfy { assertThat(it).hasMessageContaining("the client was closed") }
     }
   }
 

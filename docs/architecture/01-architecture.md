@@ -270,14 +270,14 @@ Virtual threads are an option on JVM 21 and later; the baseline of client and co
 | `500` | permanent | fail the future at once |
 | `400`, `413`, `415`; `404` or `409` on a start | permanent | fail the future at once; for a start at an element or by message the text says that an instance may exist (G25) |
 | `404` on a read | none: `null` | |
-| `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once |
+| `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once. A `404` on setting variables can come from a node that lags behind (G23): for an instance started a moment ago the caller asks again. |
 | every other status, a proxy's `401`, `403`, `429` or redirect among them | permanent | fail the future at once |
 | `404` on a job; `409` on completing | the job is gone | release the lock keeper, call the termination handler with `delete`, fail the future. Completing a job that is already completed is answered `201`, not `409`. |
 | `409` on failing a job | the job is gone, or the delivery was superseded | read the job. Still active: close only the old delivery (D40). Otherwise as above. |
 | `409` on extend-lock | the lock of this delivery is lost | stop extending; terminate that delivery with `delete`; a later completion is still sent, since the engine accepts it |
 | the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `delete` (D9) |
 | `404` on a message | nothing waits, or a step after it failed | D25 |
-| `404` on deleting a variable | none: `false`, already gone | success (D20) |
+| `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success (D20) |
 | `201` on a message without an outcome | not consumed | D25, D38 |
 | stream broken | | reconnect after 1 s, doubling to 30 s, with jitter; re-send every subscription. The engine drops the locks at once and hands the open jobs out again, to this application instance or another. |
 | a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete` and deliver the second (D40). |
@@ -298,7 +298,7 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 | `engine.request-timeout` | `PT10S` | per REST call |
 | `engine.command-retry-time` | `PT30S` | how long a call that is safe to repeat is repeated (D7) |
 | `engine.startup-wait` | `PT1M` | how long the adapter waits for the engine at `INFRASTRUCTURE_READY` |
-| `engine.headers.*` | none | fixed headers on every call, for a proxy that authenticates |
+| `engine.headers.*` | none | fixed headers on every call, for a proxy that authenticates. Their values are taken out of every text the client quotes. |
 | `service-tasks.delivery-strategy` | required | `SUBSCRIPTION` or `CUSTOM` |
 | `service-tasks.max-active-jobs` | `32` | per job type: how many jobs may run or wait for a thread. Tasks that are open after their handler returned come on top (D42). |
 | `service-tasks.handler-threads` | `32` | how many handlers run at once, over all job types (D39) |

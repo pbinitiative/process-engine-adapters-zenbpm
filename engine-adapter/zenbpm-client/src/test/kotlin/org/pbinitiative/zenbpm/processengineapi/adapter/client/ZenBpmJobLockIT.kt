@@ -150,6 +150,26 @@ internal class ZenBpmJobLockIT {
   }
 
   @Test
+  fun `the delivery token alone frees the job as well, and without a client id or token the lock stands`() {
+    val worker = connect()
+    worker.stream.subscribe(process.id, long, 10)
+    val withToken = start()
+    val withClient = start()
+    val withNeither = start()
+    fun fail(instance: Long, change: JobFailure.(WaitingJobRef) -> JobFailure) = worker.jobs.awaitDelivery(instance).let { job ->
+      client.failJob(job.key, JobFailure(retryBackoff = Duration.ZERO).change(job))
+    }
+
+    fail(withNeither) { this }
+    fail(withToken) { copy(deliveryToken = it.token()) }
+    fail(withClient) { copy(clientId = worker.id) }
+
+    worker.jobs.awaitDelivery(withToken, 2)
+    worker.jobs.awaitDelivery(withClient, 2)
+    assertThat(worker.jobs.of(withNeither)).hasSize(1)
+  }
+
+  @Test
   fun `a failure of a delivery that was superseded changes nothing and says that it is gone, though the job is active`() {
     val worker = connect()
     worker.stream.subscribe(process.id, short, 10)

@@ -29,9 +29,10 @@ class ZenBpmCommandRetry internal constructor(private val retryTime: Duration, p
   /**
    * Makes a call and repeats it.
    *
-   * @param lockEnd for a call about a job: when its lock lapses. No attempt begins after that, for the engine may have given the job to
-   *   somebody else. It is asked before each attempt, since the lock may be extended meanwhile. Count it from the receipt of the job
-   *   with the duration of the subscription: the time the engine names is on the engine's clock.
+   * @param lockEnd for a call about a job: when its lock lapses. The call is not repeated after that, for the engine may have given the
+   *   job to somebody else. It is asked before and after each pause, since the lock may be extended or lost meanwhile, and not before the
+   *   first attempt. Count it from the receipt of the job with the duration of the subscription: the time the engine names is on the
+   *   engine's clock.
    */
   fun <T> call(lockEnd: () -> Instant? = { null }, call: () -> T): T {
     val end = clock.instant() + retryTime
@@ -42,13 +43,16 @@ class ZenBpmCommandRetry internal constructor(private val retryTime: Duration, p
         return call()
       } catch (e: ZenBpmException.Unavailable) {
         val next = pauses.next()
-        val limit = listOfNotNull(end, lockEnd()).min()
-        if (clock.instant() + next >= limit) {
+        fun mayBegin(time: Instant) = time < listOfNotNull(end, lockEnd()).min()
+        val repeat = mayBegin(clock.instant() + next) && run {
+          logger.debug { "PROCESS-ENGINE-ZENBPM-001: Attempt $attempt failed and is repeated in $next: ${e.message}" }
+          // A pause can last longer than it was asked to.
+          paused(next) && mayBegin(clock.instant())
+        }
+        if (!repeat) {
           logger.debug { "PROCESS-ENGINE-ZENBPM-002: ${e.method} ${e.path} is given up after $attempt attempts." }
           throw e
         }
-        logger.debug { "PROCESS-ENGINE-ZENBPM-001: Attempt $attempt failed and is repeated in $next: ${e.message}" }
-        if (!paused(next)) throw e
         attempt++
       }
     }

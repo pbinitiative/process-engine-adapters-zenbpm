@@ -67,7 +67,9 @@ class ZenBpmRestClient(
     deploy(EngineCall("POST", "/v1/process-definitions", HARMLESS), bpmn) { json.read(it, ProcessDefinitionCreated::class.java).key }
 
   fun processDefinition(processDefinitionKey: Long): ProcessDefinitionRef? =
-    readOrNull(EngineCall("GET", "/v1/process-definitions/$processDefinitionKey", HARMLESS, expected = OR_NOT_FOUND), ProcessDefinitionRef::class.java)
+    readOrNull(EngineCall("GET", "/v1/process-definitions/$processDefinitionKey", HARMLESS, expected = OR_NOT_FOUND)) {
+      json.read(it, ProcessDefinitionRef::class.java)
+    }
 
   /** The versions of one process, or of all with `null`. */
   fun processDefinitions(bpmnProcessId: String? = null, onlyLatest: Boolean = false, page: Int = 1, size: Int = MAX_PAGE_SIZE): Page<ProcessDefinitionRef> {
@@ -107,10 +109,10 @@ class ZenBpmRestClient(
 
   private fun start(process: Pair<String, Any>, variables: Map<String, Any?>, businessKey: String?): ProcessInstanceRef {
     val call = EngineCall("POST", "/v1/process-instances", HARMFUL)
-    return send(call, process, "variables" to json.variables(variables), "businessKey" to businessKey).read { json.read(it, ProcessInstanceRef::class.java) }
+    return send(call, process, "variables" to json.variables(variables), "businessKey" to businessKey).read(::readInstance)
   }
 
-  /** Starts an instance with a token at each of [elementIds]. The engine takes no business key here. */
+  /** Starts an instance with a token at each of [elementIds]. The engine takes no business key here, and its answer names no tokens. */
   fun startInstanceAt(processDefinitionKey: Long, elementIds: List<String>, variables: Map<String, Any?> = emptyMap()): ProcessInstanceRef {
     require(elementIds.isNotEmpty()) { "At least one element to start at is needed." }
     val call = EngineCall("POST", "/v1/modify/start-process-instance", HARMFUL)
@@ -119,7 +121,12 @@ class ZenBpmRestClient(
   }
 
   fun instance(processInstanceKey: Long): ProcessInstanceRef? =
-    readOrNull(EngineCall("GET", "/v1/process-instances/$processInstanceKey", HARMLESS, expected = OR_NOT_FOUND), ProcessInstanceRef::class.java)
+    readOrNull(EngineCall("GET", "/v1/process-instances/$processInstanceKey", HARMLESS, expected = OR_NOT_FOUND), ::readInstance)
+
+  // Without them an instance would look like one that has no token left.
+  private fun readInstance(answer: String): ProcessInstanceRef = json.read(answer, ProcessInstanceRef::class.java).also {
+    if (it.activeElementInstances == null) throw UnreadableAnswer("'activeElementInstances' is missing")
+  }
 
   fun instances(filter: InstanceFilter, page: Int = 1, size: Int = MAX_PAGE_SIZE): Page<ProcessInstanceRef> {
     val query = mapOf(
@@ -129,16 +136,28 @@ class ZenBpmRestClient(
       "parentProcessInstanceKey" to filter.parentProcessInstanceKey,
       "state" to filter.state?.wireName,
       "includeChildProcesses" to filter.includeChildProcesses,
+      "createdFrom" to filter.createdFrom,
+      "activityId" to filter.elementId,
     ) + byKey(page, size)
     return read(EngineCall("GET", "/v1/process-instances", HARMLESS, query)) { json.readPartitionedPage(it, ProcessInstanceRef::class.java, page, size) }
   }
 
-  /** Sets variables of an active instance and leaves its others as they are. */
+  /**
+   * Sets variables of an active instance and leaves its others as they are.
+   *
+   * The engine looks for the instance first, and in a cluster it asks a node that may lag behind. So a [ZenBpmException.Permanent] with the
+   * status `404` for an instance that was started a moment ago need not be the last word.
+   */
   fun setVariables(processInstanceKey: Long, variables: Map<String, Any?>) {
     send(EngineCall("PATCH", "/v1/process-instances/$processInstanceKey/variables", HARMLESS), "variables" to json.variables(variables))
   }
 
-  /** Deletes a variable of an active instance, and says whether there was one. An instance the engine does not know has none either. */
+  /**
+   * Deletes a variable of an active instance, and says whether there was one. An instance the engine does not know has none either.
+   *
+   * The engine looks for the variable first, and in a cluster it asks a node that may lag behind. So `false` for a variable that was set a
+   * moment ago need not mean that it is gone.
+   */
   fun deleteVariable(processInstanceKey: Long, name: String): Boolean {
     val path = "/v1/process-instances/$processInstanceKey/variables/${segment(name)}"
     return http.send(EngineCall("DELETE", path, HARMLESS, expected = OR_NOT_FOUND)).status != 404
@@ -160,7 +179,8 @@ class ZenBpmRestClient(
 
   // Jobs
 
-  fun job(jobKey: Long): JobRef? = readOrNull(EngineCall("GET", "/v1/jobs/$jobKey", HARMLESS, expected = OR_NOT_FOUND), JobRef::class.java)
+  fun job(jobKey: Long): JobRef? =
+    readOrNull(EngineCall("GET", "/v1/jobs/$jobKey", HARMLESS, expected = OR_NOT_FOUND)) { json.read(it, JobRef::class.java) }
 
   fun jobs(filter: JobFilter, page: Int = 1, size: Int = MAX_PAGE_SIZE): Page<JobRef> {
     val query = mapOf(
@@ -223,7 +243,10 @@ class ZenBpmRestClient(
     return answer.read { if (it.isBlank()) MessageResult() else json.read(it, MessageResult::class.java) }
   }
 
-  /** Ends the client. A call after this one is an [IllegalStateException]. */
+  /**
+   * Ends the client. A call that waits for its answer fails as if the answer was lost, so end the commands first that have to be known. A
+   * call after this one is an [IllegalStateException].
+   */
   override fun close() = http.close()
 
   private fun send(call: EngineCall, vararg fields: Pair<String, Any?>): EngineAnswer =
@@ -238,9 +261,9 @@ class ZenBpmRestClient(
 
   private fun <T : Any> read(call: EngineCall, reader: (String) -> T): T = http.send(call).read(reader)
 
-  private fun <T : Any> readOrNull(call: EngineCall, type: Class<T>): T? {
+  private fun <T : Any> readOrNull(call: EngineCall, reader: (String) -> T): T? {
     val answer = http.send(call)
-    return if (answer.status == 404) null else answer.read { json.read(it, type) }
+    return if (answer.status == 404) null else answer.read(reader)
   }
 
   private fun <T> EngineAnswer.read(reader: (String) -> T): T {

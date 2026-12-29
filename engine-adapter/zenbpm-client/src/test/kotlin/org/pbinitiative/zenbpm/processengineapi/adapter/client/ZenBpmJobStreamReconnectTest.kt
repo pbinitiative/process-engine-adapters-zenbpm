@@ -147,18 +147,33 @@ internal class ZenBpmJobStreamReconnectTest {
   @Test
   fun `an outage is reported once, and its end`() {
     var ended = 0
-    val answer: (OpenCall) -> Unit = { if (ended++ < 5) it.end(Status.UNAVAILABLE.withDescription("not yet")) else it.take() }
+    val answer: (OpenCall) -> Unit = { if (ended++ < 5) it.end(Status.UNAVAILABLE.withDescription("not yet, 'secret-token'")) else it.take() }
     val log = logged {
       LocalJobStreamEngine(answer).use { engine ->
-        stream(engine, headers = mapOf("Authorization" to "secret")).use { stream ->
+        stream(engine, headers = mapOf("Authorization" to "Bearer secret-token")).use { stream ->
           stream.open(jobs)
           eventually { stream.state == JobStreamState.Connected }
+          engine.calls.last().refuseSubscription("not for secret-token")
+          eventually { stream.state is JobStreamState.Down }
         }
       }
     }
-    assertThat(log.lines().filter { "ZENBPM-009" in it }).singleElement().asString().contains("UNAVAILABLE: not yet")
+    assertThat(log.lines().filter { "ZENBPM-009" in it }).first().asString().contains("UNAVAILABLE: not yet, '***'")
+    assertThat(log.lines().filter { "ZENBPM-006" in it }).singleElement().asString().contains("not for ***")
     assertThat(log.lines().filter { "ZENBPM-004" in it }).hasSize(1)
     assertThat(log).doesNotContain("secret")
+  }
+
+  @Test
+  fun `the state does not repeat the value of a header the other side quotes`() {
+    LocalJobStreamEngine({ it.end(Status.UNAUTHENTICATED.withDescription("no such token: secret-token")) }).use { engine ->
+      stream(engine, headers = mapOf("Authorization" to "Bearer secret-token")).use { stream ->
+        stream.open(jobs)
+        eventually { stream.state is JobStreamState.Down }
+
+        assertThat((stream.state as JobStreamState.Down).reason).isEqualTo("UNAUTHENTICATED: no such token: ***")
+      }
+    }
   }
 
   @Test

@@ -6,6 +6,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -18,6 +19,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.everyPage
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
@@ -154,9 +156,30 @@ internal class ZenBpmRestClientIT {
     assertThat(find(InstanceFilter(businessKey = "${process.id}/3"))).containsExactly(started[2])
     assertThat(find(InstanceFilter(bpmnProcessId = process.id, state = ProcessInstanceState.COMPLETED))).containsExactly(started[0])
     assertThat(find(InstanceFilter(parentProcessInstanceKey = started[0]))).isEmpty()
+    val third = checkNotNull(client.instance(started[2])).createdAt
+    assertThat(find(InstanceFilter(bpmnProcessId = process.id, createdFrom = third))).contains(started[2], started[4])
+    assertThat(find(InstanceFilter(bpmnProcessId = process.id, createdFrom = Instant.now().plusSeconds(3600)))).isEmpty()
+    assertThat(find(InstanceFilter(bpmnProcessId = process.id, elementId = "task"))).isEqualTo(started.drop(1).sorted())
+    assertThat(find(InstanceFilter(bpmnProcessId = process.id, elementId = "end"))).containsExactly(started[0])
     assertThat(client.instances(InstanceFilter(bpmnProcessId = process.id), size = 2).last).isFalse()
     assertThat(everyPage { client.instances(InstanceFilter(bpmnProcessId = process.id, includeChildProcesses = true), it, size = 2) }.map { it.key }.toList())
       .isEqualTo(started.sorted())
+  }
+
+  @Test
+  fun `a called process is always listed, and a sub-process only when it is asked for`() {
+    val called = TestModel.bpmn("service-task")
+    val calling = TestModel.bpmn("has-child-processes").with("called-process", called.id)
+    client.deployProcess(called.content)
+    client.deployProcess(calling.content)
+    val parent = client.startInstance(calling.id).key
+
+    fun children(all: Boolean?) =
+      client.instances(InstanceFilter(parentProcessInstanceKey = parent, includeChildProcesses = all)).items.map { it.processType }
+
+    assertThat(children(all = null)).containsExactly(ProcessType.CALL_ACTIVITY)
+    assertThat(children(all = false)).containsExactly(ProcessType.CALL_ACTIVITY)
+    assertThat(children(all = true)).containsExactlyInAnyOrder(ProcessType.CALL_ACTIVITY, ProcessType.SUBPROCESS)
   }
 
   @Test
@@ -169,7 +192,7 @@ internal class ZenBpmRestClientIT {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["plain", "with space", "a+b", "a/b", "ä€", "a?b#c", "a;b", ".", "100%", "a%2Fb", "%€", "%2525"])
+  @ValueSource(strings = ["plain", "with space", "a+b", "a/b", "ä€", "a?b#c", "a;b", ".", "100%", "a%2Fb", "%€", "%2525", "%/"])
   fun `a variable is deleted, whatever its name`(name: String) {
     val instance = start().processInstanceKey
     client.setVariables(instance, mapOf(name to 1))
@@ -178,6 +201,18 @@ internal class ZenBpmRestClientIT {
 
     assertThat(client.instance(instance)?.variables).isEqualTo(mapOf("a" to 1, "b" to "x"))
     assertThat(client.deleteVariable(instance, name)).isFalse()
+  }
+
+  /** Their escapes hold no letter, which is how the client makes the engine read the path as it was sent. */
+  @ParameterizedTest
+  @ValueSource(strings = ["%", "%%", "% ", "%\""])
+  fun `a variable cannot be deleted when its name is a percent sign and little else`(name: String) {
+    val instance = start().processInstanceKey
+    client.setVariables(instance, mapOf(name to 1))
+
+    assertThatThrownBy { client.deleteVariable(instance, name) }.isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) {
+      assertThat(it.status).isEqualTo(400)
+    }
   }
 
   @Test

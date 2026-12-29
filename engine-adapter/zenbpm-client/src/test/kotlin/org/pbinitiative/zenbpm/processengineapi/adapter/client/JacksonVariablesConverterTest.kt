@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.core.StreamReadConstraints
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -46,6 +47,15 @@ internal class JacksonVariablesConverterTest {
 
     assertThat(request).isEqualTo("""{"bpmnProcessId":"p","variables":{"myOrder":{"order_id":"a"},"noOrder":null}}""")
     assertThat(instance.variables).containsEntry("amount", 12.5.toBigDecimal())
+  }
+
+  @Test
+  fun `a text of any length is read, also inside an answer`() {
+    val large = "x".repeat(StreamReadConstraints.DEFAULT_MAX_STRING_LEN + 1)
+    val answer = RecordedAnswers.read("instance").replace("\"variables\":{", "\"variables\":{\"large\":\"$large\",")
+
+    assertThat(converter.fromJson("""{"large":"$large"}""")["large"] == large).isTrue()
+    assertThat(EngineJson(converter).read(answer, ProcessInstanceRef::class.java).variables["large"] == large).isTrue()
   }
 
   @Test

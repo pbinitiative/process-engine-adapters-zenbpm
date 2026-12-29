@@ -17,8 +17,8 @@ import java.time.Duration
  * @property retries how many are left. Without it the engine counts one down.
  * @property retryBackoff pause before the job is delivered again. Without it the model's `retryBackoff` holds. The engine takes whole
  *   seconds, and a fraction is rounded up.
- * @property clientId the client the job was delivered to, which frees its lock. Without it the lock stands, and the job is delivered
- *   again when that lapsed, whatever [retryBackoff] says.
+ * @property clientId the client the job was delivered to. It or the [deliveryToken] frees the lock of the job. With neither the lock
+ *   stands, and the job is delivered again when that lapsed, whatever [retryBackoff] says.
  * @property deliveryToken the delivery that failed. Only with it can the call be repeated: without one each call spends an attempt.
  */
 data class JobFailure(
