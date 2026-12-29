@@ -127,7 +127,7 @@ reads right after a write, none made again, the slowest 17 ms; a cluster was not
 
 ### S2.2.1 Subscribe and receive
 
-- [ ] **Depends on:** S2.1.2.
+- [x] **Depends on:** S2.1.2.
 
 **Instructions**
 
@@ -141,6 +141,25 @@ reads right after a write, none made again, the slowest 17 ms; a cluster was not
 - A job of another type does not arrive.
 - After an unsubscription no further job of that type arrives.
 - A second stream with the same client id is refused.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *"Connected" is the answer of the engine and no quiet time.* The ported class counts a call as taken when nothing went wrong for two
+  seconds, because an earlier engine stayed silent. The pinned one sends its headers as soon as it registered the client, and ends the
+  call of a refused client id without them (`JobStream` in `zenbpm/internal/grpc/server.go`). The stream therefore works with gRPC's
+  `ClientCall`, which shows the headers.
+- *Not taken from the source:* several subscribers per type with a check of their settings, and parked jobs. Decisions 8 and 42 leave both
+  to the core. Subscribing a type again replaces its lock duration and its cap, which is sent at once.
+- *The listener runs on gRPC's thread*, as section 5 of the architecture has it, and not on a timing thread as in the source. It must not
+  block; what it throws is logged and does not end the call. The next message is asked for when it returned.
+- *An application with an older protobuf is told so* when the stream is created (`ProtobufRuntimeCheck`, ported).
+- *The class came with its reconnect*, since both are one state; S2.2.2 proves that part.
+
+**Evidence.** `ZenBpmJobStreamIT` (6 tests), `ZenBpmJobStreamTest` (8, at a local gRPC server), `ProtobufRuntimeCheckTest` (3). 10 mutants, 9
+killed: an unchanged subscription sent; a changed one not sent; the unsubscription not sent; the lock duration cut; the fixed headers
+left out; the listener's exception thrown on; gRPC's limit for a message; the headers ignored; a token of `0`. One survives: without the check
+that a job belongs to the current call the tests pass, because gRPC drops the messages of a cancelled call itself. The check stays
+for a message gRPC was already handing over when another thread ended the call.
 
 ### S2.2.2 Reconnect
 

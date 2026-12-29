@@ -159,6 +159,12 @@ extension.
 
 ## Runtime
 
+### 5. The stream delivers, and REST does everything else
+
+Jobs arrive on the stream (`ZenBpmJobStream`). Completion, failure and lock extension go over REST, although the stream offers them too.
+A REST call answers with a status the error classification can read, and it does not depend on the stream being connected at that
+moment: a task can be completed while the stream reconnects. This is VanillaBP adapter decision 9, kept.
+
 ### 7. Errors are classified by HTTP status, method and path, and only calls that are safe to repeat are repeated
 
 The client turns an answer into one of: the job is gone, nothing waits for the message, the lock is lost, permanent, unavailable,

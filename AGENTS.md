@@ -10,14 +10,16 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 
 - `pom.xml`: the root build. It has no parent and holds every version.
 - `engine-adapter`
-  - `zenbpm-client`: talks to the engine over REST and gRPC, knows nothing of the Process Engine API. *Planned: E02.* It holds the
-    copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are replaced.
+  - `zenbpm-client`: talks to the engine over REST (`ZenBpmRestClient`) and gRPC (`ZenBpmJobStream`), knows nothing of the Process
+    Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
+    replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
   - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
-    published.
+    published. `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
+    asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
   files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
@@ -57,6 +59,8 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+- A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
+  `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`
   (`-am`).
 - JaCoCo writes a report per module to `target/site/jacoco`. Nothing is gated on it.
