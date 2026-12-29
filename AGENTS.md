@@ -10,7 +10,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 
 - `pom.xml`: the root build. It has no parent and holds every version.
 - `engine-adapter`
-  - `zenbpm-client`: talks to the engine over REST and gRPC, knows nothing of the Process Engine API. *Planned: E02.*
+  - `zenbpm-client`: talks to the engine over REST and gRPC, knows nothing of the Process Engine API. *Planned: E02.* It holds the
+    copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are replaced.
   - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
@@ -18,7 +19,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
     published.
 - `bom`: the versions of the published artifacts.
-- `bin`: `build-engine-image.sh` builds the image of the pinned engine, `add-bpmn-diagram.py` gives a model a diagram.
+- `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
+  files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
 - `examples`: *planned: E10.*
 - `docs`: the plan and the architecture. `DECISIONS.md` is binding (section 5).
 

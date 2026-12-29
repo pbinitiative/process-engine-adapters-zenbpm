@@ -38,6 +38,21 @@ The engine container has a module of its own because the client and core test ag
 which publishes it to applications, depends on core. Inside the testing module it would close a circle that Maven
 refuses.
 
+### 4. The engine client is ported from the VanillaBP adapter and written against pinned copies of the engine's contract
+
+*The client itself is planned; the two copies exist.* The client is a hand-written REST client on `java.net.http.HttpClient`
+with Jackson, and gRPC stubs generated from `zenbpm.proto` for the stream. The VanillaBP adapter's client is tested against
+the engine release by release and carries its reconnect, keepalive and error handling; a fresh client would have to learn the
+same lessons again. The official `zenbpm-java-client` is not used: its stream sends no client id and extends no locks, and it
+brings OkHttp and Gson. Two copies of the client now exist in pbinitiative, and that is intended: each adapter keeps its own.
+
+`api.yaml` and `zenbpm.proto` are copied from the engine at the pinned commit. The comment lines at their beginning say from
+which, and the proto has one line more than the engine's, `option java_package`. Two checks hold them:
+
+- `bin/check-engine-copies.sh` compares them with the engine's files on GitHub. It needs the network, so it is a step of CI
+  in the required check `build`, and not a part of the Maven build. Run it by hand after touching a copy.
+- `EnginePinConventionTest` holds the commit and image they name to the root POM, in every build.
+
 ### 6. Each adapter release is tested against one engine release, pinned by image digest
 
 The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the

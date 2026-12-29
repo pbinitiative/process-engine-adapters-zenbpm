@@ -146,7 +146,7 @@ passed on while swallowing; the old target after `restoreTo`; the client's conne
 
 ### S1.2.2 Contract copies
 
-- [ ] **Depends on:** S1.2.1.
+- [x] **Depends on:** S1.2.1.
 
 **Instructions**
 
@@ -157,6 +157,20 @@ passed on while swallowing; the old target after `restoreTo`; the client's conne
 **Tests**
 
 - The check script passes on the copies and fails when one line of a copy is changed.
+
+**Notes of 2026-12-29**
+
+- *The script is a step of CI and not of the Maven build*, because it reads the engine's files from GitHub. D4 in the draft says
+  "a script fails the build"; the entry in `DECISIONS.md` says how it is. Decided by the Implementor.
+- *`EnginePinConventionTest` is added*, a port of the VanillaBP adapter's `EnginePinTest`: moving the pin in the POM alone fails
+  the build, as long as a copy or the README names the old one.
+- *Neither copy is packed into a jar yet.* S2.2.1 generates the classes from the proto.
+- *Left until the pin is a release:* `bin/resolve-latest-engine.sh`.
+
+**Evidence.** The script passes on the copies. In a scratch copy it failed on a changed line of `api.yaml`, a comment added inside
+it, a changed line of the proto, a missing, a doubled and another `java_package`, a pin on another commit, and a POM without a
+commit; it passed on another comment line at the beginning. `EnginePinConventionTest` (6);
+mutants, all killed: commit not compared; image not compared; README left out; an old value accepted beside the new one.
 
 ## F1.3 The logs
 

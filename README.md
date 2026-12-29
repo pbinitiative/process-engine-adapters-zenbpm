@@ -11,7 +11,7 @@ and the architecture in [docs/README.md](docs/README.md), and why things are as 
 |---|---|
 | Home | `github.com/pbinitiative/process-engine-adapters-zenbpm` |
 | Process Engine API | 1.8 |
-| ZenBPM | branch `feature/process-engine-api-enablement`, commit `a1c174fe`; a release that contains it is needed before the adapter is released |
+| ZenBPM | an unreleased commit, see [Supported engine](#supported-engine) |
 | Language | Kotlin |
 | Java | 17 for the client and the core; 21 for the Spring Boot starter, the testing module and the examples |
 | Runtime | Spring Boot first; Quarkus later |
@@ -21,11 +21,47 @@ and the architecture in [docs/README.md](docs/README.md), and why things are as 
 ## Building
 
 ```bash
+bin/build-engine-image.sh   # once per engine pin, takes some minutes
 ./mvnw clean verify
 ```
 
-Use JDK 21 or newer. JDK 17 works too and leaves out the modules that need Java 21. [AGENTS.md](AGENTS.md) describes the
+The tests start the engine in a container, so Docker has to run. Use JDK 21 or newer. JDK 17 works too and leaves out the modules that need Java 21. [AGENTS.md](AGENTS.md) describes the
 modules, the conventions and how to run a single test.
+
+## Supported engine
+
+The adapter is written and tested against exactly one build of the engine and promises nothing for another.
+
+| | |
+|---|---|
+| Commit | `a1c174fe0ba20c19ae63fa77334af8fe79d8f7a2` of [pbinitiative/zenbpm](https://github.com/pbinitiative/zenbpm), branch `feature/process-engine-api-enablement` |
+| Release | none contains it yet. The adapter is not released before one does. |
+| Image | `zenbpm:a1c174fe0ba2`, a local tag: no registry has it |
+
+The engine built from that commit reports the version `v1.11.0`, which is the last release and not this build. What
+identifies it is `git.commitId` in the answer to `GET /system/status`.
+
+**Building the image.** `bin/build-engine-image.sh` fetches the engine's source at the pinned commit from GitHub, builds it
+with the engine's own Makefile and tags it. It needs git, make and Docker, and does nothing when the tag exists. CI does the
+same and caches the image. `bin/build-engine-image.sh <commit> <tag>` builds another commit.
+
+**Trying another engine.** `./mvnw clean verify -Dzenbpm.commit=<full commit> -Dzenbpm.image=<image>` runs the tests against it.
+
+**Moving the pin.** The pin is moved by hand, in one commit:
+
+1. In the root `pom.xml`, set `zenbpm.commit`, `zenbpm.branch`, `zenbpm.image` (`zenbpm:` and the first 12 characters of the
+   commit) and `zenbpm.version` (what the engine reports).
+2. Run `bin/build-engine-image.sh`.
+3. Copy `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto` of that commit over
+   `engine-adapter/zenbpm-client/src/main/zenbpm/api.yaml` and `engine-adapter/zenbpm-client/src/main/proto/zenbpm.proto`. Keep
+   the comment lines the copies start with, and the line `option java_package` below `go_package` in the proto.
+4. Name the new commit and image in those comment lines and in the table above.
+5. Run `bin/check-engine-copies.sh`, which compares the copies with the engine's files on GitHub. Read what changed in them.
+6. Run `./mvnw clean verify`. It fails where the engine reports another commit, or where a copy or this section still names the
+   old one.
+
+When a release of the engine is pinned, its published image goes into `zenbpm.image` by digest, and
+`bin/build-engine-image.sh` is no longer needed.
 
 ## What the adapter will offer
 

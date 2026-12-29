@@ -1,0 +1,70 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter.conventions
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
+import kotlin.io.path.copyTo
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+
+internal class EnginePinConventionTest {
+
+  @TempDir
+  lateinit var directory: Path
+
+  @Test
+  fun `the copies of the engine's files and the README name the pin of the root POM`() {
+    assertThat(EnginePinConvention.violations(RepositoryFiles.ofThisBuild())).isEmpty()
+  }
+
+  @Test
+  fun `moving the pin in the root POM alone is a violation everywhere`() {
+    copyOfThisRepository()
+    replaceIn("pom.xml", COMMIT_OF_THE_PIN, "0123456789abcdef0123456789abcdef01234567")
+    replaceIn("pom.xml", Regex("<zenbpm.image>.*</zenbpm.image>"), "<zenbpm.image>zenbpm:0123456789ab</zenbpm.image>")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).hasSize(6)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto", "README.md"])
+  fun `a place that still names another commit is a violation`(file: String) {
+    copyOfThisRepository()
+    replaceIn(file, COMMIT_OF_THE_PIN, "0123456789abcdef0123456789abcdef01234567")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(file).contains("commit")
+  }
+
+  @Test
+  fun `an old commit left beside the new one is a violation`() {
+    copyOfThisRepository()
+    replaceIn("README.md", Regex("## Supported engine\n"), "## Supported engine\n\nBefore: 0123456789abcdef0123456789abcdef01234567\n")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains("README.md")
+  }
+
+  private fun copyOfThisRepository() {
+    val root = RepositoryFiles.ofThisBuild().root
+    listOf("pom.xml", "README.md", "$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto").forEach {
+      root.resolve(it).copyTo(directory.resolve(it).createParentDirectories())
+    }
+  }
+
+  private fun replaceIn(file: String, old: Regex, new: String) {
+    val path = directory.resolve(file)
+    path.writeText(path.readText().replace(old, new))
+  }
+
+  private companion object {
+    const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+    val COMMIT_OF_THE_PIN = Regex("""\b[0-9a-f]{40}\b""")
+  }
+}
