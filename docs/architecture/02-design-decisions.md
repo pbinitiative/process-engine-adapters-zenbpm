@@ -1,8 +1,8 @@
 # 02. Design decisions (draft)
 
 This is the draft of the future `DECISIONS.md`. An entry moves into the repository's log when the first story
-relies on it; from then on the entry there is the one that counts. Numbers are given once and never reused. An entry that is replaced stays, with a note that names its
-successor.
+relies on it; from then on the entry there is the one that counts. Numbers are given once and never reused. An entry
+that is replaced stays, with a note that names its successor.
 
 Three entries record what the user decided on 2026-12-13: Kotlin (1), the ported client (4), Spring Boot first
 (30). The rest are proposals of this plan. Entries that wait for an answer say so and name the question in

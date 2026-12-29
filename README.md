@@ -26,8 +26,9 @@ bin/build-engine-image.sh   # once per engine pin, takes some minutes
 ./mvnw clean verify
 ```
 
-The tests start the engine in a container, so Docker has to run. Use JDK 21 or newer. JDK 17 works too and leaves out the modules that need Java 21. [AGENTS.md](AGENTS.md) describes the
-modules, the conventions and how to run a single test.
+The tests start the engine in a container, so Docker has to run. Use JDK 21. JDK 17 works too and leaves out the modules
+that need Java 21. CI builds on these two. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a
+single test.
 
 ## Supported engine
 
