@@ -101,7 +101,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     if (stopping) return
     val lock = subscriptions.lockOf(job)
     val delivery = openDeliveries.receive(job, lock) { before ->
-      OpenDelivery(job, lock, clientId, subscriptionRepository, before?.over ?: nothingBefore())
+      OpenDelivery(job, lock, clientId, subscriptionRepository, before?.over ?: nothingBefore(), ::failBecause)
     } ?: return
     delivery.previous.thenRun { handlers.execute { handle(job, delivery) } }
   }
@@ -118,7 +118,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
       job.inputVariables.filterBySubscription(subscription)
     } catch (e: Exception) {
       // Nobody could work on it, so it has to end as an incident somebody sees, and not to come back forever.
-      return failed(delivery, e)
+      return threw(delivery, e)
     }
     val task = DeliveredTask(subscription, information)
     if (!delivery.begin(task)) return
@@ -126,7 +126,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     try {
       subscription.action.accept(task.information.withReason(TaskInformation.CREATE), payload)
     } catch (e: Throwable) {
-      failed(delivery, e)
+      threw(delivery, e)
     }
   }
 
@@ -188,13 +188,26 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     }
   }
 
-  private fun failed(delivery: OpenDelivery, cause: Throwable) {
+  private fun threw(delivery: OpenDelivery, cause: Throwable) {
     if (stopping) {
       logger.warn(cause) { "PROCESS-ENGINE-ZENBPM-112: The handler of the service task ${delivery.taskId} failed after the delivery was stopped. The task is not failed, and is delivered again." }
       return
     }
-    logger.error(cause) { "PROCESS-ENGINE-ZENBPM-113: The handler of the service task ${delivery.taskId} of type '${delivery.type}' failed, and so does the task." }
-    inBackground("failure") { fail(delivery, JobFailure(cause.describe(), retryBackoff = configuration.retryTimeout)) }
+    when (delivery.handlerThrew(cause)) {
+      Consequence.FAILS ->
+        logger.error(cause) { "PROCESS-ENGINE-ZENBPM-113: The handler of the service task ${delivery.taskId} of type '${delivery.type}' failed, and so does the task." }
+      Consequence.LATER -> logger.error(cause) {
+        "PROCESS-ENGINE-ZENBPM-117: The handler of the service task ${delivery.taskId} of type '${delivery.type}' failed after it sent a command for the task. The task fails " +
+          "unless that command ends it."
+      }
+      Consequence.NONE ->
+        logger.warn(cause) { "PROCESS-ENGINE-ZENBPM-116: The handler of the service task ${delivery.taskId} of type '${delivery.type}' failed after the task had ended. That changes nothing." }
+    }
+  }
+
+  // Not on the thread of the handler, nor on that of the command that left it to this.
+  private fun failBecause(delivery: OpenDelivery, cause: Throwable) {
+    if (!stopping) inBackground("failure") { fail(delivery, JobFailure(cause.describe(), retryBackoff = configuration.retryTimeout)) }
   }
 
   private tailrec fun fail(delivery: OpenDelivery, failure: JobFailure) {

@@ -131,7 +131,7 @@ that fails.
 
 ### S4.2.1 Complete with payload
 
-- [ ] **Depends on:** S4.1.3.
+- [x] **Depends on:** S4.1.3.
 
 **Instructions**
 
@@ -151,6 +151,19 @@ that fails.
 **Note from E03, 2026-12-29.** A completion runs through `EngineCommands.execute`, as every command does. Its `prepare` holds what is wrong with the
 command and is thrown by the call; what the engine answers fails the future (decision 41). `EngineCalls.call` has no parameter for the end of a lock yet: add
 `lockEnd` and pass it on to `ZenBpmCommandRetry.call`. The handler pool must not be the executor of `EngineCommands` (decision 39).
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The reason of a termination* is `complete` for what the application asked for and the engine accepted, and `delete` for everything else. Decision 40.
+- *The order:* the engine's answer, the termination handler, the future. A termination handler that throws is only logged.
+- *After an answer `500` the job is read,* since the engine gives it also when the command was carried out. Decision 40.
+- *A command that is under way decides about the task,* so a handler that throws beside it fails the task only when the command did not end it. For that `EngineCommands.execute` tells when
+  a command will never run (`notBegun`).
+- *A completion of more than 4 MiB* is refused by the engine before anything happened: the job stays active, and the task open. Gap 21.
+
+**Evidence.** `ZenBpmServiceTaskCompletionApiImplTest` (19 tests, the client mocked), `ServiceTaskCompletionIT` (8, on the engine), `EngineCommandsTest` (one more). Gaps 4 and 21 are
+measured. 17 mutants: 16 killed at once, and one, with two
+commands under way, after a test was added for it.
 
 ### S4.2.2 BPMN error
 

@@ -27,6 +27,7 @@ internal class DeliveredTask(val subscription: TaskSubscriptionHandle, val infor
  * want to end the delivery, one gets the [Ending].
  *
  * @param previous done when the delivery before this one is over for the application. The handler is not called earlier.
+ * @param fail fails the task because of what its handler threw, and must not block
  */
 internal class OpenDelivery(
   job: WaitingJobRef,
@@ -34,6 +35,7 @@ internal class OpenDelivery(
   private val clientId: String,
   private val repository: SubscriptionRepository,
   val previous: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit),
+  private val fail: (OpenDelivery, Throwable) -> Unit,
 ) {
 
   val key: Long = job.key
@@ -48,6 +50,12 @@ internal class OpenDelivery(
   private var lock = lock
   private var task: DeliveredTask? = null
   private var ended = false
+
+  // Commands of the application whose answer has not come.
+  private var commands = 0
+
+  // What the handler threw, for as long as such a command may still end the task.
+  private var thrown: Throwable? = null
 
   val taskId: String get() = "$key"
 
@@ -72,6 +80,34 @@ internal class OpenDelivery(
     this.task = task
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true
+  }
+
+  /**
+   * The application sent a command for this task. Until [commandEnded] the command decides what becomes of the task: the engine may have carried it
+   * out already.
+   */
+  fun commandBegins() = state.withLock { commands++ }
+
+  /** The command was answered, or never ran. If it ended the task, that is done already. */
+  fun commandEnded() {
+    val cause = state.withLock {
+      commands--
+      if (ended || commands > 0) null else thrown.also { thrown = null }
+    }
+    cause?.let { fail(this, it) }
+  }
+
+  /** The handler threw. The task fails now, or when a command that is under way did not end it, or not at all. */
+  fun handlerThrew(cause: Throwable): Consequence {
+    val consequence = state.withLock {
+      when {
+        ended -> Consequence.NONE
+        commands > 0 -> Consequence.LATER.also { thrown = cause }
+        else -> Consequence.FAILS
+      }
+    }
+    if (consequence == Consequence.FAILS) fail(this, cause)
+    return consequence
   }
 
   /** The failure in the name of this delivery, so that it counts once and frees the lock of this delivery and of no other. */
@@ -99,6 +135,9 @@ internal class OpenDelivery(
     return Ending(this, task, reason)
   }
 }
+
+/** What becomes of a task whose handler threw. */
+internal enum class Consequence { FAILS, LATER, NONE }
 
 /** The end of a [delivery], to be told to the application. [task] is `null` when the handler was never called, and nobody is told then. */
 internal class Ending(val delivery: OpenDelivery, val task: DeliveredTask?, val reason: String)

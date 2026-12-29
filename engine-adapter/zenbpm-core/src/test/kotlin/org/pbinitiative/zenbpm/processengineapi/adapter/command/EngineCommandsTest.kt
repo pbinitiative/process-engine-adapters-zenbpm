@@ -137,6 +137,21 @@ internal class EngineCommandsTest {
   }
 
   @Test
+  fun `what was prepared for a command that never runs is handed back`() {
+    val handedBack = mutableListOf<String>()
+    val queued = mutableListOf<Runnable>()
+    val work: EngineCalls.(String) -> Unit = { handedBack += "ran" }
+
+    EngineCommands(client, ZenBpmCommandRetry()) { throw RejectedExecutionException() }.execute(command(), { "refused" }, handedBack::add, work)
+    val waiting = EngineCommands(client, ZenBpmCommandRetry(), queued::add)
+    waiting.execute(command(), { "cancelled" }, handedBack::add, work).cancel(false)
+    waiting.execute(command(), { "not cancelled" }, handedBack::add, work)
+    queued.forEach(Runnable::run)
+
+    assertThat(handedBack).containsExactly("refused", "cancelled", "ran")
+  }
+
+  @Test
   fun `a call is repeated while the engine cannot be asked`() {
     doThrow(unavailable()).doReturn(READY).whenever(client).ready()
 

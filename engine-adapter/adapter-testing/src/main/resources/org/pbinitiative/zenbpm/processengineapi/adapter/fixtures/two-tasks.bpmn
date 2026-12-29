@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:process id="two-tasks" name="Two service tasks, the second with error boundary events" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-charge</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-charge" sourceRef="start" targetRef="charge"/>
+    <bpmn:serviceTask id="charge" name="Charge">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="two-tasks-charge"/>
+        <zenbpm:ioMapping>
+          <zenbpm:output source="=receipt" target="receipt"/>
+        </zenbpm:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-charge</bpmn:incoming>
+      <bpmn:outgoing>to-ship</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="to-ship" sourceRef="charge" targetRef="ship"/>
+    <bpmn:serviceTask id="ship" name="Ship">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="two-tasks-ship"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-ship</bpmn:incoming>
+      <bpmn:outgoing>to-shipped</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="caught-mapped" name="Out of stock" attachedToRef="ship">
+      <bpmn:extensionElements>
+        <zenbpm:ioMapping>
+          <zenbpm:output source="=missing" target="missing"/>
+        </zenbpm:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>to-out-of-stock</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="mapped-definition" errorRef="mapped"/>
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="caught-unmapped" name="Wrong address" attachedToRef="ship">
+      <bpmn:outgoing>to-wrong-address</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="unmapped-definition" errorRef="unmapped"/>
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="caught-stuck" name="No way out" attachedToRef="ship">
+      <bpmn:outgoing>to-gateway</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="stuck-definition" errorRef="stuck"/>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="to-shipped" sourceRef="ship" targetRef="shipped"/>
+    <bpmn:endEvent id="shipped">
+      <bpmn:incoming>to-shipped</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-out-of-stock" sourceRef="caught-mapped" targetRef="out-of-stock"/>
+    <bpmn:endEvent id="out-of-stock">
+      <bpmn:incoming>to-out-of-stock</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-wrong-address" sourceRef="caught-unmapped" targetRef="wrong-address"/>
+    <bpmn:endEvent id="wrong-address">
+      <bpmn:incoming>to-wrong-address</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-gateway" sourceRef="caught-stuck" targetRef="gateway"/>
+    <bpmn:exclusiveGateway id="gateway" name="Never">
+      <bpmn:incoming>to-gateway</bpmn:incoming>
+      <bpmn:outgoing>to-nowhere</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-nowhere" sourceRef="gateway" targetRef="nowhere">
+      <bpmn:conditionExpression>=false</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:endEvent id="nowhere">
+      <bpmn:incoming>to-nowhere</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:error id="mapped" name="Out of stock" errorCode="mapped"/>
+  <bpmn:error id="unmapped" name="Wrong address" errorCode="unmapped"/>
+  <bpmn:error id="stuck" name="No way out" errorCode="stuck"/>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="two-tasks">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="167" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gateway_di" bpmnElement="gateway">
+        <dc:Bounds x="160" y="166" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="charge_di" bpmnElement="charge">
+        <dc:Bounds x="270" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="nowhere_di" bpmnElement="nowhere">
+        <dc:Bounds x="302" y="210" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ship_di" bpmnElement="ship">
+        <dc:Bounds x="430" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shipped_di" bpmnElement="shipped">
+        <dc:Bounds x="590" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="out-of-stock_di" bpmnElement="out-of-stock">
+        <dc:Bounds x="160" y="296" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="wrong-address_di" bpmnElement="wrong-address">
+        <dc:Bounds x="256" y="296" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught-mapped_di" bpmnElement="caught-mapped">
+        <dc:Bounds x="504" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught-unmapped_di" bpmnElement="caught-unmapped">
+        <dc:Bounds x="464" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught-stuck_di" bpmnElement="caught-stuck">
+        <dc:Bounds x="424" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-charge_di" bpmnElement="to-charge">
+        <di:waypoint x="203" y="98" />
+        <di:waypoint x="236" y="98" />
+        <di:waypoint x="236" y="120" />
+        <di:waypoint x="270" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-ship_di" bpmnElement="to-ship">
+        <di:waypoint x="370" y="120" />
+        <di:waypoint x="430" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-shipped_di" bpmnElement="to-shipped">
+        <di:waypoint x="530" y="120" />
+        <di:waypoint x="560" y="120" />
+        <di:waypoint x="560" y="98" />
+        <di:waypoint x="590" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-out-of-stock_di" bpmnElement="to-out-of-stock">
+        <di:waypoint x="522" y="178" />
+        <di:waypoint x="522" y="352" />
+        <di:waypoint x="178" y="352" />
+        <di:waypoint x="178" y="332" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-wrong-address_di" bpmnElement="to-wrong-address">
+        <di:waypoint x="482" y="178" />
+        <di:waypoint x="482" y="352" />
+        <di:waypoint x="274" y="352" />
+        <di:waypoint x="274" y="332" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-gateway_di" bpmnElement="to-gateway">
+        <di:waypoint x="442" y="178" />
+        <di:waypoint x="442" y="236" />
+        <di:waypoint x="185" y="236" />
+        <di:waypoint x="185" y="216" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-nowhere_di" bpmnElement="to-nowhere">
+        <di:waypoint x="210" y="191" />
+        <di:waypoint x="256" y="191" />
+        <di:waypoint x="256" y="228" />
+        <di:waypoint x="302" y="228" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

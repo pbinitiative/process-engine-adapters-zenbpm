@@ -210,7 +210,7 @@ names is on the engine's clock.
 
 Payloads are written and read with the application's `ObjectMapper` when one is present. *That part is planned with the starter;
 the client offers the place to plug it in, `VariablesConverter` (decision 44).* Without one, a plain Jackson mapper is used.
-The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded; the adapter does not wrap large
+The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded (gap 21); the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
 
 ### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
@@ -496,6 +496,24 @@ The engine keeps a sub-process and a multi-instance body as instance rows of the
 `instanceId` returned at start. So the adapter walks up from the job's row while its type is `subprocess` or `multiInstance`, and stops at the first of another type. A called
 process is an instance of its own, as on Camunda 8. A type this version of the adapter does not know ends the walk as well: whether such a row belongs to its parent, nobody can say.
 
+### 13. A completion payload is sent with the completion only and reaches the process through the model's output mappings
+
+The engine passes the variables of a completion to the process only where an output mapping of the task names them, and it does so on purpose: an instance should hold
+only the variables a mapping names (gap 4). The adapter follows the engine. `completeTask` sends the payload with `POST /jobs/{key}/complete` and writes nothing else: one
+call, atomic. A task without output mappings completes, and its payload does not reach the process; the engine keeps it at the job as `outputVariables`. A task in a
+sub-process hands a variable on only where the sub-process maps it as well. This holds for service tasks and for user tasks (*planned*) alike, and no property changes it.
+
+The API promises that a completion payload reaches the process, so this is a deviation an application sees, and a silent one: nothing fails. ZenBPM accepts the `zeebe`
+namespace, so a model drawn for Camunda 8 can deploy unchanged and then lose its payloads. The adapter cannot see whether a task has output mappings. Therefore this is
+to be the first of the deviations on the reference page, every example and test model declares output mappings, and `ServiceTaskCompletionIT` shows the behaviour.
+
+A BPMN error is the exception: where nothing maps its variables, all of them reach the process (decision 14).
+
+The payload is asked for once, on the thread of the command, also when the call is repeated.
+
+*Before this entry was in force, the plan had the adapter write the payload to the instance before every completion, then made that the default of a property. Both were
+dropped on 2026-12-28 on the recommendation of the ZenBPM team (question 5 of the plan).*
+
 ### 15. A failed task leaves the count of its retries to the engine and names its delivery
 
 A handler that throws fails its task, an `Error` included, and the termination handler is called with `delete`. The request names no count, and the engine takes one off
@@ -545,6 +563,22 @@ An answer to a call of an old delivery never ends the current one. A failure tha
 
 The termination handler of the application runs on a thread of its own when the stream ended the task. What it throws is logged and changes nothing.
 
-*Planned: the commands of the application, the lock keeper, and a lock that is lost.*
+**The commands of the application** name a task by its id, so they find the delivery that is open when they are called.
 
-`OpenDeliveryTest` and `SubscribingServiceTaskDeliveryTest` hold this.
+- When the engine has accepted a command, the termination handler is called with `complete`, and the future is completed after that. The reason `complete` means that the task ended
+  as the application asked, as in the Camunda 8 adapter. Every other end is `delete`.
+- A termination handler that throws is logged and does not fail the future, because the task is complete.
+- An answer that says the job is gone ends the task with `delete` and fails the future.
+- Every other exception leaves the task open and its lock with this application instance, so that the application can try again. One answer needs a look: the
+  engine answers `500` also when it has carried the command out and a later step failed (gap 25). So the adapter reads the job after a `500`, for two seconds at most. Has it ended, then
+  so does the task, and the exception says so.
+- A command for a task that is not open here is sent all the same, and nobody is told of its end. Another application instance may have got the task, or this one before it was
+  started again. The engine accepts a completion from anybody, also a late one of a delivery that is over. The adapter cannot prevent that across application instances, so handlers must be safe to
+  repeat (gap 15).
+
+**While a command is under way, it decides.** The engine may have carried it out already and only the answer is missing. A handler that throws after it sent a command without waiting for
+it does not fail its task at once: the task fails when the command did not end it. No thread waits for that.
+
+*Planned: the lock keeper, and a lock that is lost.*
+
+`OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest` and `ZenBpmServiceTaskCompletionApiImplTest` hold this.

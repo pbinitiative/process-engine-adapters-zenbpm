@@ -54,6 +54,7 @@ internal class DeliveryUnderTest(configuration: ServiceTaskDeliveryConfiguration
   val repository = ConcurrentSubscriptionRepository()
   val openDeliveries = OpenDeliveries()
   val delivery = SubscribingServiceTaskDelivery(stream, commands.calls, CLIENT_ID, repository, openDeliveries, configuration)
+  val completion = ZenBpmServiceTaskCompletionApiImpl(commands, openDeliveries)
   private val api = ZenBpmTaskSubscriptionApiImpl(repository, listOf(delivery))
 
   fun start() = apply { delivery.start() }

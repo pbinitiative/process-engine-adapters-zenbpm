@@ -36,10 +36,11 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
    * A command that is cancelled before it begins does nothing. Once it has begun, cancelling its future does not end it.
    *
    * @param prepare runs on the caller's thread and calls no engine
+   * @param notBegun is told of what was prepared when [work] will never run, because the command was cancelled in time or the executor refused it
    * @param work runs on the executor, or on the caller's thread for [ExecutionMode.SYNC]
    * @throws UnsupportedOperationException for [ExecutionMode.PREFLIGHT_CHECK], before anything else happens
    */
-  fun <P, T> execute(command: ExecutionModeAware, prepare: () -> P, work: EngineCalls.(P) -> T): CompletableFuture<T> {
+  fun <P, T> execute(command: ExecutionModeAware, prepare: () -> P, notBegun: (P) -> Unit = {}, work: EngineCalls.(P) -> T): CompletableFuture<T> {
     val mode = command.executionMode()
     if (mode == ExecutionMode.PREFLIGHT_CHECK) {
       throw UnsupportedOperationException("ZenBPM cannot check a command without executing it, so ${ExecutionMode.PREFLIGHT_CHECK} is not supported.")
@@ -48,7 +49,7 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
     val future = CompletableFuture<T>()
     val run = Runnable {
       // Cancelled while it waited for its thread. Later it is too late: what was sent cannot be taken back.
-      if (future.isDone) return@Runnable
+      if (future.isDone) return@Runnable notBegun(prepared)
       // Everything, an Error too: nobody else would hear of it, and the caller would wait forever.
       try {
         future.complete(calls.work(prepared))
@@ -61,6 +62,7 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
       else -> try {
         executor.execute(run)
       } catch (e: RejectedExecutionException) {
+        notBegun(prepared)
         future.completeExceptionally(e)
       }
     }

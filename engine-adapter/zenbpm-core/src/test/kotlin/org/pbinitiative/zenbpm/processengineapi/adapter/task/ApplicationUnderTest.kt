@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.ServiceTaskCompletionApi
 import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskHandler
 import dev.bpmcrafters.processengineapi.task.TaskInformation
@@ -39,6 +40,7 @@ internal class ApplicationUnderTest(
   val openDeliveries = OpenDeliveries()
   val stream = ZenBpmJobStream(ZenBpmClientConfiguration("http://localhost:1", grpcAddress, clientId))
   val delivery = SubscribingServiceTaskDelivery(stream, engine.commands.calls, clientId, repository, openDeliveries, configuration)
+  val completion: ServiceTaskCompletionApi = ZenBpmServiceTaskCompletionApiImpl(engine.commands, openDeliveries)
   val subscriptions: TaskSubscriptionApi = ZenBpmTaskSubscriptionApiImpl(repository, listOf(delivery))
 
   fun subscribe(jobType: String, tasks: Tasks, restrictions: Map<String, String> = emptyMap(), payload: Set<String>? = null): TaskSubscription =

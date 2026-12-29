@@ -67,5 +67,5 @@ internal class OpenDeliveryTest {
     assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, delivery.named(JobFailure()))).isNotNull()
   }
 
-  private fun delivery() = OpenDelivery(job(1), lock, "client", repository)
+  private fun delivery() = OpenDelivery(job(1), lock, "client", repository) { _, _ -> }
 }
