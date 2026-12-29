@@ -40,7 +40,7 @@ refuses.
 
 ### 4. The engine client is ported from the VanillaBP adapter and written against pinned copies of the engine's contract
 
-*The client itself is planned; the two copies exist.* The client is a hand-written REST client on `java.net.http.HttpClient`
+The client is a hand-written REST client on `java.net.http.HttpClient`
 with Jackson, and gRPC stubs generated from `zenbpm.proto` for the stream. The VanillaBP adapter's client is tested against
 the engine release by release and carries its reconnect, keepalive and error handling; a fresh client would have to learn the
 same lessons again. The official `zenbpm-java-client` is not used: its stream sends no client id and extends no locks, and it
@@ -56,7 +56,7 @@ which, and the proto has one line more than the engine's, `option java_package`.
 ### 6. Each adapter release is tested against one engine release, pinned by image digest
 
 The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the
-engine release it was tested with and promises nothing for newer ones. *Planned with the client: at startup the adapter
+engine release it was tested with and promises nothing for newer ones. *Planned with the startup check: the adapter
 reads `GET /system/status`, logs the engine's commit, and warns when it is not the tested one.* What identifies an engine
 is the commit and not the version, because an engine built from a branch reports the version of the last release.
 `git.commitId` holds the first 12 characters of the commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the
@@ -156,3 +156,88 @@ both: the check `build` on JDK 17, and `build on Java 21`, which is the one that
 
 Keeping the client and core on 17 costs little and leaves them usable without the starter, also for a Quarkus
 extension.
+
+## Runtime
+
+### 5. The stream delivers, and REST does everything else
+
+Jobs arrive on the stream (`ZenBpmJobStream`). Completion, failure and lock extension go over REST, although the stream offers them too.
+A REST call answers with a status the error classification can read, and it does not depend on the stream being connected at that
+moment: a task can be completed while the stream reconnects. This is VanillaBP adapter decision 9, kept. The stream has no method that
+sends anything but subscriptions, and `ZenBpmJobStreamTest` holds what those are.
+
+### 7. Errors are classified by HTTP status, method and path, and only calls that are safe to repeat are repeated
+
+The client turns an answer into one of: the job is gone, nothing waits for the message, the lock is lost, permanent, unavailable,
+outcome unknown (the subclasses of `ZenBpmException`). Message texts change between engine releases; status, method and path are part of
+the contract. The table is in [the architecture, section 6](docs/architecture/01-architecture.md).
+
+A call is repeated only when two things hold: the engine could not be asked (`502`, `503`, `504`, no answer in time, a broken
+connection), and a second execution does no harm:
+
+| Repeated | Not repeated |
+|---|---|
+| reads; completing a job; failing a job with its delivery token; extending a lock; assigning; setting and deleting variables; deploying (with a limit of its own, planned with the deployment); evaluating a decision | starting an instance, by definition or at an element; publishing a message; failing a job without its delivery token; advancing timers |
+
+The calls on the right have no request id in the engine, and an engine node that could not be reached "may have carried a mutation out
+all the same" (`callFailure` in `zenbpm/internal/cluster/node.go`). Repeating one could start a second instance or spend a second
+attempt. It fails with an exception that says the outcome is unknown, and the application decides. The one exception is a connection that
+could not be opened: nothing was sent, so the call is repeated.
+
+A `500` is never repeated. The engine answers it for faults that come back, for example an unknown element id at a start. Repetition
+ends after a time the application configures, 30 seconds unless it says otherwise, and for a call about a job before its lock lapses.
+Both are looked at again when a pause is over. The end of the lock is counted from the receipt of the job, because the time the engine
+names is on the engine's clock.
+
+`ZenBpmErrorsTest` holds the class and the repetition of every call, `ZenBpmErrorsIT` what the engine really answers, and
+`ZenBpmCommandRetryTest` the limits.
+
+### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
+
+Payloads are written and read with the application's `ObjectMapper` when one is present. *That part is planned with the starter;
+the client offers the place to plug it in, `VariablesConverter` (decision 44).* Without one, a plain Jackson mapper is used.
+The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded; the adapter does not wrap large
+integers in strings on its own, because the model's expressions would then see strings.
+
+### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
+
+As in the Camunda 8 adapter. An id is never reused for another message, also not after its message is gone. Each module has a range
+of its own, named in [AGENTS.md](AGENTS.md), so that two branches do not take the same id for two modules. `LogMessageConventionTest`
+fails the build on a message without an id, on an id used twice and on one from another module's range.
+
+### 34. The adapter does not authenticate, and it can be pointed at a proxy that does
+
+The engine checks no credentials. The adapter accepts an `https` REST address, TLS for gRPC, and fixed headers on every call, which is
+enough for a reverse proxy with a static token. OAuth client flows are not built until the engine or a common proxy setup needs them.
+
+The values of the headers are secrets, so no text of the client holds one. That includes what a proxy says about a header it refused: the
+value, and what follows a scheme such as `Bearer`, is taken out of every text the client quotes. A value of fewer than four characters is
+taken for no secret, since it would be found in any text. An address with a user in it is refused and not quoted
+(`ZenBpmClientConfigurationTest`, `ZenBpmErrorsTest`, `ZenBpmJobStreamReconnectTest`). A header the client cannot send is refused when the
+configuration is made and not by the first call.
+
+That an `https` address and a stream without plaintext begin with a TLS handshake is tested (`ZenBpmRestClientTest`,
+`ZenBpmJobStreamTest`). A whole call over TLS is not: the client trusts what the JVM trusts, and no test changes that.
+
+### 44. The client's own JSON is Jackson 2 and cannot be configured, and the application's variables go through an interface
+
+*Decided by the pipeline on 2026-12-29 in the owners' place; no question was open for it.*
+
+Two kinds of JSON meet in one request. The format around the variables is the engine's: a naming strategy or a `NON_NULL` of the
+application must not reach it. The variables are the application's, and decision 31 wants its mapper for them. In a Spring Boot 4
+application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2.
+
+- `EngineJson` writes the requests and reads the answers with a mapper of the client's own, on Jackson 2. Quarkus uses that one,
+  Spring Boot 4 manages it beside its own Jackson 3, and the Camunda 8 adapter and the VanillaBP adapter use it.
+- `VariablesConverter` turns a map into JSON and JSON into a map, and is all an application's mapper has to do with. The client
+  brings `JacksonVariablesConverter` for Jackson 2; one for Jackson 3 is a class of a few lines. A variable that is `null` is sent
+  whatever the mapper is told, because the engine tells it from a variable that is missing. `JacksonVariablesConverterTest` holds that.
+
+The answers are read through annotated constructors and without `jackson-module-kotlin`, which would bring `kotlin-reflect` into every
+application. A field the contract promises and an answer lacks makes the answer unreadable, and an enum value the adapter does not
+know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`).
+
+**Versions.** Jackson, gRPC and protobuf are compiled against in the versions the starter's Spring Boot manages, `2.21.4`, `1.80.0` and
+`4.34.2`, and not in newer ones. An application's platform decides which versions it gets; Quarkus has newer ones. Protobuf refuses to
+run classes generated by a `protoc` that is newer than the runtime, so the VanillaBP adapter's newer versions would have failed on
+this adapter's own starter.

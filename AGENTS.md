@@ -10,14 +10,16 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 
 - `pom.xml`: the root build. It has no parent and holds every version.
 - `engine-adapter`
-  - `zenbpm-client`: talks to the engine over REST and gRPC, knows nothing of the Process Engine API. *Planned: E02.* It holds the
-    copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are replaced.
+  - `zenbpm-client`: talks to the engine over REST (`ZenBpmRestClient`) and gRPC (`ZenBpmJobStream`), knows nothing of the Process
+    Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
+    replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
   - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
-    published.
+    published. `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
+    asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
   files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
@@ -57,6 +59,8 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+- A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
+  `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`
   (`-am`).
 - JaCoCo writes a report per module to `target/site/jacoco`. Nothing is gated on it.
@@ -65,7 +69,16 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
 
 - Kotlin with two spaces, constructor injection, expression bodies for simple functions, no wildcard imports.
 - Loggers are private and top-level: `private val logger = KotlinLogging.logger {}`. A message carries an id of the form
-  `PROCESS-ENGINE-ZENBPM-nnn`. An id is never used for a second message. *Planned: none exists yet.*
+  `PROCESS-ENGINE-ZENBPM-nnn`, as in `logger.warn(e) { "PROCESS-ENGINE-ZENBPM-007: ..." }`. An id is never used for a second message,
+  also not when the first one is gone: look into the history before you take a number that is free. `LogMessageConventionTest` checks
+  the ids and their ranges:
+
+  | Module | Ids |
+  |---|---|
+  | `zenbpm-client` | 001 to 099 |
+  | `zenbpm-core` | 100 to 399 |
+  | `zenbpm-spring-boot-starter` | 400 to 499 |
+  | `zenbpm-testing` | 500 to 599 |
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
 - Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for the
@@ -120,8 +133,8 @@ Ported from the VanillaBP adapter, from a file whose header names Phactum:
 
 A file of another origin needs a header of its own in the check, and its origin in `NOTICE`.
 
-Every `.bpmn` file carries its diagram, and `ModelConventionTest` holds it to that. After writing or changing a model by hand run `bin/add-bpmn-diagram.py <file>`. Give each
-flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
+Every `.bpmn` file carries its diagram, and `ModelConventionTest` holds it to that. After writing or changing a model by hand run
+`bin/add-bpmn-diagram.py <file>`. Give each flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
 model without them deploys, and its instance fails at the start event (tried on 2026-12-29 at the pinned commit). The same test
 refuses such a model.
 

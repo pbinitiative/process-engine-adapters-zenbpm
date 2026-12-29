@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One decision for each shape a result can have. A decision's id is the shape behind the id of the definitions. -->
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="result-shapes" name="Result shapes" namespace="http://pbinitiative.org/zenbpm/test">
+  <decision id="result-shapes-object" name="Object">
+    <decisionTable id="objectTable" hitPolicy="FIRST">
+      <input id="objectScore"><inputExpression id="objectScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="objectDiscount" name="discount" typeRef="number"/>
+      <output id="objectReason" name="reason" typeRef="string"/>
+      <rule id="objectHigh">
+        <inputEntry id="objectHighInput"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="objectHighDiscount"><text>20</text></outputEntry>
+        <outputEntry id="objectHighReason"><text>"high"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="result-shapes-list" name="List">
+    <decisionTable id="listTable" hitPolicy="COLLECT">
+      <input id="listScore"><inputExpression id="listScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="listDiscount" name="discount" typeRef="number"/>
+      <rule id="listLow">
+        <inputEntry id="listLowInput"><text>&gt;= 1</text></inputEntry>
+        <outputEntry id="listLowDiscount"><text>10</text></outputEntry>
+      </rule>
+      <rule id="listHigh">
+        <inputEntry id="listHighInput"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="listHighDiscount"><text>2.5</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="result-shapes-value" name="Value">
+    <variable id="valueVariable" name="value" typeRef="string"/>
+    <literalExpression id="valueExpression"><text>"a bare value"</text></literalExpression>
+  </decision>
+</definitions>

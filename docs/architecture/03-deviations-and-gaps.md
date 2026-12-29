@@ -4,8 +4,8 @@ This is the draft of [GAPS.md](../../GAPS.md), followed by the draft of the user
 
 A gap is something the Process Engine API promises, or the Camunda 8 adapter offers, that ZenBPM does not carry as
 it is at the pinned commit `a1c174fe`. Each row names the evidence in the engine source, read at `b04e7d0f`
-(v1.11.0) unless it says otherwise, what the adapter does instead, and the engine change that would close the gap. Every adapter behaviour below is *planned*: no row is
-measured by a test of this adapter yet. Rows 5, 8 and 27 are closed at the pin and stay for their numbers. Rows 15, 16, 21 and 23 rest on measurements of the VanillaBP adapter and
+(v1.11.0) unless it says otherwise, what the adapter does instead, and the engine change that would close the gap. Every adapter behaviour below is *planned*.
+A row this adapter has measured is in [GAPS.md](../../GAPS.md) as well, and what stands there counts. Rows 5, 8 and 27 are closed at the pin and stay for their numbers. Rows 15, 16, 21 and 23 rest on measurements of the VanillaBP adapter and
 are measured again in the story named.
 
 D*n* points to [02-design-decisions.md](02-design-decisions.md), E12.*n* to

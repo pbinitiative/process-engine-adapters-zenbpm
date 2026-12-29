@@ -8,6 +8,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.testcontainers.utility.DockerImageName
 import java.time.Duration

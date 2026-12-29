@@ -68,6 +68,9 @@ properties.
 - A handler that the stop interrupts leaves no incident and the same number of retries.
 - A subscription registered at `SUBSCRIPTION_REGISTRATION` is part of the first set of stream subscriptions.
 
+**Note from the reviews of E02, 2026-12-29.** `ZenBpmRestClient.close()` ends the calls that wait for an answer, as if the answer was
+lost. So it comes last: after the handlers have finished and the commands in flight have been answered.
+
 ### S7.2.2 Startup check and health
 
 - [ ] **Depends on:** S7.2.1.
