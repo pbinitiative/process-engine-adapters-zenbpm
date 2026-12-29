@@ -61,9 +61,10 @@ is spread over two jars.
 |---|---|
 | `ZenBpmRestClient` | one method per endpoint of [analysis 01, section 2](../analysis/01-zenbpm-capabilities.md); returns DTOs; throws `ZenBpmException` |
 | `ZenBpmJobStream` | opens the stream with a client id, sends subscriptions, hands pushed jobs to a listener, reconnects, re-subscribes |
-| `ZenBpmErrors` | turns status, method and path into `Gone`, `NotWaiting`, `LockLost`, `Permanent`, `Unavailable` or `OutcomeUnknown` (D7) |
-| `ZenBpmCommandRetry` | repeats a call that is safe to repeat, within a time limit and before the job's lock lapses (D7) |
-| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6) |
+| `ZenBpmException`, `ZenBpmErrors` | status, method and path become `Gone`, `NotWaiting`, `LockLost`, `Permanent`, `Unavailable` or `OutcomeUnknown` (D7) |
+| `ZenBpmCommandRetry` | repeats a call that ended `Unavailable`, within a time limit and before the job's lock lapses (D7); repeats a read until it finds what was written (G23) |
+| `VariablesConverter` | variables to JSON and back; `JacksonVariablesConverter` is the default (decision 44 in [DECISIONS.md](../../DECISIONS.md)) |
+| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6); planned, S7.2.2 |
 | `ZenBpmClientConfiguration` | addresses, timeouts, client id, TLS switches |
 | DTOs under `client.api` | `JobRef`, `WaitingJobRef`, `ProcessInstanceRef`, `ProcessDefinitionRef`, `Page`, `JobFailure`, `DecisionResult` |
 
@@ -261,17 +262,22 @@ Virtual threads are an option on JVM 21 and later; the baseline of client and co
 
 | Situation | Classification | Adapter behaviour |
 |---|---|---|
-| `502`, `503`, `504`, timeout or broken connection, on a call that is safe to repeat (D7) | unavailable | repeat within `engine.command-retry-time` and before the job's lock lapses, then fail the future |
-| the same on a start or a publication | outcome unknown | fail the future at once; never repeat |
+| `502`, `503`, `504`, timeout, interrupt or broken connection, on a call that is safe to repeat (D7) | unavailable | repeat within `engine.command-retry-time` and before the job's lock lapses, then fail the future |
+| the same on a start, a publication, or a failure without its delivery token | outcome unknown | fail the future at once; never repeat |
 | the connection could not be opened | unavailable | repeat, whatever the call: nothing was sent |
+| an answer `2xx` that broke off | none, where only the status counts (completing, failing, assigning, variables); otherwise as a broken connection | |
+| an answer `2xx` that is complete and not what `api.yaml` promises | permanent; for a start or a publication outcome unknown, since it happened | fail the future at once |
 | `500` | permanent | fail the future at once |
 | `400`, `413`, `415`; `404` or `409` on a start | permanent | fail the future at once; for a start at an element or by message the text says that an instance may exist (G25) |
+| `404` on a read | none: `null` | |
+| `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once |
+| every other status, a proxy's `401`, `403`, `429` or redirect among them | permanent | fail the future at once |
 | `404` on a job; `409` on completing | the job is gone | release the lock keeper, call the termination handler with `delete`, fail the future. Completing a job that is already completed is answered `201`, not `409`. |
 | `409` on failing a job | the job is gone, or the delivery was superseded | read the job. Still active: close only the old delivery (D40). Otherwise as above. |
 | `409` on extend-lock | the lock of this delivery is lost | stop extending; terminate that delivery with `delete`; a later completion is still sent, since the engine accepts it |
 | the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `delete` (D9) |
 | `404` on a message | nothing waits, or a step after it failed | D25 |
-| `404` on deleting a variable | already gone | success (D20) |
+| `404` on deleting a variable | none: `false`, already gone | success (D20) |
 | `201` on a message without an outcome | not consumed | D25, D38 |
 | stream broken | | reconnect after 1 s, doubling to 30 s, with jitter; re-send every subscription. The engine drops the locks at once and hands the open jobs out again, to this application instance or another. |
 | a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete` and deliver the second (D40). |

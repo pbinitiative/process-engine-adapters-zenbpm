@@ -85,7 +85,7 @@ two orders; nobody as `null`.
 
 ### S2.1.3 Error classification and retry
 
-- [ ] **Depends on:** S2.1.2.
+- [x] **Depends on:** S2.1.2.
 
 **Instructions**
 
@@ -103,6 +103,25 @@ two orders; nobody as `null`.
 - A `500` is not repeated.
 - Unit: a convention test fails when a client method has no mark.
 - A read right after a write is found within the deadline. Record the delay seen; this measures G23.
+
+**Notes of 2026-12-29** (decided by the Implementor)
+
+- *Where this differs from the ported classes, decision 7 holds.* A `500` is never repeated, and the limit is a time, 30 seconds unless
+  configured, instead of five attempts in under a second: an engine that restarts needs some seconds. The pause doubles from 50 ms and
+  stops at a second. "Keep the limits of the ported class" holds for the two the instruction names.
+- *The mark belongs to a call and not always to a method.* A failure without a delivery token spends an attempt each time, so only one
+  with a token may be repeated. The mark is a parameter without a default, so a call without one does not compile; the convention test
+  compares the marks with a table that has to name every method.
+- *The table of section 6 is now total.* A `401`, `403`, `429` or redirect of a proxy is permanent. A `2xx` that broke off is an answer for a
+  completion and an unknown outcome for a start.
+- *The JDK's client sends a `GET` twice when the connection breaks, and nothing else*, measured at a local server. With the system property
+  `jdk.httpclient.enableAllMethodRetry` it would repeat a start; the class comment warns of it.
+- *Log messages begin here*, so decision 32 entered `DECISIONS.md`, with a range of ids per module and `LogMessageConventionTest`.
+
+**Evidence.** `ZenBpmErrorsTest` (27 tests; each over all 23 calls where it says "every"), `ZenBpmCommandRetryTest` (9), `ZenBpmErrorsIT` (8),
+`ZenBpmCommandRetryIT` (2: a completion during a restart of the engine; reads behind writes), `LogMessageConventionTest` (13). 19 mutants,
+all killed; the one that let a stalled body take 20 seconds survived first, and the test now measures the time. Gap 23, on one node: 600
+reads right after a write, none made again, the slowest 17 ms; a cluster was not measured.
 
 ## F2.2 The job stream
 

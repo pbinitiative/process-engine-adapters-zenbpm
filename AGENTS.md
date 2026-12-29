@@ -65,7 +65,16 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
 
 - Kotlin with two spaces, constructor injection, expression bodies for simple functions, no wildcard imports.
 - Loggers are private and top-level: `private val logger = KotlinLogging.logger {}`. A message carries an id of the form
-  `PROCESS-ENGINE-ZENBPM-nnn`. An id is never used for a second message. *Planned: none exists yet.*
+  `PROCESS-ENGINE-ZENBPM-nnn`, as in `logger.warn(e) { "PROCESS-ENGINE-ZENBPM-007: ..." }`. An id is never used for a second message,
+  also not when the first one is gone: look into the history before you take a number that is free. `LogMessageConventionTest` checks
+  the ids and their ranges:
+
+  | Module | Ids |
+  |---|---|
+  | `zenbpm-client` | 001 to 099 |
+  | `zenbpm-core` | 100 to 399 |
+  | `zenbpm-spring-boot-starter` | 400 to 499 |
+  | `zenbpm-testing` | 500 to 599 |
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
 - Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for the

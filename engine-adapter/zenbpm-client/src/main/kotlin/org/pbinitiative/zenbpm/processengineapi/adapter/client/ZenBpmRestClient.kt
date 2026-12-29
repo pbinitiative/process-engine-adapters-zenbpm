@@ -26,9 +26,10 @@ import java.time.Duration
 /**
  * The calls of the engine's REST API the adapter needs, one method each.
  *
- * Every method blocks until the engine answered or the request timeout passed, and sends its request once. It throws a
- * [ZenBpmException] whose class says what the caller can do; [ZenBpmCommandRetry] repeats what may be repeated. A read of something the
- * engine does not have is `null` and no exception. Lists are read page by page, ordered by key where the engine can, so that rows
+ * Every method blocks until the engine answered or the request timeout passed. It throws a [ZenBpmException] whose class says what the
+ * caller can do. It repeats nothing; [ZenBpmCommandRetry] repeats what may be repeated. (The JDK's client sends a `GET` a second time
+ * when the connection broke, and does so with every call when the system property `jdk.httpclient.enableAllMethodRetry` is set. Do not
+ * set it: a start could happen twice.) A read of something the engine does not have is `null` and no exception. Lists are read page by page, ordered by key where the engine can, so that rows
  * added meanwhile do not shift the next page; [everyPage] reads them to the end.
  *
  * Threads may share one client.

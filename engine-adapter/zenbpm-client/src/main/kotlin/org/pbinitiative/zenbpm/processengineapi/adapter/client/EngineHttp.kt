@@ -124,14 +124,14 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
     }
   }
 
-  // The engine's own code and message only: a proxy may answer with anything.
+  // The engine's own code and message only, for a proxy may answer with anything. The message has a line per cause.
   private fun EngineAnswer.reason(): String {
     val error = try {
       json.read(body.orEmpty(), ErrorAnswer::class.java)
     } catch (e: UnreadableAnswer) {
       return ""
     }
-    return listOfNotNull(error.code, error.message).joinToString(": ", prefix = " ").trimEnd()
+    return listOfNotNull(error.code, error.message).joinToString(": ", prefix = " ").replace(Regex("\\s+"), " ").trimEnd()
   }
 
   private fun Throwable.text() = message?.let { "${javaClass.simpleName}: $it" } ?: javaClass.simpleName

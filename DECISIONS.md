@@ -188,6 +188,12 @@ the client offers the place to plug it in, `VariablesConverter` (decision 44).* 
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded; the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
 
+### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
+
+As in the Camunda 8 adapter. An id is never reused for another message, also not after its message is gone. Each module has a range
+of its own, named in [AGENTS.md](AGENTS.md), so that two branches do not take the same id for two modules. `LogMessageConventionTest`
+fails the build on a message without an id, on an id used twice and on one from another module's range.
+
 ### 34. The adapter does not authenticate, and it can be pointed at a proxy that does
 
 The engine checks no credentials. The adapter accepts an `https` REST address, TLS for gRPC, and fixed headers on every call, which is
