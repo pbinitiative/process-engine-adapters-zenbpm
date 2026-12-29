@@ -255,8 +255,7 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 
 The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
-Virtual threads are an option on JVM 21 and later; the baseline of client and core is JVM 17 (decision 43 in
-[DECISIONS.md](../../DECISIONS.md)).
+Every module runs on Java 21 (decision 45 in [DECISIONS.md](../../DECISIONS.md)), so virtual threads are available everywhere.
 
 ## 6. Failure handling
 

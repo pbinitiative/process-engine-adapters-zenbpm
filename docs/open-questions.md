@@ -614,4 +614,5 @@ builds the first group on JDK 17 and everything on JDK 21.
 **Recommendation.** Leave it so. The split costs one Maven profile and one more CI job. It can end at any time by moving
 the first group to 21; then the check `build` would run on JDK 21 as well.
 
-**Answer:** open.
+**Answer:** 2026-12-29, maintainer: Java 21. Every module moves to it, the client, the core and the test container too. That
+was not the recommendation. Decision 45 records it and replaces 43.

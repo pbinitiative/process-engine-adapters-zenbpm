@@ -46,11 +46,9 @@ bin/build-engine-image.sh                                      # once per engine
 `-am` builds the modules a module depends on. Without it Maven would look for them in the local repository, where they
 are not installed.
 
-**The JDK decides what is built.** Client, core, test container and `adapter-testing` run on JVM 17 and are built on every
-JDK from 17 on. The starter and the testing module need JVM 21, because the bpm-crafters artifacts they use do; a build
-on JDK 17 leaves them out and proves nothing about them (decision 43). Use JDK 21 locally. CI runs
-`./mvnw clean verify -U -B -ntp` twice: the check `build` on JDK 17 and `build on Java 21`, which builds everything. In the modules for 17 the
-build refuses bytecode, JDK API and dependencies that need a newer Java.
+**Everything runs on Java 21 and is built on JDK 21 or newer** (decision 45). An older JDK is refused at the start. CI runs
+`./mvnw clean verify -U -B -ntp` on JDK 21 in the check `build`. The build refuses bytecode, JDK API and dependencies that need a
+newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
@@ -81,8 +79,7 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   | `zenbpm-testing` | 500 to 599 |
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
-- Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for the
-  module's JVM.
+- Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for Java 21.
 - Versions are managed in the root POM. A module that imports a BOM of its own, as the starter does with Spring Boot's, imports
   the root's BOMs in front of it; Maven would prefer the module's otherwise.
 - The root POM declares no `<dependencies>` and a module no `<resources>`; both have their reason beside them.

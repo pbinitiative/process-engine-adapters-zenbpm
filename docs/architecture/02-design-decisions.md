@@ -24,8 +24,8 @@ lets the structure of the Camunda 8 adapter be ported class by class and keeps t
 API is. Code style follows the Camunda 8 adapter: two-space indentation, constructor injection, private top-level
 loggers. The build compiles on JDK 17 and is also run on JDK 21 in CI.
 
-*Superseded in part on 2026-12-29 by decision 43 in [DECISIONS.md](../../DECISIONS.md): bpm-crafters moved to Java 21
-in November 2026, and the starter, the testing module and the examples need JVM 21. Client and core stay on JVM 17.*
+*Superseded in part on 2026-12-29 by decision 45 in [DECISIONS.md](../../DECISIONS.md): every module runs on Java 21, and CI
+builds on JDK 21 only. Decision 43, which kept client and core on JVM 17, is superseded as well.*
 
 ### 2. The artifacts live under `org.pbinitiative.zenbpm`, and no package starts with `dev.bpmcrafters`
 

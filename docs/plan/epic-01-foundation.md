@@ -12,6 +12,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
   JDK 21. On JDK 17 it builds six and leaves out `zenbpm-spring-boot-starter` and `zenbpm-testing`, whose bpm-crafters
   dependencies are compiled for Java 21. "Every module on JDK 17" cannot be met with the versions the plan pins (decision 43
   in `DECISIONS.md`, question 19). Run by hand on Temurin 17 and on JDK 21; in CI the jobs `build` and `build on Java 21` prove it.
+  *Since E03 every module needs JDK 21 (decision 45): `build` builds all of them on it, and `build on Java 21` is gone.*
 - *The status of the pinned engine: met.* `ZenBpmEngineContainerIT`, "the engine reports the pinned commit".
 - *The logs: met.* Both files exist, and `CitationConventionTest` holds the first to the sources.
 
@@ -38,7 +39,8 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
 
 - *Not every module can run on JVM 17.* The lifecycle and testing artifacts this story pins are compiled for Java 21. The
   modules that need them are built on JDK 21 and later only (decision 43 in `DECISIONS.md`, question 19). Checked by
-  reading the class files of the artifacts on Maven Central.
+  reading the class files of the artifacts on Maven Central. *No longer so since E03: the maintainer answered question 19 with
+  Java 21 for every module (decision 45).*
 - *No `examples` profile yet.* The folder has no module before E10, and an empty aggregator proves nothing. S10.1.1 adds it,
   with JVM 21.
 - *The root POM has no `<dependencies>`*, unlike the Camunda 8 adapter's: they would be dependencies of every published
@@ -99,7 +101,8 @@ left out; build output read.
 
 - *The workflow is `Checks`* with the jobs `build` (JDK 17, the check the ruleset of `main` requires) and `build on Java 21`,
   as the maintainer decided. Both run the same command. JDK 17 leaves out the starter and the testing module (decision 43),
-  so only `build on Java 21` proves them. A third job lints the workflows.
+  so only `build on Java 21` proves them. A third job lints the workflows. *Since E03 `build` runs on JDK 21 and builds
+  everything, and `build on Java 21` is gone (decision 45). Instruction 1 and the test above are to be read that way.*
 - *Left, for a later epic: the nightly workflow against the `dev` image.* It waits until the engine's `main` contains the
   pinned commit, and so does `bin/resolve-latest-engine.sh`.
 - *Left, for the maintainer: Dependabot's limit.* `open-pull-requests-limit` is 0 for Maven and Actions until the first

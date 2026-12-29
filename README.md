@@ -14,7 +14,7 @@ and what the engine does not carry in [GAPS.md](GAPS.md).
 | Process Engine API | 1.8 |
 | ZenBPM | an unreleased commit, see [Supported engine](#supported-engine) |
 | Language | Kotlin |
-| Java | 17 for the client and the core; 21 for the Spring Boot starter, the testing module and the examples |
+| Java | 21 or newer |
 | Runtime | Spring Boot first; Quarkus later |
 | Modelled on | [process-engine-adapters-camunda-8](https://github.com/bpm-crafters/process-engine-adapters-camunda-8) |
 | Sibling | [zenbpm-vanillabp-adapter](https://github.com/pbinitiative/zenbpm-vanillabp-adapter) |
@@ -26,9 +26,8 @@ bin/build-engine-image.sh   # once per engine pin, takes some minutes
 ./mvnw clean verify
 ```
 
-The tests start the engine in a container, so Docker has to run. Use JDK 21. JDK 17 works too and leaves out the modules
-that need Java 21. CI builds on these two. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a
-single test.
+The tests start the engine in a container, so Docker has to run. The build needs JDK 21 or newer and refuses an older one;
+CI builds on 21. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a single test.
 
 ## Supported engine
 

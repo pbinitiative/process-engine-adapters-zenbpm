@@ -9,6 +9,14 @@
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-core/.../deploy/DeploymentApiImpl.kt`
 and `.../process/StartProcessApiImpl.kt`.
 
+## Before the stories: Java 21
+
+The maintainer answered question 19 on 2026-12-29: every module moves to Java 21 (decision 45). The first commit of this epic does it.
+
+**Evidence.** `TZ=Etc/UTC ./mvnw clean verify` on JDK 21 builds all eight projects: 318 unit tests and 72 engine tests, none skipped. On
+Temurin 17.0.21.1 the same command ends in the root project, before anything is compiled: "This build needs JDK 21 or newer, and Maven
+runs on Java 17.0.21.1. Point JAVA_HOME to a newer JDK." `actionlint` 1.7.12 passes.
+
 ## F3.1 Deployment
 
 ### S3.1.1 Deploy BPMN

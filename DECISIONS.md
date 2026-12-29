@@ -12,7 +12,7 @@ The decisions several places in this repository rely on. The code cites them as
 
 ### 1. The adapter is written in Kotlin for JVM 17 and built with Maven
 
-*Superseded in part by 43 on 2026-12-29: the starter, the testing module and the examples need JVM 21. The rest holds.*
+*The JVM is superseded by 45 on 2026-12-29: every module runs on Java 21. Entry 43, which replaced it in part before, is superseded too. The rest holds.*
 
 The Process Engine API itself targets JVM 17. Kotlin lets the structure of the Camunda 8 adapter be ported class by
 class. Code style follows that adapter: two-space indentation, constructor injection, private top-level loggers.
@@ -131,6 +131,8 @@ compiler plugin `spring` is on in the starter only, and `no-arg` nowhere.
 
 ### 43. The client, the core and the test container run on JVM 17; the starter, the testing module and the examples need JVM 21
 
+*Superseded by 45 on 2026-12-29: every module runs on Java 21.*
+
 *Decided by the pipeline on 2026-12-29 in the owners' place; question 19 in `docs/open-questions.md` puts it to them.
 Replaces the part of decision 1 that has every module on JVM 17.*
 
@@ -156,6 +158,18 @@ both: the check `build` on JDK 17, and `build on Java 21`, which is the one that
 
 Keeping the client and core on 17 costs little and leaves them usable without the starter, also for a Quarkus
 extension.
+
+### 45. Every module runs on Java 21
+
+*Decided by the maintainer on 2026-12-29, as the answer to question 19 in `docs/open-questions.md`. Replaces 43 and the JVM part of 1.*
+
+The client, the core and the test container move to 21 as well, so that the adapter has one Java version: one promise to its users,
+one job in CI that builds everything, and no build that silently leaves modules out. bpm-crafters compiles its Camunda 8
+adapter and its lifecycle, testing and worker libraries for 21 as well. An application on Java 17 cannot use the adapter, also not the client or the core alone.
+
+`jvm.version` in the root POM is the only place that names the version. It sets the bytecode, hides the JDK API that is newer, is the
+newest bytecode a dependency may have, and is the oldest JDK that builds the adapter; an older one is refused with a message that names
+the JDK needed. The required check `build` runs on JDK 21.
 
 ## Runtime
 

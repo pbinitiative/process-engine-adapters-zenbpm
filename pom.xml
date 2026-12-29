@@ -38,13 +38,13 @@
     <url>https://github.com/pbinitiative/process-engine-adapters-zenbpm</url>
   </scm>
 
-  <!-- The modules that run on JVM 17 and are built on every JDK from 17 on. Those that need JVM 21 are in the profile
-       'jvm-21' below, see decision 43 in the repository's DECISIONS.md. -->
   <modules>
     <module>engine-adapter/zenbpm-test-container</module>
     <module>engine-adapter/adapter-testing</module>
     <module>engine-adapter/zenbpm-client</module>
     <module>engine-adapter/zenbpm-core</module>
+    <module>engine-adapter/zenbpm-testing</module>
+    <module>engine-adapter/zenbpm-spring-boot-starter</module>
     <module>bom</module>
   </modules>
 
@@ -52,10 +52,9 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-    <!-- The oldest JVM a module runs on: the bytecode it is compiled to, the JDK API it may call and the bytecode its
-         dependencies may have. A module that needs 21 overrides this one property, see decision 43 in the repository's
-         DECISIONS.md. -->
-    <jvm.version>17</jvm.version>
+    <!-- The oldest JVM the adapter runs on, and the oldest JDK that builds it: the bytecode it is compiled to, the JDK API it may
+         call and the bytecode its dependencies may have, see decision 45 in the repository's DECISIONS.md. -->
+    <jvm.version>21</jvm.version>
     <maven.compiler.release>${jvm.version}</maven.compiler.release>
 
     <kotlin.version>2.4.21</kotlin.version>
@@ -350,6 +349,7 @@
                   </requireMavenVersion>
                   <requireJavaVersion>
                     <version>${jvm.version}</version>
+                    <message>This build needs JDK ${jvm.version} or newer, and Maven runs on Java ${java.version}. Point JAVA_HOME to a newer JDK.</message>
                   </requireJavaVersion>
                   <!-- A dependency compiled for a newer Java compiles against, and fails at the user's. -->
                   <enforceBytecodeVersion>
@@ -452,19 +452,4 @@
       </plugin>
     </plugins>
   </build>
-
-  <profiles>
-    <!-- The modules built on process-engine-api artifacts that are compiled for Java 21. A build on an older JDK leaves
-         them out, so it proves nothing about them, see decision 43 in the repository's DECISIONS.md. -->
-    <profile>
-      <id>jvm-21</id>
-      <activation>
-        <jdk>[21,)</jdk>
-      </activation>
-      <modules>
-        <module>engine-adapter/zenbpm-testing</module>
-        <module>engine-adapter/zenbpm-spring-boot-starter</module>
-      </modules>
-    </profile>
-  </profiles>
 </project>
