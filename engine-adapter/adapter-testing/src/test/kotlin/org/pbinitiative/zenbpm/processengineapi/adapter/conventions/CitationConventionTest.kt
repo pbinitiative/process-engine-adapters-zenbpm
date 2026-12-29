@@ -35,7 +35,7 @@ internal class CitationConventionTest {
     val files = CitationConvention.citations(RepositoryFiles.ofThisBuild()).map { it.file }
 
     assertThat(files)
-      .contains("pom.xml", ".github/workflows/checks.yml", "bin/build-engine-image.sh", "engine-adapter/zenbpm-spring-boot-starter/pom.xml")
+      .contains("pom.xml", ".github/workflows/checks.yml", "bin/build-engine-image.sh", "engine-adapter/zenbpm-client/pom.xml")
       .anyMatch { it.startsWith("engine-adapter/zenbpm-test-container/src/main/") && it.endsWith(".kt") }
   }
 

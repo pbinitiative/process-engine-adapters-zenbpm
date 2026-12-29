@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter
+
+import dev.bpmcrafters.processengineapi.deploy.DeployBundleCommand
+import dev.bpmcrafters.processengineapi.deploy.NamedResource
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmClientConfiguration
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
+import java.time.Duration
+import java.util.concurrent.Executors
+
+/**
+ * The shared engine, and the commands of the adapter on it.
+ *
+ * @param address where the commands find the engine, for a test with a relay in between
+ */
+internal class EngineUnderTest(
+  address: String = ZenBpmEngineContainer.shared().restAddress,
+  requestTimeout: Duration = Duration.ofSeconds(10),
+) : AutoCloseable {
+
+  private val engine = ZenBpmEngineContainer.shared()
+  private val executor = Executors.newVirtualThreadPerTaskExecutor()
+
+  /** The client the commands use. A test may ask with it as well. */
+  val client = ZenBpmRestClient(ZenBpmClientConfiguration(address, engine.grpcAddress, "core-it", requestTimeout = requestTimeout))
+
+  val commands = EngineCommands(client, ZenBpmCommandRetry(), executor)
+
+  /** The engine without the adapter, and without a relay. */
+  val requests = EngineRequests(engine.restAddress)
+
+  override fun close() {
+    executor.shutdownNow()
+    client.close()
+  }
+}
+
+internal fun TestModel.resource(name: String = "$id.bpmn") = NamedResource(name, content.inputStream())
+
+internal fun bundle(vararg models: TestModel) = DeployBundleCommand(models.map { it.resource() })

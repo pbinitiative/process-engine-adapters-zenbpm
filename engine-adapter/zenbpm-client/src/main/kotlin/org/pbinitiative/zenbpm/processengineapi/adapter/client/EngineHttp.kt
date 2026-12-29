@@ -151,15 +151,12 @@ internal class EngineHttp(private val configuration: ZenBpmClientConfiguration, 
 
   private fun Throwable.text() = message?.let { "${javaClass.simpleName}: $it" } ?: javaClass.simpleName
 
-  /**
-   * Ends the calls that wait for an answer and the threads of the HTTP client, which cannot be asked for that before Java 21: there they
-   * end when it is collected.
-   */
+  /** Ends the calls that wait for an answer and the threads of the HTTP client. */
   override fun close() {
     closed = true
     // The HTTP client waits for them when it is closed, up to the timeout of the request.
     inFlight.forEach { it.cancel(true) }
-    (http as? AutoCloseable)?.close()
+    http.close()
   }
 
   private companion object {

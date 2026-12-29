@@ -4,7 +4,7 @@ An implementation of the [bpm-crafters Process Engine API](https://github.com/bp
 for the [ZenBPM](https://github.com/pbinitiative/zenbpm) process engine.
 
 **Status: under construction, nothing is released.** The build, the conventions, the tests' engine and the client that
-talks to ZenBPM are there; nothing implements the Process Engine API yet. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis
+talks to ZenBPM are there, and of the Process Engine API the deployment of BPMN models and the start of a process by definition and at an element. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis
 and the architecture in [docs/README.md](docs/README.md), why things are as they are in [DECISIONS.md](DECISIONS.md),
 and what the engine does not carry in [GAPS.md](GAPS.md).
 
@@ -14,7 +14,7 @@ and what the engine does not carry in [GAPS.md](GAPS.md).
 | Process Engine API | 1.8 |
 | ZenBPM | an unreleased commit, see [Supported engine](#supported-engine) |
 | Language | Kotlin |
-| Java | 17 for the client and the core; 21 for the Spring Boot starter, the testing module and the examples |
+| Java | 21 or newer |
 | Runtime | Spring Boot first; Quarkus later |
 | Modelled on | [process-engine-adapters-camunda-8](https://github.com/bpm-crafters/process-engine-adapters-camunda-8) |
 | Sibling | [zenbpm-vanillabp-adapter](https://github.com/pbinitiative/zenbpm-vanillabp-adapter) |
@@ -26,9 +26,8 @@ bin/build-engine-image.sh   # once per engine pin, takes some minutes
 ./mvnw clean verify
 ```
 
-The tests start the engine in a container, so Docker has to run. Use JDK 21. JDK 17 works too and leaves out the modules
-that need Java 21. CI builds on these two. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a
-single test.
+The tests start the engine in a container, so Docker has to run. The build needs JDK 21 or newer and refuses an older one;
+CI builds on 21. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a single test.
 
 ## Supported engine
 

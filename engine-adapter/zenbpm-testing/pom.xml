@@ -14,11 +14,6 @@
   <name>ZenBPM: Process Testing</name>
   <description>Engine-neutral process tests of process-engine-api-testing, run on ZenBPM.</description>
 
-  <properties>
-    <!-- its bpm-crafters dependencies are compiled for Java 21, see decision 43 in the repository's DECISIONS.md -->
-    <jvm.version>21</jvm.version>
-  </properties>
-
   <dependencies>
     <dependency>
       <groupId>org.jetbrains.kotlin</groupId>

@@ -13,7 +13,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `zenbpm-client`: talks to the engine over REST (`ZenBpmRestClient`) and gRPC (`ZenBpmJobStream`), knows nothing of the Process
     Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
     replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
-  - `zenbpm-core`: the API implementations and the task delivery. *Planned: E03 to E06, E09.*
+  - `zenbpm-core`: the API implementations and the task delivery. `EngineCommands` runs the commands of every API, `deploy` holds the
+    deployment and `process` the start by definition and at an element. *Planned: the start by message, the other APIs and the delivery (E04 to E06, E09).*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
@@ -46,11 +47,9 @@ bin/build-engine-image.sh                                      # once per engine
 `-am` builds the modules a module depends on. Without it Maven would look for them in the local repository, where they
 are not installed.
 
-**The JDK decides what is built.** Client, core, test container and `adapter-testing` run on JVM 17 and are built on every
-JDK from 17 on. The starter and the testing module need JVM 21, because the bpm-crafters artifacts they use do; a build
-on JDK 17 leaves them out and proves nothing about them (decision 43). Use JDK 21 locally. CI runs
-`./mvnw clean verify -U -B -ntp` twice: the check `build` on JDK 17 and `build on Java 21`, which builds everything. In the modules for 17 the
-build refuses bytecode, JDK API and dependencies that need a newer Java.
+**Everything runs on Java 21 and is built on JDK 21 or newer** (decision 45). An older JDK is refused at the start. CI runs
+`./mvnw clean verify -U -B -ntp` on JDK 21 in the check `build`. The build refuses bytecode, JDK API and dependencies that need a
+newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
@@ -59,6 +58,7 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+- In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`
@@ -79,10 +79,11 @@ build refuses bytecode, JDK API and dependencies that need a newer Java.
   | `zenbpm-core` | 100 to 399 |
   | `zenbpm-spring-boot-starter` | 400 to 499 |
   | `zenbpm-testing` | 500 to 599 |
+- A command of the API runs through `EngineCommands.execute`. What is wrong with the command itself belongs into `prepare`, which throws to the
+  caller; what fails later fails the future (decision 41). An API gets the client from there only, so that no call misses its repetition.
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
-- Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for the
-  module's JVM.
+- Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for Java 21.
 - Versions are managed in the root POM. A module that imports a BOM of its own, as the starter does with Spring Boot's, imports
   the root's BOMs in front of it; Maven would prefer the module's otherwise.
 - The root POM declares no `<dependencies>` and a module no `<resources>`; both have their reason beside them.

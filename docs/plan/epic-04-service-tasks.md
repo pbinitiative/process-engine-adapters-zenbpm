@@ -99,6 +99,10 @@ converter reads a text of any length; a mapper of the application's has its limi
 - Completing a task whose instance was cancelled fails the future and terminates the task with `delete`.
 - An integer above 2^53 in the payload comes back rounded. This measures G21.
 
+**Note from E03, 2026-12-29.** A completion runs through `EngineCommands.execute`, as every command does. Its `prepare` holds what is wrong with the
+command and is thrown by the call; what the engine answers fails the future (decision 41). `EngineCalls.call` has no parameter for the end of a lock yet: add
+`lockEnd` and pass it on to `ZenBpmCommandRetry.call`. The handler pool must not be the executor of `EngineCommands` (decision 39).
+
 ### S4.2.2 BPMN error
 
 - [ ] **Depends on:** S4.2.1.

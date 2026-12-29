@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:collaboration id="collaboration">
+    <bpmn:participant id="customer-pool" name="Customer" processRef="two-pools-customer"/>
+    <bpmn:participant id="supplier-pool" name="Supplier" processRef="two-pools-supplier"/>
+  </bpmn:collaboration>
+  <bpmn:process id="two-pools-customer" name="Customer" isExecutable="true">
+    <bpmn:startEvent id="customer-start">
+      <bpmn:outgoing>customer-to-task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="customer-to-task" sourceRef="customer-start" targetRef="customer-task"/>
+    <bpmn:serviceTask id="customer-task" name="Order">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="two-pools-customer"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>customer-to-task</bpmn:incoming>
+      <bpmn:outgoing>customer-to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="customer-to-end" sourceRef="customer-task" targetRef="customer-end"/>
+    <bpmn:endEvent id="customer-end">
+      <bpmn:incoming>customer-to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:process id="two-pools-supplier" name="Supplier" isExecutable="true">
+    <bpmn:startEvent id="supplier-start">
+      <bpmn:outgoing>supplier-to-task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="supplier-to-task" sourceRef="supplier-start" targetRef="supplier-task"/>
+    <bpmn:serviceTask id="supplier-task" name="Deliver">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="two-pools-supplier"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>supplier-to-task</bpmn:incoming>
+      <bpmn:outgoing>supplier-to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="supplier-to-end" sourceRef="supplier-task" targetRef="supplier-end"/>
+    <bpmn:endEvent id="supplier-end">
+      <bpmn:incoming>supplier-to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="collaboration">
+      <bpmndi:BPMNShape id="customer-pool_di" bpmnElement="customer-pool" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="600" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="supplier-pool_di" bpmnElement="supplier-pool" isHorizontal="true">
+        <dc:Bounds x="160" y="270" width="600" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="customer-start_di" bpmnElement="customer-start">
+        <dc:Bounds x="220" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="customer-task_di" bpmnElement="customer-task">
+        <dc:Bounds x="316" y="110" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="customer-end_di" bpmnElement="customer-end">
+        <dc:Bounds x="476" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="supplier-start_di" bpmnElement="supplier-start">
+        <dc:Bounds x="220" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="supplier-task_di" bpmnElement="supplier-task">
+        <dc:Bounds x="316" y="300" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="supplier-end_di" bpmnElement="supplier-end">
+        <dc:Bounds x="476" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="customer-to-task_di" bpmnElement="customer-to-task">
+        <di:waypoint x="256" y="128" />
+        <di:waypoint x="286" y="128" />
+        <di:waypoint x="286" y="150" />
+        <di:waypoint x="316" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="customer-to-end_di" bpmnElement="customer-to-end">
+        <di:waypoint x="416" y="150" />
+        <di:waypoint x="446" y="150" />
+        <di:waypoint x="446" y="128" />
+        <di:waypoint x="476" y="128" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="supplier-to-task_di" bpmnElement="supplier-to-task">
+        <di:waypoint x="256" y="318" />
+        <di:waypoint x="286" y="318" />
+        <di:waypoint x="286" y="340" />
+        <di:waypoint x="316" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="supplier-to-end_di" bpmnElement="supplier-to-end">
+        <di:waypoint x="416" y="340" />
+        <di:waypoint x="446" y="340" />
+        <di:waypoint x="446" y="318" />
+        <di:waypoint x="476" y="318" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

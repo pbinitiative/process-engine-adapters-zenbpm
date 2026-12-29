@@ -73,6 +73,9 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 - The task is not terminated a second time by the next look.
 - The key of a service task is refused.
 
+**Note from E03, 2026-12-29.** Commands run through `EngineCommands.execute`, here and in F6.3. What the adapter does not support, as the modifications of S6.3.3, is
+thrown by the call before anything is sent; what the engine answers fails the future (decision 41).
+
 ### S6.2.2 BPMN error
 
 - [ ] **Depends on:** S6.2.1.

@@ -18,28 +18,9 @@ concurrency:
 
 jobs:
   build:
-    # 'build' runs on the oldest Java the client and the core promise, and Maven leaves out there what needs Java 21: the
-    # Spring Boot starter and the testing module, see decision 43 in the repository's DECISIONS.md. A green 'build' says
-    # nothing about those two. 'build on Java 21' builds and tests everything.
-    #
-    # The names are written out, because GitHub would append the matrix values to them.
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: build
-            java: '17'
-            reports: test-reports-java-17
-            cache-key-files: '**/pom.xml'
-          - check: build on Java 21
-            java: '21'
-            reports: test-reports-java-21
-            # A second file gives this job a Maven cache of its own. With one key, the job on 17 would store the cache
-            # first, without what the modules for Java 21 need.
-            cache-key-files: |
-              **/pom.xml
-              .mvn/wrapper/maven-wrapper.properties
+    # On the oldest Java the adapter promises, see decision 45 in the repository's DECISIONS.md. No matrix: GitHub would append
+    # its values to the name.
+    name: build
     runs-on: ubuntu-latest
     # well above a normal run, so that a container that hangs does not cost the six hours GitHub allows
     timeout-minutes: 45
@@ -49,17 +30,14 @@ jobs:
           # no later step pushes or fetches, so the token does not stay in .git/config
           persist-credentials: false
       # The copies of the engine's api.yaml and zenbpm.proto have to be the engine's files of the pinned commit, see decision 4 in
-      # the repository's DECISIONS.md. The script reads them from GitHub, which the Maven build does not do. It runs in the
-      # required check only, because the copies do not depend on the JDK.
+      # the repository's DECISIONS.md. The script reads them from GitHub, which the Maven build does not do.
       - name: Check the engine copies against the pinned commit
-        if: matrix.check == 'build'
         run: bin/check-engine-copies.sh
       - uses: actions/setup-java@v6
         with:
-          java-version: ${{ matrix.java }}
+          java-version: '21'
           distribution: temurin
           cache: maven
-          cache-dependency-path: ${{ matrix.cache-key-files }}
       # No registry has an image of the pinned commit, so it is built here, see decision 6 in the repository's DECISIONS.md.
       # It takes minutes, so it is kept by the commit and by the script that builds it. A wrong image under the right name
       # would not pass: a test compares the commit the running engine reports with the pin.
@@ -91,7 +69,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.reports }}
+          name: test-reports
           path: |
             **/target/surefire-reports/**
             **/target/failsafe-reports/**

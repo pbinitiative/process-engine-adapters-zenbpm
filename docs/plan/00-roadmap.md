@@ -65,7 +65,7 @@ One line per story, in the order they are best built. "Proven by" names the smal
 |---|---|---|---|
 | 1 | S1.1.1 Root build and modules | E01 | `./mvnw verify` succeeds on an empty module tree |
 | 2 | S1.1.2 Conventions, licence headers, `AGENTS.md` | E01 | the build fails on a file without a header |
-| 3 | S1.1.3 CI | E01 | a pull request runs the build on JDK 17 and 21 |
+| 3 | S1.1.3 CI | E01 | a pull request runs the build on JDK 21 (until 2026-12-29 on 17 as well) |
 | 4 | S1.2.1 Engine pin and container | E01 | a test reads the pinned commit from `/system/status` of the image built from it |
 | 5 | S1.2.2 Contract copies | E01 | the check script fails on an edited copy |
 | 6 | S1.3.1 `DECISIONS.md` and `GAPS.md` | E01 | both files exist with the entries stories 1 to 5 rely on |
