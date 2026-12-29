@@ -133,8 +133,8 @@ Ported from the VanillaBP adapter, from a file whose header names Phactum:
 
 A file of another origin needs a header of its own in the check, and its origin in `NOTICE`.
 
-Every `.bpmn` file carries its diagram, and `ModelConventionTest` holds it to that. After writing or changing a model by hand run `bin/add-bpmn-diagram.py <file>`. Give each
-flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
+Every `.bpmn` file carries its diagram, and `ModelConventionTest` holds it to that. After writing or changing a model by hand run
+`bin/add-bpmn-diagram.py <file>`. Give each flow node its `<bpmn:incoming>` and `<bpmn:outgoing>`: the engine follows those and not the `sourceRef` of the sequence flows. A
 model without them deploys, and its instance fails at the start event (tried on 2026-12-29 at the pinned commit). The same test
 refuses such a model.
 

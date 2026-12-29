@@ -104,7 +104,7 @@ left out; build output read.
   pinned commit, and so does `bin/resolve-latest-engine.sh`.
 - *Left, for the maintainer: Dependabot's limit.* `open-pull-requests-limit` is 0 for Maven and Actions until the first
   release; the maintainer raises it then.
-- *Left, for the pull request of this epic: the test itself.* The branch is not pushed yet, so no run has shown both jobs.
+- *The test itself was met by the pull request of this epic*: run 52551854935 of pull request 2 shows both jobs.
 
 **Evidence.** `actionlint` 1.7.12 passes. The command of the workflow was run by hand on Temurin 17 and on JDK 21: the first
 builds six projects, the second eight.

@@ -6,6 +6,14 @@
 **Done when.** Every call runs against the pinned engine in a test, errors come back classified, and the stream
 delivers jobs again after the engine restarts.
 
+**Met on 2026-12-29.**
+
+- *Every call runs against the pinned engine in a test*: `ZenBpmRestClientIT`, and `ZenBpmJobLockIT` for the extension of a lock.
+  `ZenBpmRestClientTest` fails when a method of the client is not in the table of calls, and when a call is not in `api.yaml`.
+- *Errors come back classified*: `ZenBpmErrorsIT` and `ZenBpmJobLockIT` against the engine; `ZenBpmErrorsTest` runs what no engine can be
+  made to do over every call.
+- *The stream delivers jobs again after the engine restarts*: `ZenBpmJobStreamReconnectIT`.
+
 **Contract references.** D4, D5, D7, D8. G12, G15, G23, G26.
 
 **Source to port.** `zenbpm-vanillabp-adapter/core/src/main/java/org/pbinitiative/zenbpmadapter/client/`. Read
