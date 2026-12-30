@@ -8,6 +8,7 @@ import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
 import dev.bpmcrafters.processengineapi.task.FailTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import dev.bpmcrafters.processengineapi.task.TaskType
+import dev.bpmcrafters.processengineapi.testing.api.ProcessTestContext
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
@@ -19,6 +20,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import java.time.Duration
 import java.time.Instant
@@ -232,6 +234,53 @@ internal class ZenBpmProcessTestContextIT {
   }
 
   @Test
+  fun `a test whose engine has gone ends all the same, and says which instance may still be there`() {
+    val before = threads()
+    lateinit var instance: String
+
+    val log = logged {
+      behindRelay { context, relay ->
+        instance = context.start(context.deployed("service-task"))
+        relay.cut()
+        // It repeats itself for as long as an assertion does, which is longer than the end waits for it.
+        val late = context.runtime().startProcessApi().startProcess(StartProcessByDefinitionCmd("late", emptyMap()))
+
+        assertTimeout(Duration.ofSeconds(20)) { context.close() }
+
+        assertThat(late).isCompletedExceptionally()
+      }
+    }
+
+    assertThat(log).contains("PROCESS-ENGINE-ZENBPM-501", "PROCESS-ENGINE-ZENBPM-502: The process instance $instance")
+    eventually(Duration.ofSeconds(10)) { (threads() - before).isEmpty() }
+    SharedEngine.requests.cancel(instance.toLong())
+  }
+
+  @Test
+  fun `an engine that is away for a moment fails no assertion, and one that stays away fails it with that reason`() {
+    behindRelay("zenbpm.timeout" to "PT5S") { context, relay ->
+      val instance = context.start(context.deployed("service-task"))
+      relay.cut()
+      Thread.startVirtualThread {
+        Thread.sleep(500)
+        relay.restoreTo(REST)
+      }
+      context.assertions().processWaitsInElement(instance, "task", emptyMap())
+
+      relay.cut()
+      assertThatThrownBy { context.assertions().processIsFinished(instance, emptyMap()) }.isInstanceOf(AssertionError::class.java).hasMessageContaining("The engine could not be asked").hasMessageContaining("PT5S")
+      relay.restoreTo(REST)
+    }
+  }
+
+  /** The shared engine, reached through a relay the test can cut. The context is closed after it. */
+  private fun behindRelay(vararg settings: Pair<String, String>, test: (ProcessTestContext, TcpRelay) -> Unit) {
+    TcpRelay.to(REST).use { relay ->
+      context("zenbpm.rest-address" to "http://${relay.address}", "zenbpm.grpc-address" to ZenBpmEngineContainer.shared().grpcAddress, *settings).use { test(it, relay) }
+    }
+  }
+
+  @Test
   fun `a test that was interrupted ends like any other, and stays interrupted`() {
     val context = context()
     val waiting = context.start(context.deployed("service-task"))
@@ -278,6 +327,8 @@ internal class ZenBpmProcessTestContextIT {
   private fun threads(): Set<Thread> = Thread.getAllStackTraces().keys.filterTo(mutableSetOf()) { thread -> listOf("zenbpm-", "HttpClient-", "grpc-").any { thread.name.startsWith(it) } }
 
   companion object {
+    private val REST: String get() = ZenBpmEngineContainer.shared().restAddress.removePrefix("http://")
+
     private val engineWithoutTestMode = lazy { ZenBpmEngineContainer().withEnv("CLUSTER_ENGINE_TEST_MODE", "false").apply { start() } }
 
     @JvmStatic

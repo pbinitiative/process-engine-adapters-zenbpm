@@ -358,6 +358,4 @@ internal class ZenBpmAssertApiIT {
 
   private fun ProcessTestContext.assertFails(assertion: ProcessTestAssertApi.() -> Unit): AbstractThrowableAssert<*, out Throwable> =
     assertThatThrownBy { assertions().assertion() }.isInstanceOf(AssertionError::class.java)
-
-  private val TaskInformation.instance get() = meta[CommonRestrictions.PROCESS_INSTANCE_ID]
 }

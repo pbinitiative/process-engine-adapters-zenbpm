@@ -24,7 +24,7 @@ internal class ZenBpmPayloadApi(private val calls: EngineCalls, private val snap
    * ends after two seconds, and that is no failure.
    */
   override fun updateProcessPayload(instanceId: String, payload: Map<String, Any?>) {
-    val key = keyOf(instanceId)
+    val key = instanceKeyOf(instanceId)
     if (payload.isEmpty()) return
     // The node that is asked may not know an instance that was started a moment ago.
     calls.readUntil(FRESH, { refusalOf { setVariables(key, payload) } }) { it == null }?.let { throw it }
@@ -34,7 +34,7 @@ internal class ZenBpmPayloadApi(private val calls: EngineCalls, private val snap
 
   /** The variables of the process instance. Those of a sub-process stay in it, unless the model maps them. */
   override fun getProcessPayload(instanceId: String): Map<String, Any?> {
-    val key = keyOf(instanceId)
+    val key = instanceKeyOf(instanceId)
     val row = calls.readUntil(FRESH, { instance(key) }) { it != null } ?: throw NoSuchElementException("The engine has no process instance $key.")
     return row.variables
   }
@@ -47,8 +47,6 @@ internal class ZenBpmPayloadApi(private val calls: EngineCalls, private val snap
   } catch (e: ZenBpmException) {
     if (e.status == 404) e else throw e
   }
-
-  private fun keyOf(instanceId: String): Long = requireNotNull(instanceId.toLongOrNull()) { "'$instanceId' is no process instance of ZenBPM, whose ids are numbers." }
 
   /** The value as the engine keeps it, which has one kind of number only. */
   private fun comparable(value: Any?): Any? = when (value) {

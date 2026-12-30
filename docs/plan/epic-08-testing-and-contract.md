@@ -164,3 +164,9 @@ its whole name, that nothing else is skipped, and that the script knows the same
 > - `MessageAndSignalCompatibilitySuite` stays for a release as deprecated, so that no adapter breaks.
 >
 > An adapter whose engine has no signals then leaves out one suite, and says so by not having a runner for it.
+
+## Clean-up across the stories, 2026-12-30
+
+- `ZenBpmProcessTestContextIT` has two more tests (17): the end of a test whose engine has gone goes through all its steps and names the instance that may still be there, and an engine that is away for a moment fails no assertion. Mutants, each seen to fail: an attempt that finds the engine away is thrown at once; a cancellation without an answer
+  is not told of.
+- Helpers that two stories had each for themselves are one: the key of an instance in the main code, the answers of the fake engine and the instance of a task in the tests.

@@ -4,7 +4,6 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.testing
 
-import com.sun.net.httpserver.HttpExchange
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -56,11 +55,6 @@ internal class ZenBpmPayloadApiTest {
       val calls = EngineCommands(client, ZenBpmCommandRetry(), Runnable::run).calls
       test(ZenBpmPayloadApi(calls, TaskSnapshots(calls, JobEnricher(calls), OpenUserTasks(ConcurrentSubscriptionRepository()))))
     }
-  }
-
-  private fun HttpExchange.answer(status: Int, body: String = "") {
-    sendResponseHeaders(status, if (body.isEmpty()) -1 else body.length.toLong())
-    if (body.isNotEmpty()) responseBody.write(body.encodeToByteArray())
   }
 
   private fun instance(variables: String) =

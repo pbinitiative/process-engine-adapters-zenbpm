@@ -155,7 +155,7 @@ internal class ZenBpmAssertApi(private val reader: InstanceReader, private val f
     requireSameInstance(instanceId, restrictions)
     val ofAStep = restrictions.keys intersect OF_A_STEP
     require(ofAStep.isEmpty()) { "$ofAStep restricts nothing here, since the assertion names its elements or is about the whole process instance." }
-    val key = requireNotNull(instanceId.toLongOrNull()) { "'$instanceId' is no process instance of ZenBPM, whose ids are numbers." }
+    val key = instanceKeyOf(instanceId)
     return eventually {
       val instance = reader.instance(key) ?: return@eventually Finding.NotYet { "The engine has no process instance $key." }
       val meta = instance.meta()

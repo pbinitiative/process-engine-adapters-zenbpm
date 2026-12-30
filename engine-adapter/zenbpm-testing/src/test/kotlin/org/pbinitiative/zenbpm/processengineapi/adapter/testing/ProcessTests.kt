@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.testing
 
+import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.deploy.DeployBundleCommand
 import dev.bpmcrafters.processengineapi.deploy.NamedResource
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
@@ -62,6 +63,9 @@ internal fun ProcessTestContext.start(name: String, vararg payload: Pair<String,
 
 /** A process whose two branches wait at a task each: one in a sub-process, and one in a process it calls, which is [called]. */
 internal fun ProcessTestContext.startWithChildren(called: TestModel): String = start(TestModel.bpmn("has-child-processes").with("called-process", called.id).also(::deploy))
+
+/** The id of the process instance a task belongs to. */
+internal val TaskInformation.instance: String? get() = meta[CommonRestrictions.PROCESS_INSTANCE_ID]
 
 /** An assertion that fails should not take the time one has that holds late. */
 internal val SOON = "zenbpm.timeout" to "PT0.5S"

@@ -109,7 +109,6 @@ one it does not know. So does a test that begins to be skipped by itself. There 
 
 `ZenBpmProcessTestContextIT`, `TestEngineCallsTest`, `RememberingStartProcessApiTest` and `ZenBpmProcessTestSettingsTest` hold this.
 
-
 ### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
 
 Carried over from the VanillaBP adapter. Code cites a decision only in the form

@@ -55,6 +55,9 @@ internal class InstanceReader(private val calls: EngineCalls, private val repeat
   private fun <T> ask(call: ZenBpmRestClient.() -> T): T = if (repeats) calls.call(call = call) else calls.once(call)
 }
 
+/** The key an instance has in the engine. */
+internal fun instanceKeyOf(instanceId: String): Long = requireNotNull(instanceId.toLongOrNull()) { "'$instanceId' is no process instance of ZenBPM, whose ids are numbers." }
+
 /** Whether the row is a piece of the one above it and no instance of its own. */
 internal val ProcessInstanceRef.isPartOfParent: Boolean get() = processType == ProcessType.SUBPROCESS || processType == ProcessType.MULTI_INSTANCE
 

@@ -27,9 +27,7 @@ internal class InstanceReaderTest {
     )
     val engine = FakeEngine {
       val items = histories.getValue(it.requestURI.path.substringBeforeLast("/history").substringAfterLast("/"))
-      val answer = """{"items": [${items.joinToString()}], "count": ${items.size}, "page": 1, "size": 1000, "totalCount": ${items.size}}""".encodeToByteArray()
-      it.sendResponseHeaders(200, answer.size.toLong())
-      it.responseBody.write(answer)
+      it.answer(200, """{"items": [${items.joinToString()}], "count": ${items.size}, "page": 1, "size": 1000, "totalCount": ${items.size}}""")
     }
     engine.use {
       ZenBpmRestClient(ZenBpmClientConfiguration(engine.address, "localhost:1", "history")).use { client ->

@@ -143,8 +143,6 @@ internal class ZenBpmQueryApiIT {
     }
   }
 
-  private val TaskInformation.instance get() = meta[CommonRestrictions.PROCESS_INSTANCE_ID]
-
   private fun ProcessTestContext.userTasks(key: String? = null, vararg restrictions: Pair<String, String>, predicate: Predicate<TaskInformation>? = null) =
     query().findUserTasks(key, mapOf(*restrictions), predicate)
 
