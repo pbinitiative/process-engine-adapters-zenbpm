@@ -87,6 +87,7 @@ of the test engine neither was seen.
 - `TimerCompatibilitySuite` passes.
 - The CI report lists the skipped scenario by name.
 
-**Note from E05, 2026-12-30.** For instruction 1: a start message sent right behind its deployment was answered `201` thirty times out of thirty, on one node (the Orchestrator's trial); a cluster was not tried. While a *new version* of a deployed process is
-being deployed, the message can be answered `404` (decision 38). For instruction 2: the second wait state needs a message name of its own or the same key as a string, since a correlation key has to be a string (gap 34) and only one process can begin with
-a message (gap 35). A model with a signal catch event is refused with `400`, which `SignalModelsIT` of the core shows.
+**Note from E05, 2026-12-30.** For instruction 1: a start message sent right behind its deployment was answered `201` thirty times out of thirty, on one node (the
+Orchestrator's trial); a cluster was not tried. While a *new version* of a deployed process is being deployed, the message can be answered `404` (decision 38). For
+instruction 2: the second wait state needs a message name of its own or the same key as a string, since a correlation key has to be a string (gap 34) and only one process
+can begin with a message (gap 35). A model with a signal catch event is refused with `400`, which `SignalModelsIT` of the core shows.

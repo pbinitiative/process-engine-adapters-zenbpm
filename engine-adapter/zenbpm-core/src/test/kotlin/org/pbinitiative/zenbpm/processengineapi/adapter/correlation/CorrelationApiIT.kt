@@ -24,6 +24,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
+import org.pbinitiative.zenbpm.processengineapi.adapter.waitsWithoutKey
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -204,7 +205,7 @@ internal class CorrelationApiIT {
 
     val log = logged { correlate(process, "nobody", mapOf("paid" to true)) }
 
-    val started = instances(process).single()
+    val started = engine.instances(process).single()
     assertThat(started.variables).isEqualTo(mapOf("paid" to true))
     assertThat(log).contains("WARN", "PROCESS-ENGINE-ZENBPM-133", process.id, "${started.key}").doesNotContain("nobody")
   }
@@ -213,7 +214,7 @@ internal class CorrelationApiIT {
   @ParameterizedTest
   @ValueSource(strings = ["nobody", ""])
   fun `a key that matches nothing goes to an instance that waits without a key, and there is no warning`(key: String) {
-    val process = deployed(withoutKey())
+    val process = deployed(waitsWithoutKey())
     val instance = waiting(process, "1")
 
     val log = logged { correlate(process, key, mapOf("paid" to true)) }
@@ -233,7 +234,7 @@ internal class CorrelationApiIT {
 
     val attempts = Regex("This was attempt (\\d+)").find(future.exceptionNow().message!!)!!.groupValues[1].toInt()
     assertThat(attempts).isGreaterThan(1)
-    assertThat(instances(process).map { it.state }).hasSize(attempts).containsOnly(ProcessInstanceState.FAILED)
+    assertThat(engine.instances(process).map { it.state }).hasSize(attempts).containsOnly(ProcessInstanceState.FAILED)
   }
 
   @Test
@@ -246,12 +247,12 @@ internal class CorrelationApiIT {
     future.get(1, TimeUnit.MINUTES)
 
     assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.FAILED)
-    assertThat(instances(another).single().variables).isEqualTo(mapOf("way" to "call"))
+    assertThat(engine.instances(another).single().variables).isEqualTo(mapOf("way" to "call"))
   }
 
   @Test
   fun `of two instances that wait for the same name and key the second one fails, and so it does without a key`() {
-    val started = listOf(deployed("waits-for-message"), deployed(withoutKey())).flatMap { process ->
+    val started = listOf(deployed("waits-for-message"), deployed(waitsWithoutKey())).flatMap { process ->
       List(2) { engine.client.startInstance(process.id, mapOf("order" to "1")) }
     }
 
@@ -264,12 +265,10 @@ internal class CorrelationApiIT {
   @Test
   fun `an instance that waits without a key for a message a process begins with fails`() {
     val process = deployed("started-by-message")
-    val waiting = deployed(withoutKey().let { it.with("name=\"${it.id}\"", "name=\"${process.id}\"") })
+    val waiting = deployed(waitsWithoutKey().let { it.with("name=\"${it.id}\"", "name=\"${process.id}\"") })
 
     assertThat(engine.client.startInstance(waiting.id).state).isEqualTo(ProcessInstanceState.FAILED)
   }
-
-  private fun withoutKey() = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
 
   private fun patient(window: Duration): CorrelationApi = CorrelationApiImpl(engine.commands, window)
 
@@ -278,8 +277,6 @@ internal class CorrelationApiIT {
     assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException::class.java)
     return future.exceptionNow() as ZenBpmException
   }
-
-  private fun instances(process: TestModel): List<ProcessInstanceRef> = engine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
   private fun deployed(model: String): TestModel = deployed(TestModel.bpmn(model))
 

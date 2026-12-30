@@ -38,10 +38,13 @@ of a BPMN error behave the other way round: an error event without an output map
 own, since a job another one hands back loses pauses of its `retryBackoff` list (decision 10, gap 33). A task may be delivered twice, so a handler has to be safe to repeat (gap 15). The reason of a termination is `complete`
 for everything the application asked for, a failure and a BPMN error included, and `delete` for the rest (decision 40).
 
-**Note from E05, 2026-12-30.** For the section on messages: the payload of a message reaches the instance without an output mapping at the event, and with one only what it names. That is the opposite of a completion. A correlation
-key has to be a string, and `=string(order)` makes one of a number (gap 34). A key that matches nothing is ignored: the message starts a process that begins with it, or goes to an instance that waits without a key, and of the second nobody is told (gap 7). An error does not say that the message
-had no effect (gap 25), which is also why `correlation.retry-window` can do harm (decision 25). For a start by message: `processDefinitionKey` selects nothing (decision 22). A `404` can come while a new version of the process is being deployed, so a rolling update that
-deploys at startup sees some (decision 38). One process per message name, and a second one is stored although its deployment fails (gap 35). For signals: `sendSignal` fails its future (decision 26), and a model with a signal start or end event runs without a word about it (gap 1).
+**Note from E05, 2026-12-30.** For the section on messages: the payload of a message reaches the instance without an output mapping at the event, and with one only what
+it names. That is the opposite of a completion. A correlation key has to be a string, and `=string(order)` makes one of a number (gap 34). A key that matches nothing is
+ignored: the message starts a process that begins with it, or goes to an instance that waits without a key, and of the second nobody is told (gap 7). An error does not
+say that the message had no effect (gap 25), which is also why `correlation.retry-window` can do harm (decision 25). For a start by message: `processDefinitionKey`
+selects nothing (decision 22). A `404` can come while a new version of the process is being deployed, so a rolling update that deploys at startup sees some (decision 38).
+One process per message name, and a second one is stored although its deployment fails (gap 35). For signals: `sendSignal` fails its future (decision 26), and a model
+with a signal start or end event runs without a word about it (gap 1).
 
 ### S11.1.2 Quickstart and testing pages
 

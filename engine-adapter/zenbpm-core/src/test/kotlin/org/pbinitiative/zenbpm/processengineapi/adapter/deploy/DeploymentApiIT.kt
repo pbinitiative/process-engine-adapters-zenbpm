@@ -15,15 +15,14 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.resource
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
+import org.pbinitiative.zenbpm.processengineapi.adapter.waitsWithoutKey
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -182,14 +181,14 @@ internal class DeploymentApiIT {
 
     assertThat(versions(second)).hasSize(1)
     assertThat(started).allMatch { it.outcome == MessageOutcome.STARTED }
-    assertThat(instances(first).map { it.key }).containsExactlyInAnyOrderElementsOf(started.map { it.processInstanceKey })
-    assertThat(instances(second)).isEmpty()
+    assertThat(engine.instances(first).map { it.key }).containsExactlyInAnyOrderElementsOf(started.map { it.processInstanceKey })
+    assertThat(engine.instances(second)).isEmpty()
     assertThat(engine.client.startInstance(second.id).state).isEqualTo(ProcessInstanceState.ACTIVE)
   }
 
   @Test
   fun `a process that begins with a message an instance waits for without a key is stored and answered 500`() {
-    val waiting = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
+    val waiting = waitsWithoutKey()
     api.deploy(bundle(waiting)).get()
     engine.client.startInstance(waiting.id)
 
@@ -221,8 +220,6 @@ internal class DeploymentApiIT {
       }
     }
   }
-
-  private fun instances(process: TestModel): List<ProcessInstanceRef> = engine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
   private fun listed(process: TestModel): String = engine.requests.get("/v1/process-definitions?bpmnProcessId=${process.id}").body()
 

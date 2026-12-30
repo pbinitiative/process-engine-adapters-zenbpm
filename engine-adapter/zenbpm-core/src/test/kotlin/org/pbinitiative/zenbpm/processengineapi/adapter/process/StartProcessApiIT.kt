@@ -24,7 +24,6 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.deploy.DeploymentApiImpl
@@ -35,6 +34,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.Tasks
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
+import org.pbinitiative.zenbpm.processengineapi.adapter.waitsWithoutKey
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -136,7 +136,7 @@ internal class StartProcessApiIT {
         .isInstanceOf(ZenBpmException.OutcomeUnknown::class.java)
     }
 
-    assertThat(instances(process)).hasSize(1)
+    assertThat(engine.instances(process)).hasSize(1)
   }
 
   @Test
@@ -151,7 +151,7 @@ internal class StartProcessApiIT {
 
       val started = future.get(1, TimeUnit.MINUTES)
 
-      assertThat(instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
+      assertThat(engine.instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
     }
   }
 
@@ -189,7 +189,7 @@ internal class StartProcessApiIT {
     assertThat(failureAtElement(process.id, "unknown").status).isEqualTo(500)
     assertThat(failureAtElement("${process.id}-unknown", "task")).hasMessageContaining("no process '${process.id}-unknown'")
 
-    assertThat(instances(process)).isEmpty()
+    assertThat(engine.instances(process)).isEmpty()
   }
 
   @Test
@@ -199,7 +199,7 @@ internal class StartProcessApiIT {
 
     assertThatThrownBy { api.startProcess(command) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("business key")
 
-    assertThat(instances(process)).isEmpty()
+    assertThat(engine.instances(process)).isEmpty()
   }
 
   @Test
@@ -210,7 +210,7 @@ internal class StartProcessApiIT {
 
     assertThat(failure.status).isEqualTo(404)
     assertThat(failure).hasMessageContaining("An instance may exist all the same")
-    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+    assertThat(engine.instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
   }
 
   @Test
@@ -220,7 +220,7 @@ internal class StartProcessApiIT {
     val failure = failureAtElement(process.id, "gateway")
     assertThat(failure.status).isEqualTo(500)
     assertThat(failure).hasMessageContaining("An instance may exist all the same")
-    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+    assertThat(engine.instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
 
     val started = api.startProcess(StartProcessByDefinitionCmd(process.id)).get()
     assertThat(instance(started)?.state).isEqualTo(ProcessInstanceState.FAILED)
@@ -238,7 +238,7 @@ internal class StartProcessApiIT {
       assertThat(it.status).isEqualTo(409)
       assertThat(it).hasMessageContaining("An instance may exist all the same")
     }
-    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED, ProcessInstanceState.FAILED)
+    assertThat(engine.instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED, ProcessInstanceState.FAILED)
   }
 
   @Test
@@ -248,7 +248,7 @@ internal class StartProcessApiIT {
     assertThat(failureAtElement(process.id, "task").status).isEqualTo(409)
     assertThat(failure(StartProcessByDefinitionCmd(process.id)).status).isEqualTo(409)
 
-    assertThat(instances(process)).isEmpty()
+    assertThat(engine.instances(process)).isEmpty()
   }
 
   @Test
@@ -257,7 +257,7 @@ internal class StartProcessApiIT {
 
     val started = api.startProcess(StartProcessByMessageCmd(process.id, mapOf("order" to 1))).get(1, TimeUnit.MINUTES)
 
-    assertThat(instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
+    assertThat(engine.instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
     assertThat(instance(started)?.activeElementInstances?.map { it.elementId }).containsExactly("task")
     assertThat(started.meta).isEqualTo(mapOf("processInstanceId" to started.instanceId))
   }
@@ -269,7 +269,7 @@ internal class StartProcessApiIT {
     val failure = messageFailure(StartProcessByMessageCmd(process.id))
 
     assertThat(failure).isInstanceOf(ZenBpmException.NotWaiting::class.java).hasMessageContaining("The message '${process.id}' may have had an effect all the same")
-    assertThat(instances(process)).isEmpty()
+    assertThat(engine.instances(process)).isEmpty()
   }
 
   @Test
@@ -279,7 +279,7 @@ internal class StartProcessApiIT {
 
     assertThatThrownBy { api.startProcess(command) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("business key")
 
-    assertThat(instances(process)).isEmpty()
+    assertThat(engine.instances(process)).isEmpty()
   }
 
   /** The names of a process and a tenant change nothing: whoever begins with the message is started. */
@@ -291,8 +291,8 @@ internal class StartProcessApiIT {
 
     api.startProcess(StartProcessByMessageCmd(process.id, emptyMap(), restrictions)).get(1, TimeUnit.MINUTES)
 
-    assertThat(instances(process)).hasSize(1)
-    assertThat(instances(another)).isEmpty()
+    assertThat(engine.instances(process)).hasSize(1)
+    assertThat(engine.instances(another)).isEmpty()
   }
 
   @ParameterizedTest
@@ -304,7 +304,7 @@ internal class StartProcessApiIT {
 
     assertThat(failure.status).isEqualTo(status)
     assertThat(failure).hasMessageContaining("may have had an effect all the same")
-    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+    assertThat(engine.instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
   }
 
   /** v1.11.0 of the engine answered some of them with 201 and started nothing. */
@@ -315,7 +315,7 @@ internal class StartProcessApiIT {
     val starts = simultaneously(50) { api.startProcess(StartProcessByMessageCmd(process.id, mapOf("order" to it))).get(1, TimeUnit.MINUTES) }
 
     assertThat(starts).allMatch { it.isSuccess }
-    assertThat(instances(process).map { it.variables }).containsExactlyInAnyOrderElementsOf(List(50) { mapOf("order" to it) })
+    assertThat(engine.instances(process).map { it.variables }).containsExactlyInAnyOrderElementsOf(List(50) { mapOf("order" to it) })
   }
 
   @Test
@@ -345,7 +345,7 @@ internal class StartProcessApiIT {
 
   @Test
   fun `a message that only a waiting instance takes fails the future and names that instance`() {
-    val process = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
+    val process = waitsWithoutKey()
     deployment.deploy(bundle(process)).get()
     val waiting = api.startProcess(StartProcessByDefinitionCmd(process.id)).get()
 
@@ -354,7 +354,7 @@ internal class StartProcessApiIT {
     assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("The instance ${waiting.instanceId}")
     assertThat(instance(waiting)?.state).isEqualTo(ProcessInstanceState.COMPLETED)
     assertThat(instance(waiting)?.variables).isEqualTo(mapOf("order" to 1))
-    assertThat(instances(process)).hasSize(1)
+    assertThat(engine.instances(process)).hasSize(1)
   }
 
   @Test
@@ -369,7 +369,7 @@ internal class StartProcessApiIT {
         .isInstanceOf(ZenBpmException.OutcomeUnknown::class.java)
     }
 
-    assertThat(instances(process)).hasSize(1)
+    assertThat(engine.instances(process)).hasSize(1)
   }
 
   private fun messageFailure(command: StartProcessByMessageCmd): ZenBpmException {
@@ -406,8 +406,6 @@ internal class StartProcessApiIT {
   private fun deployed(model: String): TestModel = TestModel.bpmn(model).also { deployment.deploy(bundle(it)).get() }
 
   private fun instance(information: ProcessInformation): ProcessInstanceRef? = engine.client.instance(information.instanceId.toLong())
-
-  private fun instances(process: TestModel): List<ProcessInstanceRef> = engine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
   private fun json(path: String): JsonNode = ObjectMapper().readTree(engine.requests.get(path).body())
 

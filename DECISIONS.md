@@ -411,10 +411,11 @@ engine node cannot show.
 
 ### 27. A tenant is accepted and silently ignored
 
-The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several
-engines, which passes a tenant on every call, runs unchanged. The one set without them is that of the signals, which are all refused (decision 26). The adapter does nothing with the value: it is not sent to the engine, a
-`DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, a message with one goes to whoever waits for it, and no error
-or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and `CorrelationApiIT` hold this ("a tenant changes nothing").
+The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several engines, which passes a tenant
+on every call, runs unchanged. The one set without them is that of the signals, which are all refused (decision 26). The adapter does nothing with the value: it is not
+sent to the engine, a `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, a message with one goes to whoever waits
+for it, and no error or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and
+`CorrelationApiIT` hold this ("a tenant changes nothing").
 
 A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`). One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that

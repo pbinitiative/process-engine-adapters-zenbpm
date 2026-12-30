@@ -451,6 +451,8 @@ does not fail it, because the instance runs already and a caller that repeats th
 
 ### 26. The signal API exists and refuses every call
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30. The text of the exception says what is missing and does not name the gap.*
+
 The starter registers a `SignalApi` bean, because applications and the testing runtime inject one.
 `sendSignal` returns a future failed with `UnsupportedOperationException` that names gap 1. Emulating signals
 with messages was considered and dropped: a signal reaches every waiting instance and needs no key, and a message
