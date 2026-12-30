@@ -757,9 +757,9 @@ process, because the model decides what a task gets.
 `ServiceTaskDeliveryIT` holds this ("a handler receives a task with the whole payload, with a named part of it, and with none"; "a task of a multi-instance element has its item and the mapped
 input, and no other variable of the process").
 
-### 30. The delivery stops in an order that keeps what still runs alive
+### 30. Spring Boot is the first runtime; delivery starts at `RUNNING` and stops at `STOPPING`, in an order that keeps what still runs alive
 
-*Planned with the starter: Spring Boot is the first runtime, and its lifecycle starts and stops the delivery. This is what there is to stop.*
+Client and core know nothing of Spring, so that Quarkus can follow. In Spring Boot the process application lifecycle of the Process Engine API starts and stops the deliveries, through `ZenBpmDeliveryLifecycle`.
 
 **The starter does nothing until it is asked to.** Without `dev.bpm-crafters.process-api.adapter.zenbpm.enabled` there is no bean of the adapter. The prefix is the one of the other adapters, so an
 application changes one word when it changes the engine (answer to question 12). The two delivery strategies are required, as in the Camunda 8 adapter, and have no default: whether somebody delivers tasks is for the application to say.
@@ -767,9 +767,24 @@ application changes one word when it changes the engine (answer to question 12).
 A value that is missing or cannot work stops the start with the full name of its property and what is wrong with it, and without a stack trace. The checks stay in the client and the core, and the starter asks them about one property at a time, which is how it knows the name.
 The metadata an IDE reads is written by hand: Spring Boot's processor does not see the default values of Kotlin and writes `0` in their place. `ZenBpmAdapterPropertiesTest` holds all of this, and compares the metadata with the class.
 
-The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
-`SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits up to `shutdownGrace` for the handlers that run, and closes the stream last. A handler
-that is running can still complete its task.
+**Nothing is delivered before `RUNNING`,** however the application subscribes: in a listener for `TaskSubscriptionRegistrationEvent`, in a participant of the lifecycle, or before the lifecycle begins. The first look for user tasks comes at once then, and not after the first interval as in the Camunda 8
+adapter, because an application that starts again has tasks that wait. The next one follows `user-tasks.schedule-delivery-fixed-rate-in-seconds` after the end of the one before, so that a handler that took long is not followed by all the looks it held up. A look that throws is logged, and the next one comes all
+the same.
+
+**The stop at `STOPPING`.** The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
+`SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits for the handlers that run and for the commands that are under way, and closes the stream last. A handler
+that is running can still complete its task. It need not wait for the answer: without the second wait, a task whose completion was on its way went to another application instance (tried on 2026-12-30, `ServiceTaskDeliveryIT`). The adapter's own calls count as well, a failure after a handler threw and a hand-back.
+
+**All waits share one time, `service-tasks.shutdown-grace`,** the one for a look at the user tasks included. What still runs then goes on without its lock. With the five seconds the commands have when the context closes (decision 47), the adapter holds the end of an application for the grace and six seconds at the most, so with the
+default for less than the 30 seconds Kubernetes gives a pod.
+
+**It may come without a start, or not at all.** When a participant fails before `RUNNING`, `STOPPING` comes alone. When the application fails before its lifecycle begins, Spring only closes the beans, and they end everything themselves.
+
+**The adapter keeps an application alive while it delivers something to it,** with one thread that is no daemon, from `RUNNING` to `STOPPING`. All its other threads are daemons, and a worker without a web server would end right after its start. The Camunda 8 client has such threads as well. With `CUSTOM` for service tasks
+and `CUSTOM` or `DISABLED` for user tasks, whoever delivers has to see to that; `spring.main.keep-alive=true` does it.
+
+**A context that was paused delivers nothing any more.** The lifecycle has no way back from `STOPPED`. Spring's tests pause a context they keep for later, when a test class with another one comes, and start it again. An application whose tests need the deliveries then sets `spring.test.context.cache.pause=never` in
+`spring.properties` or as a system property; the other values are `on_context_switch`, which is the default, and `always`.
 
 A job that waits for a thread is not started, and neither is one whose variables were still being read. A handler that throws after the stop began does not fail its task: the shutdown is the cause, and with one attempt it would be an
 incident. The tasks that are open then are forgotten without a call of their termination handler, and the engine gives them to another instance of the application.
@@ -778,8 +793,10 @@ delivery: a failure without that name would spend a retry of whoever has the tas
 
 An unsubscription has the same effect on what was not started: a job whose handler was not called yet goes back.
 
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the wait for commands, the one grace, the time between two looks, and the thread that keeps the application alive.*
+
 `SubscribingServiceTaskDeliveryTest`, `JobLockKeeperTest`, `ServiceTaskDeliveryIT` ("a task that was open when the application stopped goes to the next one at once") and `ServiceTaskLockIT` ("an
-unsubscription alone keeps the lock of an open task") hold this.
+unsubscription alone keeps the lock of an open task") hold this for the core. In the starter `DeliveryLifecycleIT`, `DeliveryStopIT`, `KeepAliveIT`, `ZenBpmDeliveryLifecycleTest` and `ScheduledUserTaskDeliveryTest` do.
 
 ### 40. A delivery is identified by its token, and a repeat for the same application instance is adopted
 
@@ -854,7 +871,7 @@ instance can collect many open tasks. The engine lowers a cap above its own maxi
 ### 17. User tasks are delivered by polling the job list, and the stream never subscribes a user-task type
 
 The engine tells nobody of a user task (gap 9), so `PullUserTaskDelivery.refresh()` looks for them: it lists the active jobs of each configured user-task job type, keeps those with the element type
-`USER_TASK` and no listener event type, and compares them with what it delivered before. The core has no clock: whoever sets the adapter up calls `refresh()` at a fixed rate (strategy `SCHEDULED`; *planned with the starter*).
+`USER_TASK` and no listener event type, and compares them with what it delivered before. The core has no clock: whoever sets the adapter up calls `refresh()` again and again. In the starter that is `ScheduledUserTaskDelivery` (strategy `SCHEDULED`, decision 30).
 
 | What a look finds | What the adapter does |
 |---|---|

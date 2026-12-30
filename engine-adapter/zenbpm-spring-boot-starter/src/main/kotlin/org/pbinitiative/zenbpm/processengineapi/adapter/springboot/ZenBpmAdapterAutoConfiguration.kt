@@ -12,6 +12,7 @@ import dev.bpmcrafters.processengineapi.deploy.DeploymentApi
 import dev.bpmcrafters.processengineapi.impl.task.ObservedServiceTaskCompletionApi
 import dev.bpmcrafters.processengineapi.impl.task.ObservedUserTaskCompletionApi
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
+import dev.bpmcrafters.processengineapi.lifecycle.ProcessApplicationLifecycle
 import dev.bpmcrafters.processengineapi.process.StartProcessApi
 import dev.bpmcrafters.processengineapi.springboot.lifecycle.ProcessApplicationLifecycleAutoConfiguration
 import dev.bpmcrafters.processengineapi.task.ServiceTaskCompletionApi
@@ -44,6 +45,7 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Lazy
 
 /**
  * The Process Engine API on ZenBPM, and what the delivery of tasks consists of. Every bean gives way to one of the same type that the application has, and an
@@ -171,4 +173,23 @@ class ZenBpmAdapterAutoConfiguration {
   @ConditionalOnMissingBean
   fun zenBpmUserTaskModificationApi(commands: EngineCommands, openUserTasks: OpenUserTasks): UserTaskModificationApi =
     ZenBpmUserTaskModificationApiImpl(commands, openUserTasks)
+
+  /** Not lazy, also when the application makes its beans lazily: nobody asks for this one, and without it nothing is delivered. */
+  @Bean("zenbpm-delivery-lifecycle")
+  @Lazy(false)
+  @ConditionalOnMissingBean
+  fun zenBpmDeliveryLifecycle(
+    lifecycle: ProcessApplicationLifecycle,
+    serviceTaskDelivery: ObjectProvider<SubscribingServiceTaskDelivery>,
+    userTaskDelivery: ObjectProvider<RefreshableDelivery>,
+    properties: ZenBpmAdapterProperties,
+  ): ZenBpmDeliveryLifecycle = ZenBpmDeliveryLifecycle(
+    lifecycle,
+    // With another strategy a bean of these types is the application's own business.
+    if (properties.serviceTasks.deliveryStrategy == ServiceTaskDeliveryStrategy.SUBSCRIPTION) serviceTaskDelivery.getObject() else null,
+    if (properties.userTasks.deliveryStrategy == UserTaskDeliveryStrategy.SCHEDULED) {
+      ScheduledUserTaskDelivery(userTaskDelivery.getObject(), properties.userTasks.timeBetweenLooks)
+    } else null,
+    properties.serviceTasks.shutdownGrace,
+  )
 }

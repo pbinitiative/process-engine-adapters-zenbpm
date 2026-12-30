@@ -104,6 +104,11 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.mockito.kotlin</groupId>
+      <artifactId>mockito-kotlin</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- The mappers an application may have. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

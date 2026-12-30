@@ -20,7 +20,7 @@ import java.time.Duration
  * @property retryTimeout pause after a failure that names none. Without it the `retryBackoff` of the model decides, see decision 15 in the
  *   repository's DECISIONS.md.
  * @property unmatchedMaxBackoff the longest pause of a job that no subscription accepts, see decision 10 in the repository's DECISIONS.md
- * @property shutdownGrace how long the end of the delivery waits for the handlers that still run
+ * @property shutdownGrace how long the end of the delivery waits for the handlers that still run and the commands under way, together
  */
 class ServiceTaskDeliveryConfiguration @JvmOverloads constructor(
   val lockTime: Duration = Duration.ofMinutes(5),

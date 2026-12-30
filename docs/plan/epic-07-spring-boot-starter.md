@@ -95,7 +95,7 @@ instance behind (decision 25). An open window ends with an interrupt or when the
 
 ### S7.2.1 Lifecycle bindings
 
-- [ ] **Depends on:** S7.1.2.
+- [x] **Depends on:** S7.1.2.
 
 **Instructions**
 
@@ -123,6 +123,18 @@ The enum of the strategy is `UserTaskDeliveryStrategy`, whose `PROPERTY` is the 
 both remember together. `OpenUserTasks` is one bean, shared with the completion and the modification of user tasks.
 S7.1.2 wants no completion bean of user tasks with `CUSTOM`. `ZenBpmUserTaskCompletionApiImpl` and `ZenBpmUserTaskModificationApiImpl` need no delivery: without one they send their commands, remember nothing, and the completion tells the termination handler of a task the application's delivery registered in the `SubscriptionRepository`,
 as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM` too. `ObservedUserTaskCompletionApi` can wrap the completion; what a look ends, or what is told after a handler returned, reaches the observers through the subscription API.
+
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *A completion nobody waits for could be lost.* Shown first on the engine, without a change of the code: the handler returned while its completion was on the way, `close()` ended the stream, and another application instance got the task. `SubscribingServiceTaskDelivery.close()` now waits for the commands under way
+  too, those of the application and the adapter's own, within the same grace.
+- *Classes.* One class starts and stops both deliveries, `ZenBpmDeliveryLifecycle`, because the two stops share one time and the guards against a second start belong in one place. There is no `SubscribingServiceTaskDeliveryBinding`, which would only have passed two calls on. The clock for user tasks is `ScheduledUserTaskDelivery`.
+- *Instruction 2, the schedule.* The time between two looks counts from the end of the first one. At a fixed rate, a handler that takes a minute would be followed by twelve looks in a row. The property keeps its name from Camunda 8.
+- *Not in the story:* the first look comes at once; a thread that keeps an application without a web server alive while tasks are delivered to it, measured with JVMs of their own in both directions; a grace for user tasks is the one of the service tasks and no property of its own; paused test contexts. All in decision 30.
+
+**Evidence.** In the core: `ServiceTaskDeliveryIT` ("a completion that is under way when the application stops ends the task, and nobody gets it again", red before the change) and 5 new tests in `SubscribingServiceTaskDeliveryTest`. In the starter: `DeliveryLifecycleIT` (8 tests: nothing before
+`RUNNING` for both kinds of tasks and three ways to subscribe, the first set of subscriptions, the stop by hand, lazy initialisation, starts that fail at three moments), `DeliveryStopIT` (6: handlers that wait for their command and that do not, handlers that outlive the stop and throw or complete, the one grace),
+`KeepAliveIT` (3), `ZenBpmDeliveryLifecycleTest` (5) and `ScheduledUserTaskDeliveryTest` (4). 25 mutants, all killed, the wrong order of the stop among them.
 
 ### S7.2.2 Startup check and health
 

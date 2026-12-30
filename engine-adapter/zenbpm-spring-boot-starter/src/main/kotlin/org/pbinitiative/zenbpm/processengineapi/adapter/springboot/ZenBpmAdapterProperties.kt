@@ -87,7 +87,8 @@ class ZenBpmAdapterProperties(
    * @property maxLockTime how long a task may stay open before it is given up and delivered again
    * @property retryTimeoutInSeconds the pause after a failure that names none. Without it the `retryBackoff` of the model decides.
    * @property unmatchedMaxBackoff the longest pause of a job that no subscription accepts
-   * @property shutdownGrace how long the stop of the application waits for the handlers that still run
+   * @property shutdownGrace how long the stop of the application waits for handlers that still run and for commands about service tasks that are under way. The adapter can hold the end
+   *   of the application for six seconds more. Keep the sum below the time after which the application is killed, which in Kubernetes is 30 seconds.
    */
   class ServiceTasks(
     deliveryStrategy: ServiceTaskDeliveryStrategy? = null,
@@ -130,7 +131,7 @@ class ZenBpmAdapterProperties(
    * The delivery of user tasks.
    *
    * @property deliveryStrategy required
-   * @property scheduleDeliveryFixedRateInSeconds the time between two looks at the user tasks
+   * @property scheduleDeliveryFixedRateInSeconds the time between two looks at the user tasks, from the end of one to the beginning of the next
    * @property jobTypes the job types that are user tasks. No subscription for service tasks may name one of them.
    */
   class UserTasks(

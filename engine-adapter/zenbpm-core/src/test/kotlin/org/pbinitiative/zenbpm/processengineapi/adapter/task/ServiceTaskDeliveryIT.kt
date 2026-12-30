@@ -4,6 +4,8 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.Empty
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -14,9 +16,14 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class ServiceTaskDeliveryIT {
@@ -143,6 +150,42 @@ internal class ServiceTaskDeliveryIT {
 
     assertThat(byType.await().information.meta["activityId"]).isEqualTo("lonely")
     assertThat(byElement.all).isEmpty()
+  }
+
+  /** The handler returned and is not waited for, so its command has to be. */
+  @Test
+  fun `a completion that is under way when the application stops ends the task, and nobody gets it again`() {
+    TcpRelay.to(ZenBpmEngineContainer.shared().restAddress.removePrefix("http://")).use { relay ->
+      EngineUnderTest("http://${relay.address}").use { application ->
+        val process = TestModel.bpmn("service-task")
+        engine.client.deployProcess(process.content)
+        val stopped = ApplicationUnderTest(application).start()
+        val completed = CompletableFuture<Empty>()
+        val before = Tasks {
+          relay.cut()
+          stopped.completion.completeTask(CompleteTaskCmd(it.taskId)).whenComplete { done, e -> if (e == null) completed.complete(done) else completed.completeExceptionally(e) }
+        }
+        stopped.subscribe(process.id, before)
+        engine.client.startInstance(process.id)
+        before.await()
+
+        ApplicationUnderTest(engine).use { next ->
+          val after = Tasks()
+          next.start().subscribe(process.id, after)
+          val stopping = thread { stopped.close() }
+          // Long enough for the engine to hand the task out again, if the lock is given up.
+          Thread.sleep(1500)
+          assertThat(after.all).isEmpty()
+          relay.restoreTo(ZenBpmEngineContainer.shared().restAddress.removePrefix("http://"))
+          stopping.join()
+
+          completed.within()
+          assertThat(engine.client.job(before.all.single().taskId.toLong())?.state).isEqualTo(JobState.COMPLETED)
+          Thread.sleep(1000)
+          assertThat(after.all).isEmpty()
+        }
+      }
+    }
   }
 
   @Test
