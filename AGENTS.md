@@ -23,14 +23,15 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `zenbpm-spring-boot-starter`: what Spring Boot adds. `ZenBpmAdapterProperties` are the properties, `ZenBpmClientAutoConfiguration` and `ZenBpmAdapterAutoConfiguration` the beans,
     `ZenBpmStartupCheck` waits for the engine, `ZenBpmDeliveryLifecycle` starts and stops the deliveries, and `ZenBpmHealthIndicator` is the health. The metadata an IDE reads,
     `spring-configuration-metadata.json`, is written by hand: a property goes into it and into the class, and `ZenBpmAdapterPropertiesTest` compares them.
-  - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
+  - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. `ZenBpmProcessTestInitializer` is found under the qualifier
+    `zenbpm`; `ZenBpmProcessTestContext` is an application instance for one test, on the engine all tests of the JVM share, and cancels what the test started.
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
     published. `logged` returns what the client or the core logged meanwhile; `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
     asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
-  files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
+  files with the engine, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
 - `examples`: *planned: E10.*
 - `docs`: the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
@@ -60,18 +61,22 @@ newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
+- No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
 - `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
-  the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+  the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`. Only the tests of `zenbpm-testing` move the timers of the shared engine: their JVM has an
+  engine for itself and runs one test at a time. Do not switch on JUnit's parallel execution there.
 - In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only. For service tasks,
   `ApplicationUnderTest` is one application instance on that engine, and `DeliveryUnderTest` the delivery with a mocked client and stream, for what an engine does not do
   when a test wants it to. For user tasks these are `UserTaskApplication`, whose test says when it looks, with `LaggingEngine` in front of the engine for old and missing
   answers, and `ListedTasks`, the job list of a mocked client.
 - In the starter, `starterContext(...)` has the beans of an application without starting its lifecycle, and `ApplicationOfTheTest.start(...)` is an application on the shared engine as it is started in production. `ApplicationJvm` runs one in a JVM of its own, for what
   depends on all threads or on the class path. Close each application in the test that opened it. The starter logs through Logback, so its tests read the log with Spring Boot's `CapturedOutput`.
+- In `zenbpm-testing`, `processTest(...)` runs a test in the context a test class of an application gets, and closes it. `SharedEngine` sees the engine past the module. An operation that moves an instance goes through `EngineAtRest`, so a test asserts right behind it; without that it passes on some runs only. `FakeEngine` answers what no engine shows when a test wants it to. An assertion needs a test where it fails, with the text a person reads; give that test the setting `SOON`. The runners of the contract
+  suites are in the package `contract`, their models in `src/test/resources/contract/zenbpm`. A model there says what it leaves out and hides no gap.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`

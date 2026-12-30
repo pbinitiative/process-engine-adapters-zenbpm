@@ -64,6 +64,12 @@ jobs:
         run: docker save --output "$RUNNER_TEMP/zenbpm-image.tar" "$IMAGE"
       - name: Build and test
         run: ./mvnw clean verify -U -B -ntp
+      # Maven counts the skipped tests and names none. This names them, and fails for one that is not a known exclusion, see
+      # decision 33 in the repository's DECISIONS.md.
+      - name: List the skipped tests
+        # Named, bash runs with pipefail. By default it does not, and the script could fail behind 'tee' unseen.
+        shell: bash
+        run: bin/list-skipped-tests.py | tee -a "$GITHUB_STEP_SUMMARY"
       # What a failing test printed is in its report, and seldom in the last lines of the log.
       - name: Upload the reports of a failed build
         if: failure()
@@ -90,3 +96,6 @@ jobs:
       # actionlint reads the lines of a workflow's 'run:' only. Its image carries the shellcheck it uses.
       - name: Lint the scripts
         run: docker run --rm --volume "$PWD:/repo" --workdir /repo --entrypoint shellcheck rhysd/actionlint:1.7.12 bin/*.sh
+      # For their syntax. The build runs only one of them.
+      - name: Compile the Python scripts
+        run: python3 -W error -m py_compile bin/*.py

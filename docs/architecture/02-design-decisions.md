@@ -566,6 +566,8 @@ production classes nor the starter can reach it. It takes whole seconds, so the 
 zero duration makes no call and a negative one is refused. The call is never repeated (D7). It moves the timers of every instance on the engine, since `timePasses` names none;
 tests that use it must not run beside other tests with timers on the same engine.
 
+*Entered in [DECISIONS.md](../../DECISIONS.md), with the testing module as it is built since 2026-12-30. Decision 49 there is new: what a process test sees of an instance, and that the test itself looks for user tasks.*
+
 ### 34. The adapter does not authenticate, and it can be pointed at a proxy that does
 
 The engine checks no credentials (G3). The adapter accepts an `https` REST address, TLS for gRPC, and fixed

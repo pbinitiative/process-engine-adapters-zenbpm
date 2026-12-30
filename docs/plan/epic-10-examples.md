@@ -30,6 +30,11 @@ requests of the example, and sees a process run to its end.
 **Note from E07, 2026-12-30.** The smallest `application.yml` stands in the README. The application waits for its engine for a minute, so a compose file may start both at once, and it deploys at `INFRASTRUCTURE_READY` or later (decision 48). Without a web server it stays alive while tasks are delivered to it. The names of the
 API beans are those of the Camunda 8 starter with `zenbpm-` for `c8-`, except `zenbpm-task-subscription-api` (decision 47).
 
+**Note from E08, 2026-12-30.** For the scenario tests take `process-engine-adapter-zenbpm-testing` and `process-engine-api-testing-jgiven` with the scope `test`, and `@UseProcessTestInitializer(qualifier = "zenbpm")`; the settings are in [testing-zenbpm.md](../testing-zenbpm.md). What those of the Camunda 8 example do was tried in
+`ZenBpmProcessScenarioIT`: retries down to an incident, a boundary timer after 61 seconds, an error at a user task, a task's payload read back. A payload the test completes a task with is in the process only if the model maps it (D13). A scenario must not wait for an instance that a timer or a correlated message started: the test does not
+know it, and it stays on the engine. Spring Boot 4.1.0 manages the Testcontainers the module brings, 2.0.5, but JUnit 6.0.3, while `process-engine-api-testing-jgiven` is built with 6.1.3. The JGiven test and three contract suites of this repository pass with 6.0.3 as well (tried on 2026-12-30). A test context is an application instance of its own beside the Spring application, on an engine of its own; to test the
+application itself, give the test the addresses of the engine the application uses. A handler of such a test takes the tasks of the application too, so let it subscribe to nothing the application handles.
+
 ### S10.1.2 Compose file and requests
 
 - [ ] **Depends on:** S10.1.1.

@@ -7,7 +7,7 @@ for the [ZenBPM](https://github.com/pbinitiative/zenbpm) process engine.
 talks to ZenBPM are there, and of the Process Engine API the deployment of BPMN models, the start of a process by definition,
 at an element and by message, the correlation of messages, service tasks (subscribing to them, completing them, failing them,
 and ending them with a BPMN error) and user tasks (subscribing to them, completing them, ending them with a BPMN error, and
-changing their assignee and payload). A [Spring Boot starter](#using-it-with-spring-boot) brings all of that into an application. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis and
+changing their assignee and payload). A [Spring Boot starter](#using-it-with-spring-boot) brings all of that into an application, and a [testing module](#testing-a-process) runs process tests on it. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis and
 the architecture in [docs/README.md](docs/README.md), why things are as they are in [DECISIONS.md](DECISIONS.md), and what
 the engine does not carry in [GAPS.md](GAPS.md).
 
@@ -63,6 +63,34 @@ The application then injects `StartProcessApi`, `DeploymentApi`, `TaskSubscripti
   and no other API either, so the test brings those the application injects, for example with `@MockitoBean`.
 
 Why it is that way stands in decisions 30, 47 and 48 of [DECISIONS.md](DECISIONS.md).
+
+## Testing a process
+
+`process-engine-adapter-zenbpm-testing` runs the engine-neutral process tests of [process-engine-api-testing](https://github.com/bpm-crafters/process-engine-api-testing) on ZenBPM. Add it with the scope `test`, together with `process-engine-api-testing-jgiven`. The qualifier is all a test says of the engine:
+
+```kotlin
+@UseProcessTestInitializer(qualifier = "zenbpm")
+class ApprovalTest : ProcessScenarioTest<ApprovalActions, ApprovalAssertions>() {
+
+  @Test
+  fun `an approval ends when the clerk has approved`() {
+    given {
+      processIsDeployed("approval.bpmn")
+    }
+    whenever {
+      processIsStartedByDefinition("approval", mapOf("amount" to 100))
+      userTaskIsCompleted("approve", mapOf("approved" to true))
+    }
+    then {
+      processIsFinished()
+      processHasPassedInOrder("start", "approve", "end")
+    }
+  }
+}
+```
+
+The first test starts the engine in a container, which all tests of the JVM share, so Docker has to run. At its end a test cancels the instances it started. `timePasses` moves the timers of the whole engine: do not run such tests in parallel. [docs/testing-zenbpm.md](docs/testing-zenbpm.md) has the settings, what a test has to know, and
+which scenario of the API's contract suites the adapter leaves out.
 
 ## Building
 

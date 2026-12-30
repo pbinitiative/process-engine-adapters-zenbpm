@@ -51,6 +51,20 @@ internal class PullUserTaskDeliveryTest {
   }
 
   @Test
+  fun `what is kept of a task that got a command and no handler is no reason to look`() {
+    engine.pages = listOf(listOf(userTask(1)))
+    val subscriptions = ConcurrentSubscriptionRepository()
+    val tasks = OpenUserTasks(subscriptions, keepsAll = true)
+    val delivery = PullUserTaskDelivery(engine.commands.calls, subscriptions, tasks)
+
+    tasks.during(1) { }
+    delivery.refresh()
+
+    assertThat(engine.requests).isEmpty()
+    assertThat(tasks[1]).isNotNull()
+  }
+
+  @Test
   fun `a delivered task costs no request of its own, and neither does one of an element nobody wants`() {
     engine.pages = listOf(listOf(userTask(1), userTask(2, element = "of another application")))
     application.subscribe(Tasks(), "task")

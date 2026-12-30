@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/contract"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:error id="business-error" errorCode="CONTRACT_BUSINESS_ERROR"/>
+  <bpmn:process id="contract-external-task" name="A task of a worker, who may end it with a business error" isExecutable="true">
+    <bpmn:startEvent id="start" name="Start process">
+      <bpmn:outgoing>to-work</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-work" sourceRef="start" targetRef="work"/>
+    <bpmn:serviceTask id="work" name="Work">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="contract-worker"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-work</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="caught" name="Business error" attachedToRef="work">
+      <bpmn:outgoing>to-error-end</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="caught-definition" errorRef="business-error"/>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="to-end" sourceRef="work" targetRef="end"/>
+    <bpmn:sequenceFlow id="to-error-end" sourceRef="caught" targetRef="error-end"/>
+    <bpmn:endEvent id="end" name="Work done">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="error-end" name="Business error handled">
+      <bpmn:incoming>to-error-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="contract-external-task">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="work_di" bpmnElement="work">
+        <dc:Bounds x="256" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="416" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="error-end_di" bpmnElement="error-end">
+        <dc:Bounds x="160" y="210" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught_di" bpmnElement="caught">
+        <dc:Bounds x="330" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-work_di" bpmnElement="to-work">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="120" />
+        <di:waypoint x="256" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="356" y="120" />
+        <di:waypoint x="386" y="120" />
+        <di:waypoint x="386" y="98" />
+        <di:waypoint x="416" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-error-end_di" bpmnElement="to-error-end">
+        <di:waypoint x="348" y="178" />
+        <di:waypoint x="348" y="266" />
+        <di:waypoint x="178" y="266" />
+        <di:waypoint x="178" y="246" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

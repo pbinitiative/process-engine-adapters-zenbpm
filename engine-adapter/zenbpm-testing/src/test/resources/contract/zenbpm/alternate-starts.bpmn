@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/contract"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="start-message" name="contract.start"/>
+  <bpmn:process id="contract-alternate-starts" name="A request that is made in several ways" isExecutable="true">
+    <bpmn:startEvent id="start" name="Start process">
+      <bpmn:outgoing>to-merge</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:startEvent id="message-start" name="Start by message">
+      <bpmn:outgoing>message-to-merge</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="message-start-definition" messageRef="start-message"/>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-merge" sourceRef="start" targetRef="merge"/>
+    <bpmn:sequenceFlow id="message-to-merge" sourceRef="message-start" targetRef="merge"/>
+    <bpmn:exclusiveGateway id="merge">
+      <bpmn:incoming>to-merge</bpmn:incoming>
+      <bpmn:incoming>message-to-merge</bpmn:incoming>
+      <bpmn:outgoing>to-approval</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-approval" sourceRef="merge" targetRef="approval"/>
+    <bpmn:userTask id="approval" name="Approve request">
+      <bpmn:incoming>to-approval</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="to-end" sourceRef="approval" targetRef="end"/>
+    <bpmn:endEvent id="end" name="Request approved">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="contract-alternate-starts">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="message-start_di" bpmnElement="message-start">
+        <dc:Bounds x="160" y="166" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="merge_di" bpmnElement="merge">
+        <dc:Bounds x="256" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="approval_di" bpmnElement="approval">
+        <dc:Bounds x="366" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="526" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-merge_di" bpmnElement="to-merge">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="105" />
+        <di:waypoint x="256" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="message-to-merge_di" bpmnElement="message-to-merge">
+        <di:waypoint x="196" y="184" />
+        <di:waypoint x="226" y="184" />
+        <di:waypoint x="226" y="105" />
+        <di:waypoint x="256" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-approval_di" bpmnElement="to-approval">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="336" y="105" />
+        <di:waypoint x="336" y="120" />
+        <di:waypoint x="366" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="466" y="120" />
+        <di:waypoint x="496" y="120" />
+        <di:waypoint x="496" y="98" />
+        <di:waypoint x="526" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

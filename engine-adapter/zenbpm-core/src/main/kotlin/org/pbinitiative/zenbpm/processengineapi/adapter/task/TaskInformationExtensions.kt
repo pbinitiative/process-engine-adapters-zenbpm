@@ -9,7 +9,10 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
+import java.time.Instant
 
 /**
  * What the application learns of a service task besides its payload. A restriction of a subscription is compared with the entry of the same name.
@@ -18,14 +21,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
  */
 internal fun WaitingJobRef.toTaskInformation(instance: OwningInstance, elementInstanceKey: Long?): TaskInformation = TaskInformation(
   taskId = "$key",
-  meta = headerMeta(headers) + instance.meta() + metaOf(
-    CommonRestrictions.ACTIVITY_ID to elementId,
-    CommonRestrictions.ACTIVITY_INSTANCE_ID to elementInstanceKey?.toString(),
-    CommonRestrictions.EXECUTION_ID to elementInstanceKey?.toString(),
-    "topicName" to type,
-    "creationDate" to "$createdAt",
-    TaskInformation.RETRIES to "$retries",
-  ),
+  meta = serviceTaskMeta(headers, instance, elementId, elementInstanceKey, type, createdAt, retries),
 )
 
 /**
@@ -44,6 +40,31 @@ internal fun JobRef.toTaskInformation(instance: OwningInstance?): TaskInformatio
     "creationDate" to "$createdAt",
   ),
 )
+
+/** What the handler of a service task learns of it, for one who found the job in a list. */
+internal fun JobRef.toServiceTaskInformation(instance: OwningInstance): TaskInformation = TaskInformation(
+  taskId = "$key",
+  meta = serviceTaskMeta(taskHeaders, instance, elementId, elementInstanceKey, type, createdAt, retries),
+)
+
+private fun serviceTaskMeta(headers: Map<String, String>, instance: OwningInstance, elementId: String, elementInstanceKey: Long?, type: String, createdAt: Instant, retries: Int?) =
+  headerMeta(headers) + instance.meta() + metaOf(
+    CommonRestrictions.ACTIVITY_ID to elementId,
+    CommonRestrictions.ACTIVITY_INSTANCE_ID to elementInstanceKey?.toString(),
+    CommonRestrictions.EXECUTION_ID to elementInstanceKey?.toString(),
+    "topicName" to type,
+    "creationDate" to "$createdAt",
+    TaskInformation.RETRIES to retries?.toString(),
+  )
+
+/**
+ * The payload of a user task, see decision 20 in the repository's DECISIONS.md: the variables of the [row] the task is in, and those of the job the row does not have, which are its
+ * mapped inputs. The job of a multi-instance element has the item of its iteration, and the row what all of them share, so there the job counts.
+ *
+ * @param deleted what the application deleted. It is not taken from the job, which keeps its copy. The row may have it again, from somebody else.
+ */
+internal fun JobRef.payloadIn(row: ProcessInstanceRef, deleted: Set<String>): Map<String, Any?> =
+  if (row.processType == ProcessType.MULTI_INSTANCE) row.variables + inputVariables else inputVariables - deleted + row.variables
 
 /** The entry of the meta that names who a user task is assigned to. */
 internal const val ASSIGNEE = "assignee"

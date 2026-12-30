@@ -19,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 // What the engine prints until its first restart, at DEBUG: it is much, and wanted only where somebody switches this logger on.
 // 'logs' of the container always has all of it.
@@ -28,16 +29,16 @@ private const val REST_PORT = 8080
 private const val GRPC_PORT = 9090
 
 /**
- * The ZenBPM engine for tests: one node, started from the image this version of the adapter is tested against, in the
- * engine's test mode. Which image that is: see decision 6 in the repository's DECISIONS.md. Why there is no mock instead: see
- * decision 33 in the repository's DECISIONS.md.
+ * The ZenBPM engine for tests: one node, in the engine's test mode. Without an [image] it is started from the one this version
+ * of the adapter is tested against. Which image that is: see decision 6 in the repository's DECISIONS.md. Why there is no mock
+ * instead: see decision 33 in the repository's DECISIONS.md.
  *
  * Most tests take [shared], one engine for the whole test JVM. A test that stops or restarts the engine, or that moves its
- * timers, creates a container of its own.
+ * timers while other tests run, creates a container of its own.
  */
-class ZenBpmEngineContainer internal constructor(private val image: DockerImageName) : GenericContainer<ZenBpmEngineContainer>(image) {
+class ZenBpmEngineContainer(private val image: DockerImageName) : GenericContainer<ZenBpmEngineContainer>(image) {
 
-  /** An engine that is not started yet. */
+  /** An engine of the tested image, not started yet. */
   constructor() : this(pinnedImage())
 
   @Volatile
@@ -131,17 +132,23 @@ class ZenBpmEngineContainer internal constructor(private val image: DockerImageN
 
   companion object {
 
-    // The failure is kept as well. Otherwise every test class of a JVM would wait for an engine that does not come up.
-    private val sharedEngine: Result<ZenBpmEngineContainer> by lazy { runCatching { ZenBpmEngineContainer().apply { start() } } }
+    // One engine per image. The failure is kept as well: otherwise every test class of a JVM would wait for an engine that does
+    // not come up.
+    private val sharedEngines = ConcurrentHashMap<String, Lazy<Result<ZenBpmEngineContainer>>>()
 
     /**
      * The engine all tests of this JVM share, started by the first call. It runs until the JVM ends; do not stop or restart it.
      * It is never cleaned, so each test uses process ids and message names of its own.
+     *
+     * @param image each image has a shared engine of its own
      */
     @JvmStatic
-    fun shared(): ZenBpmEngineContainer = sharedEngine.getOrThrow()
+    @JvmOverloads
+    fun shared(image: DockerImageName = pinnedImage()): ZenBpmEngineContainer =
+      // Started outside the map, which would hold up the other images meanwhile.
+      sharedEngines.computeIfAbsent(image.asCanonicalNameString()) { lazy { runCatching { ZenBpmEngineContainer(image).apply { start() } } } }.value.getOrThrow()
 
-    /** The image an engine starts from. */
+    /** The image an engine starts from when nobody names another. */
     @JvmStatic
     fun pinnedImage(): DockerImageName = DockerImageName.parse(EnginePin.image)
 

@@ -150,7 +150,7 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 ## 11. The contract suites
 
 Suites live in `process-engine-api-testing/contract/src/main/kotlin/dev/bpmcrafters/processengineapi/testing/contract/suite/`.
-The models they run are supplied by the adapter, so a ZenBPM model can differ from the Camunda 8 one.
+The models they run are supplied by the adapter, so a ZenBPM model can differ from the Camunda 8 one. What stands under "Expected on ZenBPM" was measured on 2026-12-30; the runners are in `zenbpm-testing`, package `testing.contract`.
 
 | Suite | Scenario | Expected on ZenBPM | See |
 |---|---|---|---|
@@ -161,8 +161,8 @@ The models they run are supplied by the adapter, so a ZenBPM model can differ fr
 | `UserTaskAssignmentCompatibilitySuite` | exposes the initial assignment | passes: the suite asserts on the assignee only | |
 | | exposes a changed assignment | passes: it assigns, updates the process and task payload, and reads both back | D20 |
 | `MessageAndSignalCompatibilitySuite` | correlates a message to the waiting process | passes only with a model whose second wait state is not a signal event: the suite's model continues to a signal catch event, which does not deploy | G1 |
-| | delivers a signal to the waiting process | cannot pass | G1 |
-| `AlternateStartCompatibilitySuite` | starts a process by message | passes | D38 |
+| | delivers a signal to the waiting process | cannot pass, and is skipped by name | G1 |
+| `AlternateStartCompatibilitySuite` | starts a process by message | passes, without a wait behind the deployment on one node; a cluster was not tried | D38 |
 | | starts a process at an element | passes | |
 | `TimerCompatibilitySuite` | triggers a timer when engine time advances | passes, on an engine in test mode | D33, G20 |
 
@@ -172,12 +172,12 @@ The testing interfaces the adapter implements are in
 | Interface | Carried by | Grade |
 |---|---|---|
 | `ProcessTestRuntimeApis` | the eight API implementations of the adapter | SUPPORTED |
-| `ProcessTestQueryApi.findUserTasks`, `findExternalTasks` | `GET /jobs` | SUPPORTED |
+| `ProcessTestQueryApi.findUserTasks`, `findExternalTasks` | `GET /jobs` for each row of the instances: a sub-process has a row of its own (decision 49) | SUPPORTED |
 | `ProcessTestQueryApi.getProcessInformation` | `GET /process-instances/{key}` | SUPPORTED |
-| `ProcessTestAssertApi.processWaitsInElement` | `activeElementInstances` of `GET /process-instances/{key}` | SUPPORTED |
-| `ProcessTestAssertApi.processHasPassed`, `processHasPassedInOrder`, `processHasNotPassed` | `GET /process-instances/{key}/history` | SUPPORTED |
+| `ProcessTestAssertApi.processWaitsInElement` | `activeElementInstances` of `GET /process-instances/{key}`, for each row of the instance | SUPPORTED |
+| `ProcessTestAssertApi.processHasPassed`, `processHasPassedInOrder`, `processHasNotPassed` | `GET /process-instances/{key}/history`, for each row; passed means entered (decision 49) | SUPPORTED |
 | `ProcessTestAssertApi.processIsFinished` | `state` of the instance | SUPPORTED |
-| `ProcessTestAssertApi.processHasIncidents` | `GET /process-instances/{key}/incidents` | SUPPORTED |
+| `ProcessTestAssertApi.processHasIncidents` | `GET /process-instances/{key}/incidents`, for each row: the outer one does not list those of a sub-process | SUPPORTED |
 | `ProcessTestAssertApi.processWaitsInUserTask`, `userTaskIsSelected`, `externalTaskIsSelected` | `GET /jobs`, among the instances the context started; fails on none and on more than one (D33) | SUPPORTED |
 | `ProcessTestPayloadApi.updateProcessPayload`, `getProcessPayload`, `getTaskPayload` | `PATCH` and `GET` of the instance; the payload rule of D20 for a task | SUPPORTED |
 | `ProcessTestCapabilities.supportsTimeTravel`, `timePasses` | `POST /system/v1/timers/advance` | PARTIAL: the timers move, the time does not (D33, G20) |

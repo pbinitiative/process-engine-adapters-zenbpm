@@ -139,3 +139,6 @@ for every other variable the handler needs. (Gap 30)
 the duration, whichever test started it. `now()` in an expression, timestamps, locks and retry backoffs stay on
 the real time. A cycle fires once per call. The engine must run in its test mode, as the container of the testing
 module does. (Gap 20)
+
+**The engine answers before the sub-processes and called processes have run.** An application that reads right behind a start or a completion
+may find the instance still on its way. In a process test the testing module waits. (Gap 38)

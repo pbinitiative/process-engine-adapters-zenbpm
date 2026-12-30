@@ -64,6 +64,9 @@ the start fails without the engine, and the log warns of an engine that is not t
 
 - A new project that follows the quickstart word for word runs a process. Done by hand once per release.
 
+**Note from E08, 2026-12-30.** `docs/testing-zenbpm.md` is there in a first form: dependencies, settings, what `timePasses` moves, what is cancelled at the end, and the contract with its one exclusion. Left for this story: a scenario in Java beside the Kotlin one of the README, how to test an application with the starter on the same engine, what an assertion means in full (now a link to decision 49), and the
+convention test of S11.1.1, which could compare its table of settings with `ZenBpmProcessTestSettings`.
+
 ## F11.2 Release
 
 ### S11.2.1 BOM

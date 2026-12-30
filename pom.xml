@@ -171,6 +171,12 @@
         <scope>import</scope>
       </dependency>
       <dependency>
+        <!-- not in the BOM above -->
+        <groupId>dev.bpm-crafters.process-engine-api-testing</groupId>
+        <artifactId>process-engine-api-testing-contract</artifactId>
+        <version>${process-engine-api-testing.version}</version>
+      </dependency>
+      <dependency>
         <groupId>io.github.oshai</groupId>
         <artifactId>kotlin-logging-jvm</artifactId>
         <version>${kotlin-logging.version}</version>

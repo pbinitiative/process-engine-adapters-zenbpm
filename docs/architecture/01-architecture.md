@@ -114,11 +114,16 @@ is spread over two jars.
 | Class | Responsibility |
 |---|---|
 | `ZenBpmProcessTestInitializer` | registered through `ServiceLoader`; qualifier `zenbpm` |
-| `ZenBpmProcessTestContext` | builds the client, the APIs and the deliveries against a running engine; remembers the instances it started, selects among them, cancels them on close (D33) |
+| `ZenBpmProcessTestContext` | the adapter as one test uses it: client, APIs and both deliveries; remembers the instances it started and cancels them on close (decision 33 in [DECISIONS.md](../../DECISIONS.md)) |
+| `ZenBpmProcessTestSettings` | the settings of the annotation, checked |
+| `TestEngineCalls` | the two calls only a test makes: cancelling an instance, and `POST /system/v1/timers/advance` for `timePasses` (decision 33) |
 | `ZenBpmEngineContainer` | in `zenbpm-test-container`: the pinned image in Testcontainers, in the engine's test mode (ported from `EngineUnderTest`); built |
 | `TcpRelay` | in `zenbpm-test-container`: cuts and restores the connection to an engine (ported); built |
-| `ZenBpmTimeTravel` | `timePasses` through `POST /system/v1/timers/advance` (D33) |
-| `ZenBpmQueryApi`, `ZenBpmAssertApi`, `ZenBpmPayloadApi` | the testing interfaces over REST reads |
+| `ZenBpmQueryApi`, `ZenBpmAssertApi`, `ZenBpmPayloadApi` | the testing interfaces over REST reads (decision 49) |
+| `InstanceReader`, `TaskFinder` | read an instance with its sub-processes, and find the tasks a test asks for |
+| `ZenBpmRuntimeApis`, `EngineAtRest` | the APIs of the adapter; what moves an instance waits until the engine has done what follows (decision 49) |
+| `Eventually`, `Standing` | repeat an assertion until its time is over, and say where the instance stands then |
+| `TaskSnapshots` | in `zenbpm-core`: a task found in a list, with the meta and the payload its handler would get |
 
 ## 4. Run-time flows
 
@@ -359,10 +364,10 @@ into a file, and their values as `${API_KEY}`.
 |---|---|---|
 | Unit | `zenbpm-client`, `zenbpm-core` | mocked client; a local gRPC server for the stream's reconnect logic |
 | Engine integration | `zenbpm-client`, `zenbpm-core`, starter | the pinned engine in Testcontainers |
-| Contract | `zenbpm-testing` | the six suites, with models under `contract/zenbpm/` |
+| Contract | `zenbpm-testing` | the six suites, with models under `contract/zenbpm/`; one scenario is skipped (G1), and CI fails for any other |
 | Example | `examples/java-zenbpm` | the example's scenario tests on the pinned engine |
 
 The engine container starts once per test JVM. Tests use unique process ids and business keys instead of a clean
 engine; a contract scenario cleans up after itself (D33). A test that moves timers runs on its own, because the
-call moves the timers of the whole engine. A nightly job runs the engine integration and contract tests against the `dev` image and may fail without failing the build;
+call moves the timers of the whole engine; those of `zenbpm-testing` use the shared engine, since their JVM runs one test at a time. A nightly job runs the engine integration and contract tests against the `dev` image and may fail without failing the build;
 it starts once the engine's `main`, which that image follows, contains the pinned changes.

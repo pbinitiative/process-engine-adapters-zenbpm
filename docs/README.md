@@ -19,6 +19,8 @@ trials against that engine. On 2026-12-29 the pin moved to the commit that carri
 | 7 | [plan/00-roadmap.md](plan/00-roadmap.md) | In which order is it built, and what proves each step? |
 | 8 | [open-questions.md](open-questions.md) | What must the ZenBPM maintainers and the adapter owners answer? |
 
+[testing-zenbpm.md](testing-zenbpm.md) is no plan: it is the page for whoever writes process tests with the adapter, in a first form.
+
 ## Who owns what
 
 | Document | Becomes | Owner |

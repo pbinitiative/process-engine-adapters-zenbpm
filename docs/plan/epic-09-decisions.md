@@ -31,6 +31,8 @@ type, and so do decision 28 and the test that refuses `b.dmn`. The check for sev
 **Note from E07, 2026-12-30, for S9.1.2.** The bean goes into `ZenBpmAdapterAutoConfiguration`, beside the other APIs: name `zenbpm-evaluate-decision-api`, as in the Camunda 8 starter with `zenbpm-` for `c8-` (decision 47), `@ConditionalOnMissingBean`, made from `EngineCommands` alone. `ZenBpmAutoConfigurationTest` has the
 list of the names and the list of what an application can replace. The results go through the `VariablesConverter`, which can be the one for Jackson 3 (decision 31), so conversions like `asType` need a test with both.
 
+**Note from E08, 2026-12-30, for S9.1.2.** The testing module needs nothing: `ProcessTestRuntimeApis` has no method for the evaluation of decisions, so a process test cannot reach the API through its context, and no contract suite covers it.
+
 ### S9.1.2 Evaluate
 
 - [ ] **Depends on:** S9.1.1; the bean also needs S7.1.2.

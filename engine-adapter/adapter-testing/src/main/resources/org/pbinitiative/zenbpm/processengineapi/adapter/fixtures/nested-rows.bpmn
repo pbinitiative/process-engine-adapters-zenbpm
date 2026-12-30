@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:process id="nested-rows" name="A sub-process in a multi-instance element in a sub-process" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-outer</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-outer" sourceRef="start" targetRef="outer"/>
+    <bpmn:subProcess id="outer" name="Outer">
+      <bpmn:incoming>to-outer</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+      <bpmn:startEvent id="outer-start">
+        <bpmn:outgoing>to-each</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="to-each" sourceRef="outer-start" targetRef="each"/>
+      <bpmn:subProcess id="each" name="For each item">
+        <bpmn:incoming>to-each</bpmn:incoming>
+        <bpmn:outgoing>to-outer-end</bpmn:outgoing>
+        <bpmn:multiInstanceLoopCharacteristics isSequential="false">
+          <bpmn:extensionElements>
+            <zenbpm:loopCharacteristics inputCollection="=items" inputElement="item"/>
+          </bpmn:extensionElements>
+        </bpmn:multiInstanceLoopCharacteristics>
+        <bpmn:startEvent id="each-start">
+          <bpmn:outgoing>to-inner</bpmn:outgoing>
+        </bpmn:startEvent>
+        <bpmn:sequenceFlow id="to-inner" sourceRef="each-start" targetRef="inner"/>
+        <bpmn:subProcess id="inner" name="Inner">
+          <bpmn:incoming>to-inner</bpmn:incoming>
+          <bpmn:outgoing>to-each-end</bpmn:outgoing>
+          <bpmn:startEvent id="inner-start">
+            <bpmn:outgoing>to-task</bpmn:outgoing>
+          </bpmn:startEvent>
+          <bpmn:sequenceFlow id="to-task" sourceRef="inner-start" targetRef="task"/>
+          <bpmn:serviceTask id="task" name="Task">
+            <bpmn:extensionElements>
+              <zenbpm:taskDefinition type="nested-rows"/>
+            </bpmn:extensionElements>
+            <bpmn:incoming>to-task</bpmn:incoming>
+            <bpmn:outgoing>to-inner-end</bpmn:outgoing>
+          </bpmn:serviceTask>
+          <bpmn:sequenceFlow id="to-inner-end" sourceRef="task" targetRef="inner-end"/>
+          <bpmn:endEvent id="inner-end">
+            <bpmn:incoming>to-inner-end</bpmn:incoming>
+          </bpmn:endEvent>
+        </bpmn:subProcess>
+        <bpmn:sequenceFlow id="to-each-end" sourceRef="inner" targetRef="each-end"/>
+        <bpmn:endEvent id="each-end">
+          <bpmn:incoming>to-each-end</bpmn:incoming>
+        </bpmn:endEvent>
+      </bpmn:subProcess>
+      <bpmn:sequenceFlow id="to-outer-end" sourceRef="each" targetRef="outer-end"/>
+      <bpmn:endEvent id="outer-end">
+        <bpmn:incoming>to-outer-end</bpmn:incoming>
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="to-end" sourceRef="outer" targetRef="end"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="nested-rows">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="outer_di" bpmnElement="outer" isExpanded="true">
+        <dc:Bounds x="256" y="80" width="856" height="260" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="outer-start_di" bpmnElement="outer-start">
+        <dc:Bounds x="286" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="each_di" bpmnElement="each" isExpanded="true">
+        <dc:Bounds x="382" y="110" width="604" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="each-start_di" bpmnElement="each-start">
+        <dc:Bounds x="412" y="140" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="inner_di" bpmnElement="inner" isExpanded="true">
+        <dc:Bounds x="508" y="140" width="352" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="inner-start_di" bpmnElement="inner-start">
+        <dc:Bounds x="538" y="170" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task_di" bpmnElement="task">
+        <dc:Bounds x="634" y="170" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="inner-end_di" bpmnElement="inner-end">
+        <dc:Bounds x="794" y="170" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="each-end_di" bpmnElement="each-end">
+        <dc:Bounds x="920" y="140" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="outer-end_di" bpmnElement="outer-end">
+        <dc:Bounds x="1046" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="1172" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-task_di" bpmnElement="to-task">
+        <di:waypoint x="574" y="188" />
+        <di:waypoint x="604" y="188" />
+        <di:waypoint x="604" y="210" />
+        <di:waypoint x="634" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-inner-end_di" bpmnElement="to-inner-end">
+        <di:waypoint x="734" y="210" />
+        <di:waypoint x="764" y="210" />
+        <di:waypoint x="764" y="188" />
+        <di:waypoint x="794" y="188" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-inner_di" bpmnElement="to-inner">
+        <di:waypoint x="448" y="158" />
+        <di:waypoint x="478" y="158" />
+        <di:waypoint x="478" y="210" />
+        <di:waypoint x="508" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-each-end_di" bpmnElement="to-each-end">
+        <di:waypoint x="860" y="210" />
+        <di:waypoint x="890" y="210" />
+        <di:waypoint x="890" y="158" />
+        <di:waypoint x="920" y="158" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-each_di" bpmnElement="to-each">
+        <di:waypoint x="322" y="128" />
+        <di:waypoint x="352" y="128" />
+        <di:waypoint x="352" y="210" />
+        <di:waypoint x="382" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-outer-end_di" bpmnElement="to-outer-end">
+        <di:waypoint x="986" y="210" />
+        <di:waypoint x="1016" y="210" />
+        <di:waypoint x="1016" y="128" />
+        <di:waypoint x="1046" y="128" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-outer_di" bpmnElement="to-outer">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="210" />
+        <di:waypoint x="256" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="1112" y="210" />
+        <di:waypoint x="1142" y="210" />
+        <di:waypoint x="1142" y="98" />
+        <di:waypoint x="1172" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
