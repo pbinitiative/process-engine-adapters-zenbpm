@@ -277,6 +277,10 @@
           <configuration>
             <!-- '@{...}' is resolved when the tests start, after JaCoCo has set the property -->
             <argLine>@{jacoco.agent} -Djava.awt.headless=true</argLine>
+            <!-- JUnit only warns of a test it does not run, such as a Kotlin function whose expression body returns a value. -->
+            <properties>
+              <configurationParameters>junit.platform.discovery.issue.severity.critical = WARNING</configurationParameters>
+            </properties>
           </configuration>
         </plugin>
         <plugin>
@@ -285,6 +289,10 @@
           <version>3.6.1</version>
           <configuration>
             <argLine>@{jacoco.agent} -Djava.awt.headless=true</argLine>
+            <!-- JUnit only warns of a test it does not run, such as a Kotlin function whose expression body returns a value. -->
+            <properties>
+              <configurationParameters>junit.platform.discovery.issue.severity.critical = WARNING</configurationParameters>
+            </properties>
           </configuration>
           <executions>
             <execution>

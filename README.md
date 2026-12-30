@@ -52,12 +52,15 @@ dev:
 The application then injects `StartProcessApi`, `DeploymentApi`, `TaskSubscriptionApi` and the other interfaces of the Process Engine API. Every property stands in
 [docs/architecture/01-architecture.md, section 7](docs/architecture/01-architecture.md#7-configuration).
 
-- **Start.** The application waits for the engine for a minute (`engine.startup-wait`) and does not start without it. Tasks are delivered from the lifecycle's phase `RUNNING` on.
-- **End.** Handlers and commands that run have `service-tasks.shutdown-grace` to finish, 20 seconds. The end can take six seconds more, which fits the 30 seconds Kubernetes gives a pod.
+- **Start.** The application waits for the engine for a minute (`engine.startup-wait`) and does not start without it. Tasks are delivered from the lifecycle's phase `RUNNING` on. While it waits, the web server
+  runs already, and Spring Boot's `liveness` and `readiness` are down. Give a pod a startup probe that allows for more than `engine.startup-wait`, or a liveness probe restarts it before the wait is over.
+- **End.** Handlers and commands that run have `service-tasks.shutdown-grace` to finish, 20 seconds. The end can take seven seconds more, which fits the 30 seconds Kubernetes gives a pod. **With a web server it may not:** Spring Boot ends that one only
+  afterwards, and gives the requests it still serves 30 seconds more (`spring.lifecycle.timeout-per-shutdown-phase`). Shorten one of the two, or raise `terminationGracePeriodSeconds`.
 - **Without a web server** the application stays alive as long as the adapter delivers tasks to it. With delivery strategies of your own, set `spring.main.keep-alive=true`.
 - **Health.** With Spring Boot's actuator there is a health contributor `zenbpm`, which is down when the engine takes no calls. It is in no health group by itself. Add it to `readiness` if the application should get no requests without its engine, and
   leave it out of `liveness`.
-- **Tests.** Spring pauses a test context when another one is used, and its deliveries do not come back. Test classes that need them set `spring.test.context.cache.pause=never` in `src/test/resources/spring.properties`. A test without an engine sets `enabled` to `false`.
+- **Tests.** Spring pauses a test context when another one is used, and its deliveries do not come back. Test classes that need them set `spring.test.context.cache.pause=never` in `src/test/resources/spring.properties`. A test without an engine sets `enabled` to `false`. Then there is no `StartProcessApi`
+  and no other API either, so the test brings those the application injects, for example with `@MockitoBean`.
 
 Why it is that way stands in decisions 30, 47 and 48 of [DECISIONS.md](DECISIONS.md).
 

@@ -51,63 +51,69 @@ class ZenBpmAdapterPropertiesTest {
   }
 
   @Test
-  fun `the smallest configuration has the documented defaults`() = context.withPropertyValues(*REQUIRED).run {
-    val properties = it.getBean(ZenBpmAdapterProperties::class.java)
+  fun `the smallest configuration has the documented defaults`() {
+    context.withPropertyValues(*REQUIRED).run {
+      val properties = it.getBean(ZenBpmAdapterProperties::class.java)
 
-    assertThat(properties.engine.restAddress).isEqualTo("http://localhost:8080")
-    assertThat(properties.serviceTasks.deliveryStrategy).isEqualTo(ServiceTaskDeliveryStrategy.SUBSCRIPTION)
-    assertThat(properties.serviceTasks.deliveryConfiguration().lockTime).isEqualTo(Duration.ofMinutes(5))
-    assertThat(properties.userTasks.deliveryStrategy).isEqualTo(UserTaskDeliveryStrategy.SCHEDULED)
-    assertThat(properties.userTasks.jobTypes).containsExactly("user-task-type")
+      assertThat(properties.engine.restAddress).isEqualTo("http://localhost:8080")
+      assertThat(properties.serviceTasks.deliveryStrategy).isEqualTo(ServiceTaskDeliveryStrategy.SUBSCRIPTION)
+      assertThat(properties.serviceTasks.deliveryConfiguration().lockTime).isEqualTo(Duration.ofMinutes(5))
+      assertThat(properties.userTasks.deliveryStrategy).isEqualTo(UserTaskDeliveryStrategy.SCHEDULED)
+      assertThat(properties.userTasks.jobTypes).containsExactly("user-task-type")
+    }
   }
 
   @Test
-  fun `every property arrives where it is used`() = context.withPropertyValues(
-    "$PREFIX.enabled=true",
-    "$PREFIX.engine.rest-address=https://proxy/zenbpm/", "$PREFIX.engine.grpc-address=proxy:443", "$PREFIX.engine.grpc-plaintext=false", "$PREFIX.engine.client-id=me",
-    "$PREFIX.engine.request-timeout=3s", "$PREFIX.engine.command-retry-time=4s", "$PREFIX.engine.startup-wait=0s", "$PREFIX.engine.headers.X-Api-Key=abcde",
-    "$PREFIX.service-tasks.delivery-strategy=custom", "$PREFIX.service-tasks.max-active-jobs=1", "$PREFIX.service-tasks.handler-threads=2",
-    "$PREFIX.service-tasks.lock-time-in-seconds=3", "$PREFIX.service-tasks.max-lock-time=4m", "$PREFIX.service-tasks.retry-timeout-in-seconds=5",
-    "$PREFIX.service-tasks.unmatched-max-backoff=6s", "$PREFIX.service-tasks.shutdown-grace=7s",
-    "$PREFIX.user-tasks.delivery-strategy=disabled", "$PREFIX.user-tasks.schedule-delivery-fixed-rate-in-seconds=8", "$PREFIX.user-tasks.job-types=a,b",
-    "$PREFIX.correlation.retry-window=9s",
-  ).run {
-    val properties = it.getBean(ZenBpmAdapterProperties::class.java)
-    with(it.getBean(ZenBpmClientConfiguration::class.java)) {
-      assertThat(listOf(restAddress, grpcAddress, grpcPlaintext, clientId, requestTimeout, headers))
-        .containsExactly("https://proxy/zenbpm", "proxy:443", false, "me", Duration.ofSeconds(3), mapOf("X-Api-Key" to "abcde"))
+  fun `every property arrives where it is used`() {
+    context.withPropertyValues(
+      "$PREFIX.enabled=true",
+      "$PREFIX.engine.rest-address=https://proxy/zenbpm/", "$PREFIX.engine.grpc-address=proxy:443", "$PREFIX.engine.grpc-plaintext=false", "$PREFIX.engine.client-id=me",
+      "$PREFIX.engine.request-timeout=3s", "$PREFIX.engine.command-retry-time=4s", "$PREFIX.engine.startup-wait=0s", "$PREFIX.engine.headers.X-Api-Key=abcde",
+      "$PREFIX.service-tasks.delivery-strategy=custom", "$PREFIX.service-tasks.max-active-jobs=1", "$PREFIX.service-tasks.handler-threads=2",
+      "$PREFIX.service-tasks.lock-time-in-seconds=3", "$PREFIX.service-tasks.max-lock-time=4m", "$PREFIX.service-tasks.retry-timeout-in-seconds=5",
+      "$PREFIX.service-tasks.unmatched-max-backoff=6s", "$PREFIX.service-tasks.shutdown-grace=7s",
+      "$PREFIX.user-tasks.delivery-strategy=disabled", "$PREFIX.user-tasks.schedule-delivery-fixed-rate-in-seconds=8", "$PREFIX.user-tasks.job-types=a,b",
+      "$PREFIX.correlation.retry-window=9s",
+    ).run {
+      val properties = it.getBean(ZenBpmAdapterProperties::class.java)
+      with(it.getBean(ZenBpmClientConfiguration::class.java)) {
+        assertThat(listOf(restAddress, grpcAddress, grpcPlaintext, clientId, requestTimeout, headers))
+          .containsExactly("https://proxy/zenbpm", "proxy:443", false, "me", Duration.ofSeconds(3), mapOf("X-Api-Key" to "abcde"))
+      }
+      assertThat(properties.engine.commandRetryTime).isEqualTo(Duration.ofSeconds(4))
+      assertThat(properties.engine.startupWait).isZero()
+      with(properties.serviceTasks.deliveryConfiguration()) {
+        assertThat(listOf(maxActiveJobs, handlerThreads)).containsExactly(1, 2)
+        assertThat(listOf(lockTime, maxLockTime, retryTimeout, unmatchedMaxBackoff, shutdownGrace))
+          .containsExactly(Duration.ofSeconds(3), Duration.ofMinutes(4), Duration.ofSeconds(5), Duration.ofSeconds(6), Duration.ofSeconds(7))
+      }
+      assertThat(properties.userTasks.timeBetweenLooks).isEqualTo(Duration.ofSeconds(8))
+      assertThat(properties.userTasks.jobTypes).containsExactly("a", "b")
+      assertThat(properties.correlation.retryWindow).isEqualTo(Duration.ofSeconds(9))
     }
-    assertThat(properties.engine.commandRetryTime).isEqualTo(Duration.ofSeconds(4))
-    assertThat(properties.engine.startupWait).isZero()
-    with(properties.serviceTasks.deliveryConfiguration()) {
-      assertThat(listOf(maxActiveJobs, handlerThreads)).containsExactly(1, 2)
-      assertThat(listOf(lockTime, maxLockTime, retryTimeout, unmatchedMaxBackoff, shutdownGrace))
-        .containsExactly(Duration.ofSeconds(3), Duration.ofMinutes(4), Duration.ofSeconds(5), Duration.ofSeconds(6), Duration.ofSeconds(7))
-    }
-    assertThat(properties.userTasks.timeBetweenLooks).isEqualTo(Duration.ofSeconds(8))
-    assertThat(properties.userTasks.jobTypes).containsExactly("a", "b")
-    assertThat(properties.correlation.retryWindow).isEqualTo(Duration.ofSeconds(9))
   }
 
   @Test
-  fun `the properties can come from environment variables`() = context.withInitializer {
-    it.environment.propertySources.addFirst(
-      SystemEnvironmentPropertySource(
-        "test-systemEnvironment",
-        mapOf(
-          "${VARIABLE}_ENABLED" to "true",
-          "${VARIABLE}_SERVICETASKS_DELIVERYSTRATEGY" to "SUBSCRIPTION",
-          "${VARIABLE}_USERTASKS_DELIVERYSTRATEGY" to "scheduled",
-          "${VARIABLE}_ENGINE_HEADERS_XAPIKEY" to "abcde",
+  fun `the properties can come from environment variables`() {
+    context.withInitializer {
+      it.environment.propertySources.addFirst(
+        SystemEnvironmentPropertySource(
+          "test-systemEnvironment",
+          mapOf(
+            "${VARIABLE}_ENABLED" to "true",
+            "${VARIABLE}_SERVICETASKS_DELIVERYSTRATEGY" to "SUBSCRIPTION",
+            "${VARIABLE}_USERTASKS_DELIVERYSTRATEGY" to "scheduled",
+            "${VARIABLE}_ENGINE_HEADERS_XAPIKEY" to "abcde",
+          )
         )
       )
-    )
-  }.run {
-    val properties = it.getBean(ZenBpmAdapterProperties::class.java)
-    assertThat(properties.serviceTasks.deliveryStrategy).isEqualTo(ServiceTaskDeliveryStrategy.SUBSCRIPTION)
-    assertThat(properties.userTasks.deliveryStrategy).isEqualTo(UserTaskDeliveryStrategy.SCHEDULED)
-    // Why the documentation says to write the names of headers into a file.
-    assertThat(properties.engine.headers).containsOnlyKeys("xapikey")
+    }.run {
+      val properties = it.getBean(ZenBpmAdapterProperties::class.java)
+      assertThat(properties.serviceTasks.deliveryStrategy).isEqualTo(ServiceTaskDeliveryStrategy.SUBSCRIPTION)
+      assertThat(properties.userTasks.deliveryStrategy).isEqualTo(UserTaskDeliveryStrategy.SCHEDULED)
+      // Why the documentation says to write the names of headers into a file.
+      assertThat(properties.engine.headers).containsOnlyKeys("xapikey")
+    }
   }
 
   @ParameterizedTest

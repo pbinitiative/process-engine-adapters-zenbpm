@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Starts the deliveries of the adapter when the process application lifecycle reaches `RUNNING`, and stops them at `STOPPING`, see decision 30 in the repository's DECISIONS.md.
  *
- * Neither has to come. A start can fail before `RUNNING`, and then `STOPPING` comes alone, or fail before the lifecycle begins, and then Spring only closes the bean.
+ * Neither has to come. After a start that failed, it depends on the version of the lifecycle whether `STOPPING` comes alone or Spring only closes the bean.
  *
  * While it delivers something, it keeps the JVM alive: the threads of the deliveries do not, and an application without a web server would end right after its start.
  *

@@ -43,10 +43,15 @@ class ZenBpmEngineWait internal constructor(
     logger.info { "PROCESS-ENGINE-ZENBPM-012: Waiting up to $time for the engine at $address to be ready." }
     val begun = System.nanoTime()
     var logged = begun
+    var last: String? = null
     while (true) {
+      requireWanted(last)
       val attempt = System.nanoTime()
-      val answer = whyNotReady() ?: return logEngine(since(begun))
-      if (cancelled.count == 0L) throw ended("was given up, because the application ends", answer)
+      val answer = whyNotReady()
+      // An engine that is ready changes nothing for an application that ends.
+      requireWanted(answer ?: last)
+      if (answer == null) return logEngine(since(begun))
+      last = answer
       val waited = since(begun)
       if (waited >= time) throw ended("ended without success after $waited", answer)
       if (since(logged) >= logEvery) {
@@ -57,9 +62,16 @@ class ZenBpmEngineWait internal constructor(
     }
   }
 
-  /** Ends the wait, now or when it begins. For an application that is told to stop while it starts. */
+  /** Ends the wait, now or when it begins. For an application that is told to stop while it starts. The client may be closed right after it. */
   fun cancel() = cancelled.countDown()
 
+  private val isCancelled: Boolean get() = cancelled.count == 0L
+
+  private fun requireWanted(answer: String?) {
+    if (isCancelled) throw ended("was given up, because the application ends", answer)
+  }
+
+  /** `null` when it is ready, and when the client was closed after [cancel]. */
   private fun whyNotReady(): String? = try {
     val readiness = client.ready()
     if (readiness.ready) null else "not ready${readiness.reasons.joinToString("; ", prefix = ": ").takeIf { readiness.reasons.isNotEmpty() }.orEmpty()}"
@@ -67,6 +79,9 @@ class ZenBpmEngineWait internal constructor(
     e.message
   } catch (e: ZenBpmException) {
     throw ended("ended at once, because repeating the question cannot change the answer", e.message)
+  } catch (e: IllegalStateException) {
+    // The client is closed. Whoever ends the application gives up the wait first.
+    if (isCancelled) null else throw e
   }
 
   private fun pause(time: Duration, answer: String) {
@@ -79,7 +94,7 @@ class ZenBpmEngineWait internal constructor(
   }
 
   private fun ended(how: String, answer: String?) =
-    ZenBpmNotReadyException("The wait for the engine at $address $how. Its last answer was: $answer")
+    ZenBpmNotReadyException("The wait for the engine at $address $how.${answer?.let { " Its last answer was: $it" }.orEmpty()}")
 
   /** The commit and not the version decides, because the version is that of the last release. What it says never keeps an application from starting. */
   private fun logEngine(waited: Duration) {

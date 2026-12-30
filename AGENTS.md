@@ -59,6 +59,7 @@ are not installed.
 newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
+- A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
 - `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process

@@ -85,6 +85,24 @@ class ZenBpmAutoConfigurationTest {
     }
   }
 
+  /** Both would be accepted otherwise, and wait for tasks that never come. */
+  @Test
+  fun `a subscription that can never receive a task is refused as the properties say`() {
+    fun subscribing(property: String, type: TaskType, description: String): Throwable? {
+      var refusal: Throwable? = null
+      starterContext(property).run {
+        refusal = runCatching { it.getBean(TaskSubscriptionApi::class.java).subscribe(type, description, { _, _ -> }) }.exceptionOrNull()
+      }
+      return refusal
+    }
+
+    assertThat(subscribing("user-tasks.delivery-strategy=DISABLED", TaskType.USER, "approve")).isInstanceOf(UnsupportedOperationException::class.java)
+      .hasMessageContaining(adapterProperty("user-tasks.delivery-strategy"))
+    assertThat(subscribing("user-tasks.job-types=approval", TaskType.EXTERNAL, "approval")).isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("'approval' is one of user tasks")
+    assertThat(subscribing("user-tasks.job-types=approval", TaskType.EXTERNAL, "user-task-type")).isNull()
+  }
+
   @Test
   fun `with a delivery of service tasks of the application's own there is no stream, and that delivery hears of the subscriptions`() {
     val heard = mutableListOf<TaskSubscriptionHandle>()

@@ -226,7 +226,7 @@ setting of a mapper:
 |---|---|---|
 | a `LocalDate` or `Instant` | written as an ISO text | refused with an `IllegalArgumentException`, until the mapper has the module for `java.time` |
 | an enum with a `toString` of its own | written with `toString` | written with its name |
-| a text of a variable that is read | up to 100 million characters | up to 20 million characters; any length with the client's own mapper |
+| a text of a variable that is read | up to the limit of Jackson, 100 million characters since 3.1 | up to 20 million characters; any length with the client's own mapper |
 
 *The order and the second converter were decided by the pipeline on 2026-12-30 in the owners' place.* `ZenBpmAutoConfigurationTest` and `VariablesConvertersTest` hold this.
 
@@ -777,10 +777,16 @@ the same.
 `SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits for the handlers that run and for the commands that are under way, and closes the stream last. A handler
 that is running can still complete its task. It need not wait for the answer: without the second wait, a task whose completion was on its way went to another application instance (tried on 2026-12-30, `ServiceTaskDeliveryIT`). The adapter's own calls count as well, a failure after a handler threw and a hand-back.
 
-**All waits share one time, `service-tasks.shutdown-grace`,** the one for a look at the user tasks included. What still runs then goes on without its lock. With the five seconds the commands have when the context closes (decision 47), the adapter holds the end of an application for the grace and six seconds at the most, so with the
-default for less than the 30 seconds Kubernetes gives a pod.
+**All waits share one time, `service-tasks.shutdown-grace`,** the one for a look at the user tasks included. What still runs then goes on without its lock. With the five seconds the commands have when the context closes (decision 47), one second at the most to interrupt them, and one second at the most for the connection
+of the stream, the adapter holds the end of an application for the grace and about seven seconds, so with the default for less than the 30 seconds Kubernetes gives a pod.
 
-**It may come without a start, or not at all.** When a participant fails before `RUNNING`, `STOPPING` comes alone. When the application fails before its lifecycle begins, Spring only closes the beans, and they end everything themselves.
+**The time of a web server comes on top.** The lifecycle stops before the web server, whose graceful end begins only when the deliveries have ended, takes requests until then, and has `spring.lifecycle.timeout-per-shutdown-phase`, 30 seconds, for itself. So an application with long requests lowers one of the
+two times or raises the one after which it is killed. The adapter cannot shorten this: which of the two matters more is for the application to say.
+
+**It may come without a start, or not at all.** After a start that failed, version 2026.11.2 of the lifecycle, which the starter brings, sends nothing: Spring only closes the beans, and they end everything themselves. The version after it sends `STOPPING` alone. Both work
+(`DeliveryLifecycleIT`, "a start that fails before RUNNING leaves nothing behind", and `ZenBpmDeliveryLifecycleTest`, "a stop can come without a start, and a start after it delivers nothing"). An application should not rely on `STOPPING` for what has to happen after a failed start.
+
+**A delivery of user tasks of the application's own** (a `RefreshableDelivery` bean) that is `AutoCloseable` is closed at `STOPPING`, because that tells a look that runs to call no further handler, and by Spring once more when the context closes. Its second `close()` must do nothing.
 
 **The adapter keeps an application alive while it delivers something to it,** with one thread that is no daemon, from `RUNNING` to `STOPPING`. All its other threads are daemons, and a worker without a web server would end right after its start. The Camunda 8 client has such threads as well. With `CUSTOM` for service tasks
 and `CUSTOM` or `DISABLED` for user tasks, whoever delivers has to see to that; `spring.main.keep-alive=true` does it.
@@ -795,7 +801,8 @@ delivery: a failure without that name would spend a retry of whoever has the tas
 
 An unsubscription has the same effect on what was not started: a job whose handler was not called yet goes back.
 
-*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the wait for commands, the one grace, the time between two looks, and the thread that keeps the application alive.*
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the wait for commands, the one grace, the time between two looks, and the thread that keeps the application alive.
+Until then this entry had the core only, and its stop waited for handlers and not for commands. The rest of what it said still holds.*
 
 `SubscribingServiceTaskDeliveryTest`, `JobLockKeeperTest`, `ServiceTaskDeliveryIT` ("a task that was open when the application stopped goes to the next one at once") and `ServiceTaskLockIT` ("an
 unsubscription alone keeps the lock of an open task") hold this for the core. In the starter `DeliveryLifecycleIT`, `DeliveryStopIT`, `KeepAliveIT`, `ZenBpmDeliveryLifecycleTest` and `ScheduledUserTaskDeliveryTest` do.
@@ -807,13 +814,20 @@ unsubscription alone keeps the lock of an open task") hold this for the core. In
 **The start waits for the engine** for up to `engine.startup-wait`, by asking `GET /system/health/ready` every two seconds. When a cluster or a compose file starts, engine and application come up together, and without the wait the first deployment or start of the application would fail. It waits with every delivery
 strategy, since an application may send commands without having tasks. A line in the log says when the wait begins, and one every ten seconds what the last answer was, so that it does not look like a hang.
 
+The time limits when the last question begins, and not how long its answer takes. So a start that fails can take `engine.request-timeout` longer than `engine.startup-wait`, and an engine that is ready with this last answer is taken.
+
 **When the time is over, the start fails,** with the address, the last answer and the properties to look at as the last lines of the log. An application that ran on would look healthy to whoever started it, and could do nothing. An answer that no repetition changes ends the wait at once, for example a `404` from something that is
 no ZenBPM. `PT0S` asks once. An application that has to start without an engine, in a test for example, leaves the adapter switched off.
+There is no API then, and whoever injects one brings a replacement.
+
+**Spring Boot's own `liveness` is down during the wait,** and so is `readiness`: the lifecycle begins with `ApplicationStartedEvent`, when the web server runs already and just before Spring Boot calls the application live. A liveness probe with the usual numbers restarts a pod after
+half a minute, before the wait is over and its message is written. So an application in Kubernetes has a startup probe that allows for more than `engine.startup-wait`.
 
 **It comes right before the phase `INFRASTRUCTURE_READY`,** at the number below it. Participants of one phase run in the order they were registered in, and the beans of an application register before those of an auto-configuration. An application that deploys its processes at
 `INFRASTRUCTURE_READY` would do so before the wait.
 
-**An application that is closed while it waits** gives the wait up. Spring does not stop a lifecycle that is still starting, it only closes the beans, and the start would go on asking until its time is over.
+**An application that is closed while it waits** gives the wait up. Spring does not stop a lifecycle that is still starting, it only closes the beans, and the start would go on asking until its time is over. It ends as well when the engine
+says just then that it is ready, so that the start does not go on in a context that is closing.
 
 **The health contributor `zenbpm`** is there when the application has Spring Boot's health, which comes with the actuator. It is up when the engine answers that it is ready. That something answers is not enough: an engine without a leader answers `503` and takes no call; its reasons are among the details. One question is one
 request, which takes `engine.request-timeout` at most. Whoever asks for the health with less patience than these ten seconds shortens it.

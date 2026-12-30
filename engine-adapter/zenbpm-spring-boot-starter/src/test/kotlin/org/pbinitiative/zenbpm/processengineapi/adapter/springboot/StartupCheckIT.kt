@@ -12,6 +12,8 @@ import dev.bpmcrafters.processengineapi.lifecycle.ProcessApplicationPhase
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
@@ -75,22 +77,24 @@ internal class StartupCheckIT {
     assertThat(failure).hasMessageContaining("http://localhost:1")
     assertThat(output.all.substringAfter("APPLICATION FAILED TO START"))
       .contains("http://localhost:1", "'${adapterProperty("engine.rest-address")}'", "'${adapterProperty("engine.startup-wait")}'")
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 
   /** The start is on a thread of its own here. Nobody else would end it before its time is over. */
-  @Test
-  fun `an application can be closed while it waits`(output: CapturedOutput) {
+  @ParameterizedTest
+  @ValueSource(longs = [0, 300])
+  fun `an application can be closed while it waits, while it asks as well as between two questions`(later: Long, output: CapturedOutput) {
     val context = CompletableFuture<ConfigurableApplicationContext>()
     val application = starting("engine.rest-address=http://localhost:1", "engine.startup-wait=1h") { context.complete(this) }
     eventually { "PROCESS-ENGINE-ZENBPM-012" in output.all }
 
+    Thread.sleep(later)
     val closing = thread { context.get().close() }
 
     closing.join(TimeUnit.SECONDS.toMillis(30))
     assertThat(closing.isAlive).isFalse()
     assertThat(application.failure()).hasStackTraceContaining("because the application ends")
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 
   @Test

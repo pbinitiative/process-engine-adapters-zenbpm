@@ -18,9 +18,11 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.RefreshableDelivery
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.SubscribingServiceTaskDelivery
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
 
 /** What is started and stopped, and how often. What that means for tasks is tested on the engine. */
@@ -46,7 +48,26 @@ class ZenBpmDeliveryLifecycleTest {
     verify(serviceTasks, times(1)).start()
     verify(serviceTasks, times(1)).close()
     assertThat(looks).hasValue(1)
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
+  }
+
+  /** The wait for the handlers of service tasks may take the whole grace. */
+  @Test
+  fun `no further user task is looked for while the stop waits for service tasks`() {
+    var userTasksStopped = false
+    val stoppedBefore = CompletableFuture<Boolean>()
+    whenever(serviceTasks.close()).then { stoppedBefore.complete(userTasksStopped) }
+    val deliveries = deliveries(object : RefreshableDelivery, AutoCloseable {
+      override fun refresh() = Unit
+      override fun close() {
+        userTasksStopped = true
+      }
+    })
+    deliveries.start()
+
+    deliveries.close()
+
+    assertThat(stoppedBefore).isCompletedWithValue(true)
   }
 
   @Test
@@ -58,7 +79,7 @@ class ZenBpmDeliveryLifecycleTest {
 
     verify(serviceTasks).close()
     verify(serviceTasks, never()).start()
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 
   @Test
@@ -72,7 +93,7 @@ class ZenBpmDeliveryLifecycleTest {
     assertThatThrownBy { deliveries.close() }.hasMessage("no")
 
     verify(serviceTasks).close()
-    eventually { threadsOfTheAdapter().isEmpty() }
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 
   /** With `CUSTOM` a bean of such a type is the application's own business, and it is told when to look by the application. */

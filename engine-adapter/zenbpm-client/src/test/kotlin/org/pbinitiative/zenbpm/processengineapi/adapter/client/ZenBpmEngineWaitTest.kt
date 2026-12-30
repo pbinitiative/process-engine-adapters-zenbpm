@@ -10,10 +10,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.mock
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.LocalEngine.Companion.answering
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -118,6 +121,74 @@ internal class ZenBpmEngineWaitTest {
         assertThat(waiting { wait.cancel() }).isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
         // Also when it begins only then.
         assertThat(waiting { }).isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
+      }
+    }
+  }
+
+  /** The engine is ready each time, so without the end of the application the wait would succeed. */
+  @Test
+  fun `an application that ends does not go on with its start, also when the engine is ready`() {
+    readyAfter(0).use { engine ->
+      engine.wait { wait ->
+        wait.cancel()
+        assertThatThrownBy { wait.awaitReady(Duration.ofMinutes(5)) }.isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
+      }
+      assertThat(engine.requests).isEmpty()
+    }
+
+    val asked = CountDownLatch(1)
+    val answer = CountDownLatch(1)
+    LocalEngine {
+      asked.countDown()
+      answer.await()
+      answering(200, "{}")(it)
+    }.use { engine ->
+      engine.wait { wait ->
+        val outcome = CompletableFuture<Throwable?>()
+        thread { outcome.complete(runCatching { wait.awaitReady(Duration.ofMinutes(5)) }.exceptionOrNull()) }
+        asked.await()
+        wait.cancel()
+        answer.countDown()
+        assertThat(outcome.get(30, TimeUnit.SECONDS)).isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
+      }
+      assertThat(engine.requests).hasSize(1)
+    }
+  }
+
+  /** As Spring does it: the client is closed right after the wait was given up. */
+  @Test
+  fun `a client that is closed because the application ends is no failure of its own`() {
+    LocalEngine(notReady).use { engine ->
+      engine.withClient { client ->
+        val wait = ZenBpmEngineWait(client, engine.address, askEvery = Duration.ofHours(1), logEvery = Duration.ofHours(1), testedCommit = COMMIT)
+        val outcome = CompletableFuture<Throwable?>()
+        val waiting = thread { outcome.complete(runCatching { wait.awaitReady(Duration.ofMinutes(5)) }.exceptionOrNull()) }
+        while (waiting.state != Thread.State.TIMED_WAITING || engine.requests.isEmpty()) Thread.sleep(10)
+        wait.cancel()
+        client.close()
+        assertThat(outcome.get(30, TimeUnit.SECONDS)).isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
+          .hasMessageContaining("not ready: no leader")
+      }
+    }
+
+    // In the moment between the look at the end and the question.
+    lateinit var wait: ZenBpmEngineWait
+    val closed = mock<ZenBpmRestClient> {
+      on { ready() } doAnswer {
+        wait.cancel()
+        error("closed")
+      }
+    }
+    wait = ZenBpmEngineWait(closed, "nowhere")
+    assertThatThrownBy { wait.awaitReady(Duration.ofMinutes(5)) }.isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("because the application ends")
+  }
+
+  @Test
+  fun `a client that is closed while nobody gave the wait up is not taken for the end of the application`() {
+    LocalEngine(notReady).use { engine ->
+      engine.withClient { client ->
+        client.close()
+        assertThatThrownBy { ZenBpmEngineWait(client, engine.address).awaitReady(Duration.ofMinutes(5)) }.isInstanceOf(IllegalStateException::class.java)
       }
     }
   }

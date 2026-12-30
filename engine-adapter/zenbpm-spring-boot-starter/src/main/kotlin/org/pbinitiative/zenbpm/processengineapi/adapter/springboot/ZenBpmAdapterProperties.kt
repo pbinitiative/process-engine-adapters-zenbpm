@@ -88,7 +88,8 @@ class ZenBpmAdapterProperties(
    * @property retryTimeoutInSeconds the pause after a failure that names none. Without it the `retryBackoff` of the model decides.
    * @property unmatchedMaxBackoff the longest pause of a job that no subscription accepts
    * @property shutdownGrace how long the stop of the application waits for handlers that still run and for commands about service tasks that are under way. The adapter can hold the end
-   *   of the application for six seconds more. Keep the sum below the time after which the application is killed, which in Kubernetes is 30 seconds.
+   *   of the application for seven seconds more. A web server ends after that, with a time of its own (`spring.lifecycle.timeout-per-shutdown-phase`). Keep the sum below the time after
+   *   which the application is killed, which in Kubernetes is 30 seconds.
    */
   class ServiceTasks(
     deliveryStrategy: ServiceTaskDeliveryStrategy? = null,

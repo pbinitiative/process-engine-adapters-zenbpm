@@ -150,6 +150,6 @@ internal class DeliveryStopIT {
     application.close()
 
     assertThat(done.count).isZero()
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 }

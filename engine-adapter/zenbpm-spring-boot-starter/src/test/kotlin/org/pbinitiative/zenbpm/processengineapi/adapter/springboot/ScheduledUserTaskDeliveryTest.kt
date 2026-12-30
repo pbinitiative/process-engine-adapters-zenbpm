@@ -97,6 +97,6 @@ class ScheduledUserTaskDeliveryTest {
     scheduled.awaitEnd(Duration.ofSeconds(10))
 
     assertThat(looks).hasSize(1)
-    assertThat(Thread.getAllStackTraces().keys.map { it.name }).doesNotContain("zenbpm-user-tasks")
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 }

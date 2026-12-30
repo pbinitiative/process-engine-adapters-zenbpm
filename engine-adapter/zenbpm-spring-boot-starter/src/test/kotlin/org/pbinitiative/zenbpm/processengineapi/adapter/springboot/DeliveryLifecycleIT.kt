@@ -90,7 +90,7 @@ internal class DeliveryLifecycleIT {
   }
 
   @Test
-  fun `the lifecycle stops the deliveries, and nothing goes on after that`() {
+  fun `the lifecycle stops the deliveries at STOPPING, and nothing goes on after that`() {
     val service = waiting("service-task")
     val user = waiting("user-task")
     val shared = ZenBpmEngineContainer.shared()
@@ -105,16 +105,21 @@ internal class DeliveryLifecycleIT {
       subscriptions.subscribe(TaskType.USER, null, tasks)
       assertThat(it.getBean(ZenBpmJobStream::class.java).state).isEqualTo(JobStreamState.NotOpened)
 
+      val stream = it.getBean(ZenBpmJobStream::class.java)
+      val states = mutableListOf<JobStreamState>()
+      // The last moment before STOPPING, and the first one after it.
+      for (phase in listOf(ProcessApplicationPhase.STOPPING - 1, ProcessApplicationPhase.STOPPING + 1)) lifecycle.at(phase) { states += stream.state }
+
       lifecycle.transitionTo(ProcessApplicationPhase.RUNNING, TaskSubscriptionRegistrationContext(subscriptions))
       eventually { tasks.all.size == 2 }
       lifecycle.transitionTo(ProcessApplicationPhase.STOPPED)
 
-      assertThat(it.getBean(ZenBpmJobStream::class.java).state).isEqualTo(JobStreamState.Closed)
-      assertThat(threadsOfTheAdapter()).isEmpty()
+      assertThat(states).containsExactly(JobStreamState.Connected, JobStreamState.Closed)
+      assertThatNoThreadOfTheAdapterIsLeft()
       listOf(service, user).forEach { model -> client.startInstance(model.id) }
       Thread.sleep(2500)
       assertThat(tasks.all).hasSize(2)
-      assertThat(threadsOfTheAdapter()).isEmpty()
+      assertThatNoThreadOfTheAdapterIsLeft()
     }
   }
 
@@ -147,7 +152,7 @@ internal class DeliveryLifecycleIT {
     }.hasStackTraceContaining("not today")
 
     assertThat(tasks.all).hasSize(1)
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 
   /** Then `STOPPING` comes without `RUNNING`, or not at all. */
@@ -158,6 +163,6 @@ internal class DeliveryLifecycleIT {
       ApplicationOfTheTest.start { subscribing(way) { error("not today") } }
     }.hasStackTraceContaining("not today")
 
-    assertThat(threadsOfTheAdapter()).isEmpty()
+    assertThatNoThreadOfTheAdapterIsLeft()
   }
 }

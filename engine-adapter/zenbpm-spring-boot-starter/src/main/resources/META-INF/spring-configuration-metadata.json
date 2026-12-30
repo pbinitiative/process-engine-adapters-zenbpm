@@ -143,7 +143,7 @@
     {
       "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.shutdown-grace",
       "type": "java.time.Duration",
-      "description": "How long the stop of the application waits for handlers that still run and for commands about service tasks that are under way. The adapter can hold the end of the application for six seconds more. Keep the sum below the time after which the application is killed, which in Kubernetes is 30 seconds.",
+      "description": "How long the stop of the application waits for handlers that still run and for commands about service tasks that are under way. The adapter can hold the end of the application for seven seconds more. A web server ends after that, with a time of its own (`spring.lifecycle.timeout-per-shutdown-phase`). Keep the sum below the time after which the application is killed, which in Kubernetes is 30 seconds.",
       "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
       "defaultValue": "20s"
     },

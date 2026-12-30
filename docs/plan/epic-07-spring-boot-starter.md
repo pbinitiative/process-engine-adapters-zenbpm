@@ -10,7 +10,7 @@ delivers nothing before `RUNNING`, and closes the stream at `STOPPING`.
 
 - exposes all API beans: `ZenBpmAutoConfigurationTest`, "every API is there once, under a name like those of the other adapters". The evaluation of decisions follows in S9.1.2. `TaskObserversIT` uses them on the engine.
 - delivers nothing before `RUNNING`: `DeliveryLifecycleIT`, "tasks that wait already are delivered at RUNNING and not before, however the application subscribes"
-- closes the stream at `STOPPING`: `DeliveryLifecycleIT`, "the lifecycle stops the deliveries, and nothing goes on after that", and `DeliveryStopIT` for what still runs then
+- closes the stream at `STOPPING`: `DeliveryLifecycleIT`, "the lifecycle stops the deliveries at STOPPING, and nothing goes on after that", and `DeliveryStopIT` for what still runs then
 
 **Contract references.** D30, D32, D34, D39. [Architecture 01, section 7](../architecture/01-architecture.md) for the
 properties.
@@ -168,3 +168,36 @@ as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM`
 
 **Evidence.** In the client `ZenBpmEngineWaitTest` (19 tests) and, on the engine, `ZenBpmEngineWaitIT` (1). In the starter `ZenBpmHealthIndicatorTest` (6) and, on the engine, `StartupCheckIT` (4: an engine that comes later, none at all, an application that is closed while it waits, lazy initialisation), `ZenBpmHealthIT` (3: an engine that stops and
 returns, REST without gRPC, a paused context) and `WithoutOptionalJarsIT` (1: a JVM without Jackson 3 and Spring Boot's health). 21 mutants, all killed; the one that made the last pause too long lived until a test asked for a time shorter than the pause.
+
+## Answers to the reviews of E07, 2026-12-30
+
+Three independent reviews, all complete, no blocker: fourteen distinct findings, all valid. Six changed code, a test or the build, and eight are answered in the documents.
+
+**Changed in the code**
+
+- *An application that was closed while it waited for the engine could go on.* Spring closes the beans while the start still runs. The wait then asked a client that was closed, and its `IllegalStateException` hid the reason; or the engine answered just then that it is ready, and the start went on in a context that was closing.
+  The wait looks before and after every question whether it is still wanted. `ZenBpmEngineWaitTest` ("an application that ends does not go on with its start, also when the engine is ready"; "a client that is closed because the application ends is no failure of its own"; "a client that is closed while nobody gave
+  the wait up is not taken for the end of the application"). `StartupCheckIT` closes the application during a question as well as between two.
+- *The time a stop can take left out the connection of the stream,* which had five seconds of its own. It has one now, and the texts say grace and seven seconds instead of six (decision 30). No test reaches that wait: in a run of a reviewer with a network that swallowed everything, the stop did not need it.
+
+**Changed in tests and in the build**
+
+- *Three tests of `ZenBpmAdapterPropertiesTest` never ran.* A test method that returns a value is no test for JUnit, which only warns. They run now and pass, 29 instead of 26. The build fails in every module on a test that JUnit leaves out (`junit.platform.discovery.issue.severity.critical` in the root POM);
+  it named exactly these three, and no other module has one.
+- *Tests looked for threads of the adapter right after a stop,* while a thread that was told to end may take a moment. They wait for it.
+- New tests for what was right and held by nothing: the stream is connected right before `STOPPING` and closed right after it (`DeliveryLifecycleIT`); no user task is looked for while the stop waits for service tasks (`ZenBpmDeliveryLifecycleTest`); `user-tasks.delivery-strategy` and `user-tasks.job-types` reach
+  the subscription API (`ZenBpmAutoConfigurationTest`).
+
+**Answered in the documents**
+
+- After a start that failed, the version of the lifecycle the starter brings sends no `STOPPING`; the entry said it does. The adapter ends everything either way (decision 30).
+- A web server ends only after the adapter, with a time of its own on top of the grace, so the default does not fit the 30 seconds of Kubernetes for every application (decision 30, README).
+- Spring Boot's `liveness` is down while the start waits for the engine. A pod needs a startup probe (decision 48, README).
+- `engine.startup-wait` limits when the last question begins, and an engine that is ready with that answer is taken. This stays, and decision 48 says it.
+- With `enabled=false` there is no API, so a test has to bring those the application injects (decision 48, README).
+- A `RefreshableDelivery` of the application's own is closed at `STOPPING` and once more by Spring. This stays, because only `close()` tells a look that runs to stop, and the interface asks for a second `close()` that does nothing (decision 30).
+- Decision 30 was extended in place. What it said about the stop still holds, so it is not superseded, and it now says what it contained before. The limit for texts in decision 31 names the version of Jackson it belongs to.
+
+Eight mutants of the fixes, all killed.
+
+**Build** with the fixes, on four cores: `./mvnw clean verify` green, 888 unit tests and 275 engine tests, none skipped.
