@@ -73,7 +73,7 @@ is spread over two jars.
 | Class | Implements | Engine calls |
 |---|---|---|
 | `EngineCommands` | | none of its own; runs the commands of every API in their execution mode, hands them the client with its repetition, and turns a failure into a failed future (D39, D41) |
-| `StartProcessApiImpl` | `StartProcessApi` | `POST /process-instances`; at an element `GET /process-definitions` and `POST /modify/start-process-instance` (D23); by message `POST /messages`, planned |
+| `StartProcessApiImpl` | `StartProcessApi` | `POST /process-instances`; at an element `GET /process-definitions` and `POST /modify/start-process-instance` (D23); by message `POST /messages` (D38) |
 | `CorrelationApiImpl` | `CorrelationApi` | `POST /messages` |
 | `SignalApiImpl` | `SignalApi` | none; refuses (D26) |
 | `DeploymentApiImpl` | `DeploymentApi` | `POST /process-definitions`, `POST /dmn-resource-definitions` |

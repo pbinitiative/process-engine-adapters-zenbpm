@@ -83,7 +83,7 @@ start; an answer without an outcome taken for success, an unknown outcome for a 
 
 ### S5.2.1 Start by message
 
-- [ ] **Depends on:** S5.1.1.
+- [x] **Depends on:** S5.1.1.
 
 **Instructions**
 
@@ -100,6 +100,18 @@ start; an answer without an outcome taken for success, an unknown outcome for a 
 **Note from E03, 2026-12-29.** `StartProcessApiImpl` refuses `StartProcessByMessageCmd` as an unsupported command until this story. `businessKey` is in its
 `getSupportedRestrictions()`, which is one set for all starts, so this start has to refuse it as `ensureNoBusinessKey` does; the text there names the
 element. `inDoubtAt(404, 500)` in the package `command` adds that an instance may exist (gap 25).
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *A `404` is `ZenBpmException.NotWaiting`* and not the "permanent error" of instruction 2. It says more and is not repeated either. Its text and that of a `500` are those of a correlation, since an instance that waits
+  without a key can take this message as well: "An instance may exist" would hide that.
+- *`processDefinitionKey` stays in the supported set,* as in the Camunda 8 adapter, although it selects nothing here. The other option was to refuse it for this command. Decision 22 says so, and a note for the reference page.
+- *A `404` while a new version is deployed is not rare* (the Orchestrator's trial of 2026-12-30: 98 of 320). Decision 38, and a note for the reference page.
+- *New gap 35:* one process per message name. Decision 28 has a sentence for it.
+- *The start of an instance that fails for another reason than an error of its step,* as a correlation key that is no string, is answered `500` too. So no failed instance is returned as started, as far as was seen.
+
+**Evidence.** `StartProcessApiIT` (8 more tests), `StartProcessApiImplTest` (5 more), `DeploymentApiIT` (2 more). Gaps 8, 29 and 35 are measured, and 25 for a start by message. 9 mutants, all killed: an empty key instead of
+none; the payload not sent, or asked for in each attempt; a business key lost; a window for starts; `404` or `500` not in doubt; a message start at an element accepted; one of fifty starts answered and not made.
 
 ### S5.2.2 Return the started instance
 

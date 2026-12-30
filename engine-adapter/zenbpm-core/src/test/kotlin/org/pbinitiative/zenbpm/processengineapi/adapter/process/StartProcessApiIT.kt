@@ -12,12 +12,15 @@ import dev.bpmcrafters.processengineapi.process.ProcessInformation
 import dev.bpmcrafters.processengineapi.process.StartProcessApi
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionAtElementCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
+import dev.bpmcrafters.processengineapi.process.StartProcessByMessageCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessCommand
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
@@ -30,6 +33,8 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -241,6 +246,106 @@ internal class StartProcessApiIT {
     assertThat(failure(StartProcessByDefinitionCmd(process.id)).status).isEqualTo(409)
 
     assertThat(instances(process)).isEmpty()
+  }
+
+  @Test
+  fun `a message starts an instance of the process that begins with it`() {
+    val process = deployed("started-by-message")
+
+    val started = api.startProcess(StartProcessByMessageCmd(process.id, mapOf("order" to 1))).get(1, TimeUnit.MINUTES)
+
+    assertThat(instances(process).map { "${it.key}" }).containsExactly(started.instanceId)
+    assertThat(instance(started)?.activeElementInstances?.map { it.elementId }).containsExactly("task")
+    assertThat(started.meta).isEqualTo(mapOf("processInstanceId" to started.instanceId))
+  }
+
+  @Test
+  fun `a message no process begins with fails the future`() {
+    val process = deployed("waits-for-message")
+
+    val failure = messageFailure(StartProcessByMessageCmd(process.id))
+
+    assertThat(failure).isInstanceOf(ZenBpmException.NotWaiting::class.java).hasMessageContaining("The message '${process.id}' may have had an effect all the same")
+    assertThat(instances(process)).isEmpty()
+  }
+
+  @Test
+  fun `a business key is refused at a start by message`() {
+    val process = deployed("started-by-message")
+    val command = StartProcessByMessageCmd(process.id, emptyMap(), mapOf(CommonRestrictions.BUSINESS_KEY to "42"))
+
+    assertThatThrownBy { api.startProcess(command) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("business key")
+
+    assertThat(instances(process)).isEmpty()
+  }
+
+  /** The names of a process and a tenant change nothing: whoever begins with the message is started. */
+  @Test
+  fun `a start by message starts the process with the message, whatever process the restriction names`() {
+    val process = deployed("started-by-message")
+    val another = deployed("service-task")
+    val restrictions = mapOf(CommonRestrictions.PROCESS_DEFINITION_KEY to another.id, CommonRestrictions.TENANT_ID to "tenant")
+
+    api.startProcess(StartProcessByMessageCmd(process.id, emptyMap(), restrictions)).get(1, TimeUnit.MINUTES)
+
+    assertThat(instances(process)).hasSize(1)
+    assertThat(instances(another)).isEmpty()
+  }
+
+  @ParameterizedTest
+  @CsvSource("call,404", "nowhere,500")
+  fun `an instance a message starts and whose first step fails fails the future, though it exists`(way: String, status: Int) {
+    val process = deployed("fails-after-start")
+
+    val failure = messageFailure(StartProcessByMessageCmd(process.id, mapOf("way" to way)))
+
+    assertThat(failure.status).isEqualTo(status)
+    assertThat(failure).hasMessageContaining("may have had an effect all the same")
+    assertThat(instances(process).map { it.state }).containsExactly(ProcessInstanceState.FAILED)
+  }
+
+  /** v1.11.0 of the engine answered some of them with 201 and started nothing. */
+  @Test
+  fun `fifty starts of one message at the same moment start fifty instances`() {
+    val process = deployed("started-by-message")
+
+    val starts = simultaneously(50) { api.startProcess(StartProcessByMessageCmd(process.id, mapOf("order" to it))).get(1, TimeUnit.MINUTES) }
+
+    assertThat(starts).allMatch { it.isSuccess }
+    assertThat(instances(process).map { it.variables }).containsExactlyInAnyOrderElementsOf(List(50) { mapOf("order" to it) })
+  }
+
+  @Test
+  fun `a start by message whose answer is lost has started one instance, and is not repeated`() {
+    val process = deployed("started-by-message")
+
+    relayed(Duration.ofSeconds(1)) { relay, behindRelay ->
+      relay.swallowAnswers(true)
+
+      assertThatThrownBy { StartProcessApiImpl(behindRelay.commands).startProcess(StartProcessByMessageCmd(process.id)).get(1, TimeUnit.MINUTES) }
+        .cause()
+        .isInstanceOf(ZenBpmException.OutcomeUnknown::class.java)
+    }
+
+    assertThat(instances(process)).hasSize(1)
+  }
+
+  private fun messageFailure(command: StartProcessByMessageCmd): ZenBpmException {
+    val future = api.startProcess(command)
+    assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException::class.java)
+    return future.exceptionNow() as ZenBpmException
+  }
+
+  /** Runs [work] on a thread for each number, none of which begins before all are there. */
+  private fun <T> simultaneously(times: Int, work: (Int) -> T): List<Result<T>> = Executors.newVirtualThreadPerTaskExecutor().use { threads ->
+    val ready = CountDownLatch(times)
+    List(times) { number ->
+      threads.submit<Result<T>> {
+        ready.countDown()
+        ready.await()
+        runCatching { work(number) }
+      }
+    }.map { it.get() }
   }
 
   private fun archived(): TestModel = TestModel.bpmn("service-task").also {

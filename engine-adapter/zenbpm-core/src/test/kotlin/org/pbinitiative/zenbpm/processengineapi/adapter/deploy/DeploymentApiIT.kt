@@ -15,7 +15,11 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.resource
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
@@ -165,6 +169,41 @@ internal class DeploymentApiIT {
     assertThat(engine.client.startInstance("${process.id}-partner").activeElementInstances?.map { it.elementId }).containsExactly("task")
   }
 
+  /** The definition is there and can be started, but its message never reaches it. Camunda 8 would start an instance of each. */
+  @Test
+  fun `a second process that begins with the same message is stored and answered 500, and the message starts the first one alone`() {
+    val first = TestModel.bpmn("started-by-message")
+    val second = TestModel.bpmn("started-by-message").let { it.with("name=\"${it.id}\"", "name=\"${first.id}\"") }
+    api.deploy(bundle(first)).get()
+
+    // Deploying it once more does not help.
+    repeat(2) { assertStoredAndRefused(second) }
+    val started = List(3) { engine.client.publishMessage(first.id) }
+
+    assertThat(versions(second)).hasSize(1)
+    assertThat(started).allMatch { it.outcome == MessageOutcome.STARTED }
+    assertThat(instances(first).map { it.key }).containsExactlyInAnyOrderElementsOf(started.map { it.processInstanceKey })
+    assertThat(instances(second)).isEmpty()
+    assertThat(engine.client.startInstance(second.id).state).isEqualTo(ProcessInstanceState.ACTIVE)
+  }
+
+  @Test
+  fun `a process that begins with a message an instance waits for without a key is stored and answered 500`() {
+    val waiting = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
+    api.deploy(bundle(waiting)).get()
+    engine.client.startInstance(waiting.id)
+
+    assertStoredAndRefused(TestModel.bpmn("started-by-message").let { it.with("name=\"${it.id}\"", "name=\"${waiting.id}\"") })
+  }
+
+  private fun assertStoredAndRefused(process: TestModel) {
+    assertThatThrownBy { api.deploy(bundle(process)).get() }
+      .cause()
+      .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(500) }
+      .hasMessageContaining("'${process.id}.bpmn' may be deployed all the same")
+    assertThat(versions(process)).hasSize(1)
+  }
+
   @Test
   fun `a deployment whose answer is lost is repeated, and there is one version`() {
     TcpRelay.to(ZenBpmEngineContainer.shared().restAddress.removePrefix("http://")).use { relay ->
@@ -182,6 +221,8 @@ internal class DeploymentApiIT {
       }
     }
   }
+
+  private fun instances(process: TestModel): List<ProcessInstanceRef> = engine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
   private fun listed(process: TestModel): String = engine.requests.get("/v1/process-definitions?bpmnProcessId=${process.id}").body()
 

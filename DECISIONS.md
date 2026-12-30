@@ -342,6 +342,9 @@ election a deployment is usually sent more than once. The repetition finds the v
 whose answer is lost is repeated, and there is one version"). Only when somebody else deployed a newer version of the same process within those seconds does it put
 the older one on top again, and only without a version tag. A shorter time would make that rarer and give up on elections, so there is none.
 
+A `500` can leave a definition behind too: a second process that begins with a message somebody else holds is stored and can be started by definition,
+but its message never reaches it (gap 35). The text "may be deployed all the same" is right for it, and deploying it again changes nothing.
+
 ### 46. A file with more than one process is refused
 
 *Decided by the pipeline on 2026-12-29 in the owners' place; no question was open for it.*
@@ -370,8 +373,11 @@ restriction `processDefinitionKey` is accepted and ignored, as in the Camunda 8 
 the meta holds `processDefinitionId` (the key of the definition), `processDefinitionKey` (the `bpmnProcessId`) and `processInstanceId`.
 
 The engine takes a business key only at a start by definition (gap 29). A start at an element with the restriction `businessKey` is refused,
-because the key would be lost without an error and a subscription restricted to it would never match. *Planned:* the same for a start by
-message.
+because the key would be lost without an error and a subscription restricted to it would never match. The same holds for a start by message.
+
+`processDefinitionKey` is less harmless at a start by message, where the command names no process: a caller may mean "start this one", and the engine
+starts whichever process holds the message (decision 38). It is accepted all the same, as in the Camunda 8 adapter, and the reference page is to say
+that it selects nothing.
 
 A start can be answered with an instance in state `failed`, for example when its first step raised an incident. The future completes, because
 the instance exists, and the adapter logs a warning that names the instance and the process, and none of the application's data.
@@ -415,6 +421,25 @@ case is refused: a subscription that names both restrictions, which contradict e
 
 The price is that nothing separates tenants. An application that passes different tenants shares definitions, instances and tasks among them
 and is not told. The reference page will say so. The adapter owner chose to ignore a tenant silently on 2026-12-28 (answer to question 16).
+
+### 38. A start by message returns the instance the engine's answer names
+
+`StartProcessByMessageCmd` is sent as `POST /messages` without a correlation key, and the `processInstanceKey` of the answer becomes `instanceId`. The adapter adds no
+variable to the payload and makes no second call, so the meta holds `processInstanceId` only: the answer names no definition. This replaces decision 24 of the draft,
+which looked the instance up by a variable of its own, before that was built.
+
+Publications of one name are sent in parallel, because the engine starts an instance for each of them (gap 8, closed at the pin). None is repeated, except while no
+connection can be opened (decision 7).
+
+**A `404` or a `500` does not say that nothing was started.** It fails the future with the class the client gives it, `ZenBpmException.NotWaiting` or
+`ZenBpmException.Permanent`, and with the text of decision 25, which names the message and does not guess the cause. A `404` has several: no process begins with the
+message; a receive task that starts instances has its one active instance already; a new version of the process is being deployed at that moment; or an instance was
+created and its first step failed (gap 25). The third is not rare. With eight publishers and thirty versions deployed in a row, 98 of 320 messages were answered `404`
+(tried on 2026-12-30), so a rolling update that deploys at startup will see it.
+
+An instance that was started and has failed is not returned here: its failure is the answer. A start by definition differs in that (decision 22).
+
+`StartProcessApiIT` and `StartProcessApiImplTest` hold this.
 
 ## Messages
 
