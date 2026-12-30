@@ -5,6 +5,16 @@
 **Done when.** A handler subscribed to a job type receives its tasks and can complete them with a payload, fail
 them with retries, and end them with a BPMN error; a task held open keeps its lock.
 
+*Met on 2026-12-30,* each part on the engine:
+
+- receives its tasks: `ServiceTaskDeliveryIT` and `ServiceTaskMatchingIT`
+- completes them with a payload: `ServiceTaskCompletionIT`, "the variables an output mapping names are in the instance, and no other name of the payload is"
+- fails them with retries: `ServiceTaskFailureIT`, "a failed task comes again after its pause, with one retry less"
+- ends them with a BPMN error: `ServiceTaskFailureIT`, "an error leaves by the event that catches it, which hands on the variables it maps"
+- keeps the lock of a task held open: `ServiceTaskLockIT`, "a task that is completed after three lock times is accepted, and was delivered once"
+
+The demo of milestone M2 is `ServiceTaskProcessIT`. It deploys and starts a process, completes its first task and ends the second with an error that is caught, through the interfaces of the API alone.
+
 **Contract references.** D5, D7, D8 to D16, D39, D40, D42. G4, G12 to G17, G21, G24, G26.
 
 **Model to follow.** `SubscribingServiceTaskDelivery.kt` and `C8ExternalServiceTaskCompletionApiImpl.kt` of the

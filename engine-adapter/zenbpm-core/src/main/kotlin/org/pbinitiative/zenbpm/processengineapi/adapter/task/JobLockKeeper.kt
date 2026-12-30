@@ -147,7 +147,8 @@ internal class JobLockKeeper(
   private fun untilHalfOf(delivery: OpenDelivery) = Duration.between(Instant.now(), delivery.lockEnd).dividedBy(2).coerceAtLeast(Duration.ZERO)
 
   /** Somebody who asks for a longer lock than the maximum gets it. */
-  private fun untilMaximumOf(delivery: OpenDelivery) = Duration.between(Instant.now(), delivery.receivedAt + maxOf(maxLockTime, delivery.lockTime)).coerceAtLeast(Duration.ZERO)
+  private fun untilMaximumOf(delivery: OpenDelivery) =
+    Duration.between(Instant.now(), delivery.receivedAt + maxOf(maxLockTime, delivery.lockTime)).coerceAtLeast(Duration.ZERO)
 
   private companion object {
     val SHORTEST_PAUSE: Duration = Duration.ofMillis(50)

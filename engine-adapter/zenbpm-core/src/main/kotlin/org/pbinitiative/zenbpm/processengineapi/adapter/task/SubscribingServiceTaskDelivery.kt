@@ -83,9 +83,11 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   }
 
   /**
-   * Ends the delivery for good, see decision 30 in the repository's DECISIONS.md: unsubscribes every job type, waits for the handlers that run, whose locks are still kept, and closes the stream last. A
-   * job that still waits for a thread is not started, and a handler that throws from now on does not fail its task. The engine delivers whatever is open to
-   * another application instance.
+   * Ends the delivery for good, see decision 30 in the repository's DECISIONS.md: unsubscribes every job type, waits for the handlers that
+   * run, whose locks are still kept, and closes the stream last.
+   *
+   * A job that still waits for a thread is not started, and a handler that throws from now on does not fail its task. The engine delivers
+   * whatever is open to another application instance.
    */
   override fun close() {
     if (stopping) return

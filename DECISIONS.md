@@ -619,7 +619,7 @@ runs or the job waits for a thread. With another `attempt` it is a new delivery.
 An answer to a call of an old delivery never ends the current one. A failure that is refused because a repeat was adopted just then is sent again with the token of that repeat.
 The engine may hand the next attempt out before it has answered the failure. Then the old delivery ends with `complete` when the application failed it, and the late answer changes nothing.
 
-The termination handler of the application runs on a thread of its own when the stream ended the task. What it throws is logged and changes nothing.
+The termination handler of the application runs on a thread of its own when the stream or the lock keeper ended the task. What it throws is logged and changes nothing.
 
 **The commands of the application** name a task by its id, so they find the delivery that is open when they are called.
 

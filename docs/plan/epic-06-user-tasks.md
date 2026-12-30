@@ -43,6 +43,9 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 delivery hears of subscriptions through `TaskSubscriptionListener`, and `ConcurrentSubscriptionRepository` serves both kinds. `JobEnricher` finds the owning instance for a job of either kind;
 hand the one of the service tasks over, so that both remember together. `toTaskInformation` in `TaskInformationExtensions.kt` is for a job of the stream; a `JobRef` needs one of its own, with the element
 instance key it already has.
+`OpenDeliveries` and `OpenDelivery` are about a job of the stream, with a lock and a token, and a user task has neither. What carries over is their rule: ending a task is one step that one caller wins, the
+winner calls the termination handler, `complete` means that the task ended as the application asked, and everything else is `delete` (decision 40). `ZenBpmServiceTaskCompletionApiImpl` has the look at the job
+after an answer `500`, which a user task needs as well.
 
 ### S6.1.2 Termination
 

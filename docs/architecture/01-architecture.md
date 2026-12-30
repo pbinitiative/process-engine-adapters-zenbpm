@@ -78,12 +78,13 @@ is spread over two jars.
 | `SignalApiImpl` | `SignalApi` | none; refuses (D26) |
 | `DeploymentApiImpl` | `DeploymentApi` | `POST /process-definitions`, `POST /dmn-resource-definitions` |
 | `EvaluateDecisionApiImpl` | `EvaluateDecisionApi` | `POST /decision-definitions/{id}/evaluate` |
-| `ZenBpmTaskSubscriptionApiImpl` | `TaskSubscriptionApi`, extends `AbstractTaskSubscriptionApiImpl` | tells the two deliveries about new and removed subscriptions |
-| `SubscribingServiceTaskDelivery` | | stream subscriptions; fail-back of unmatched jobs |
+| `ZenBpmTaskSubscriptionApiImpl` | `TaskSubscriptionApi`, extends `AbstractTaskSubscriptionApiImpl` | tells its `TaskSubscriptionListener`s, the deliveries, about new and removed subscriptions |
+| `SubscribingServiceTaskDelivery` | `TaskSubscriptionListener` | receives the jobs, matches them, calls the handlers; `POST /jobs/{key}/fail` for a job nobody accepts and a handler that throws |
+| `JobTypeSubscriptions`, `HeldSlots` | | the subscriptions of the stream, one per job type, and the slots its cap is raised by (D8, D42) |
 | `PullUserTaskDelivery` | `RefreshableDelivery` | `GET /jobs` |
 | `JobEnricher` | | `GET /process-instances/{key}`, `GET /jobs/{key}`; cache (D11, D12) |
 | `JobLockKeeper` | | `POST /jobs/{key}/extend-lock`, `GET /jobs/{key}` (D9) |
-| `OpenDeliveries` | | none; the open deliveries by task id and delivery token (D40) |
+| `OpenDeliveries`, `OpenDelivery` | | none; the open deliveries by task id, and the state of each: token, lock, commands under way. It ends once (D40) |
 | `ConcurrentSubscriptionRepository` | `SubscriptionRepository` | none; safe while subscriptions come and go (D8) |
 | `ZenBpmServiceTaskCompletionApiImpl` | `ServiceTaskCompletionApi` | `POST /jobs/{key}/complete`, `POST /jobs/{key}/fail` |
 | `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls |
@@ -147,18 +148,19 @@ sequenceDiagram
   participant H as TaskHandler
   participant C as ServiceTaskCompletionApi
   E-->>J: WaitingJob (locked)
-  J->>D: onJob
-  D->>N: enrich(job)
+  J->>D: receive(job)
+  D->>K: keep(delivery)
+  Note over K,E: at half the lock time a read of the job and extend-lock, until the task ends
+  Note over D: the rest on a thread of the handler pool
+  D->>N: owningInstance(job)
   N->>E: GET /process-instances/{key} (cached)
   D->>D: find subscription whose restrictions match
   alt a subscription matches
-    D->>K: keep(job)
     D->>H: accept(TaskInformation, payload)
-    Note over K,E: extend-lock and a read of the job at half the lock time, until completion, the end of the job or the maximum
     H->>C: completeTask(CompleteTaskCmd)
     C->>E: POST /jobs/{key}/complete (payload)
-    C->>K: release(job)
     C->>H: termination(reason = complete)
+    C-->>H: the future is completed
   else none matches
     D->>E: POST /jobs/{key}/fail (retries unchanged, growing pause, client id, token)
   end
@@ -168,7 +170,8 @@ The handler may return before the task is completed; the application may complet
 thread. That is why the lock is kept by the adapter and not by the handler call (D9).
 
 If the handler throws, the adapter fails the job with one retry less, as the Camunda 8 adapter does, and calls
-the termination handler with reason `delete`. After the stop has begun it does not (D30).
+the termination handler with reason `delete`. After the stop has begun it does not (D30). When the handler sent a command for the task
+before it threw, that command decides (D40).
 
 ### 4.3 User tasks: one look
 
@@ -251,10 +254,12 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 | gRPC executor | receives pushed jobs, registers them with the lock keeper, puts them into the queue of the handler pool | gRPC default |
 | handler pool | enrichment, matching, the handler call | `service-tasks.handler-threads` |
 | command executor | commands and reads for the API, and what the application adds to their futures; never a handler | one virtual thread per command (D39) |
-| lock keeper | one scheduled thread and an executor of its own for the extensions and reads | 1, and a small fixed number |
+| timer of the delivery | begins the rounds of the lock keeper and collects the changes of the caps; it never waits itself | 1 |
+| lock keeper | a read of the job and an extension | one virtual thread per job and round |
+| failures, hand-backs and terminations of the delivery | the calls that need no handler thread, and the termination handler where the stream or the keeper ended a task | one virtual thread each |
 | user-task scheduler | one look at a time, with the handlers of user tasks (D17); a look that overruns skips the next | 1 |
 
-The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
+The delivery owns the handler pool and the timer, and ends both. The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
 Every module runs on Java 21 (decision 45 in [DECISIONS.md](../../DECISIONS.md)), so virtual threads are available everywhere. The command
 executor uses them, because its threads only wait: for the engine, or for the next attempt.
@@ -264,7 +269,7 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | Situation | Classification | Adapter behaviour |
 |---|---|---|
 | `502`, `503`, `504`, timeout, interrupt or broken connection, on a call that is safe to repeat (D7) | unavailable | repeat within `engine.command-retry-time` and before the job's lock lapses, then fail the future |
-| the same on a start, a publication, or a failure without its delivery token | outcome unknown | fail the future at once; never repeat |
+| the same on a start, a publication, or a failure without its delivery token, as for a task this instance does not hold | outcome unknown | fail the future at once; never repeat |
 | the connection could not be opened | unavailable | repeat, whatever the call: nothing was sent |
 | an answer `2xx` that broke off | none, where only the status counts (completing, failing, assigning, variables); otherwise as a broken connection | |
 | an answer `2xx` that is complete and not what `api.yaml` promises | permanent; for a start or a publication outcome unknown, since it happened | fail the future at once |
@@ -273,10 +278,12 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | `404` on a read | none: `null` | |
 | `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once. A `404` on setting variables can come from a node that lags behind (G23): for an instance started a moment ago the caller asks again. |
 | every other status, a proxy's `401`, `403`, `429` or redirect among them | permanent | fail the future at once |
-| `404` on a job; `409` on completing | the job is gone | release the lock keeper, call the termination handler with `delete`, fail the future. Completing a job that is already completed is answered `201`, not `409`. |
-| `409` on failing a job | the job is gone, or the delivery was superseded | read the job. Still active: close only the old delivery (D40). Otherwise as above. |
-| `409` on extend-lock | the lock of this delivery is lost | stop extending; terminate that delivery with `delete`; a later completion is still sent, since the engine accepts it |
-| the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `delete` (D9) |
+| `500` on completing or failing a job | permanent, but the job may have ended (G25) | read the job. Ended: the task ends, and the text of the exception says so. Otherwise the task stays open. The future fails in both cases. |
+| `404` on a job; `409` on completing | the job is gone | call the termination handler with `delete`, fail the future. Completing a job that is already completed is answered `201`, not `409`. |
+| `409` on failing a job | the job is gone, or the delivery was superseded | read the job. Ended: as above. Still active: another delivery is the current one, and nothing ends. A failure that a repeat overtook is sent again with the token of the repeat (D40). |
+| `409` on extend-lock | the lock of this delivery is lost | stop extending, and wait for the job to come again while the stream is away and five seconds longer. Then terminate that delivery with `delete`. A later completion is still sent, since the engine accepts it (D40). |
+| no answer to extend-lock | | again after 50 ms, then after growing pauses, also after the end of the lock (D9) |
+| the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `complete` when it was completed, with `delete` otherwise (D9) |
 | `404` on a message | nothing waits, or a step after it failed | D25 |
 | `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success (D20) |
 | `201` on a message without an outcome | not consumed | D25, D38 |
