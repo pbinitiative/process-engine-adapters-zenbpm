@@ -58,6 +58,14 @@ internal fun ProcessTestContext.complete(task: TaskInformation, vararg payload: 
   runtime().serviceTaskCompletionApi().completeTask(CompleteTaskCmd(task.taskId, mapOf(*payload))).get()
 }
 
+internal fun ProcessTestContext.start(name: String, vararg payload: Pair<String, Any?>): String = start(deployed(name), *payload)
+
+/** A process whose two branches wait at a task each: one in a sub-process, and one in a process it calls, which is [called]. */
+internal fun ProcessTestContext.startWithChildren(called: TestModel): String = start(TestModel.bpmn("has-child-processes").with("called-process", called.id).also(::deploy))
+
+/** An assertion that fails should not take the time one has that holds late. */
+internal val SOON = "zenbpm.timeout" to "PT0.5S"
+
 /** Waits past the module, with a deadline far above what is expected. */
 internal fun eventually(within: Duration = Duration.ofSeconds(60), condition: () -> Boolean) {
   val deadline = Instant.now() + within

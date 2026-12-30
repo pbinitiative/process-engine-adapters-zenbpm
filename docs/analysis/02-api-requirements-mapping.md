@@ -172,12 +172,12 @@ The testing interfaces the adapter implements are in
 | Interface | Carried by | Grade |
 |---|---|---|
 | `ProcessTestRuntimeApis` | the eight API implementations of the adapter | SUPPORTED |
-| `ProcessTestQueryApi.findUserTasks`, `findExternalTasks` | `GET /jobs` | SUPPORTED |
+| `ProcessTestQueryApi.findUserTasks`, `findExternalTasks` | `GET /jobs` for each row of the instances: a sub-process has a row of its own (decision 49) | SUPPORTED |
 | `ProcessTestQueryApi.getProcessInformation` | `GET /process-instances/{key}` | SUPPORTED |
-| `ProcessTestAssertApi.processWaitsInElement` | `activeElementInstances` of `GET /process-instances/{key}` | SUPPORTED |
-| `ProcessTestAssertApi.processHasPassed`, `processHasPassedInOrder`, `processHasNotPassed` | `GET /process-instances/{key}/history` | SUPPORTED |
+| `ProcessTestAssertApi.processWaitsInElement` | `activeElementInstances` of `GET /process-instances/{key}`, for each row of the instance | SUPPORTED |
+| `ProcessTestAssertApi.processHasPassed`, `processHasPassedInOrder`, `processHasNotPassed` | `GET /process-instances/{key}/history`, for each row; passed means entered (decision 49) | SUPPORTED |
 | `ProcessTestAssertApi.processIsFinished` | `state` of the instance | SUPPORTED |
-| `ProcessTestAssertApi.processHasIncidents` | `GET /process-instances/{key}/incidents` | SUPPORTED |
+| `ProcessTestAssertApi.processHasIncidents` | `GET /process-instances/{key}/incidents`, for each row: the outer one does not list those of a sub-process | SUPPORTED |
 | `ProcessTestAssertApi.processWaitsInUserTask`, `userTaskIsSelected`, `externalTaskIsSelected` | `GET /jobs`, among the instances the context started; fails on none and on more than one (D33) | SUPPORTED |
 | `ProcessTestPayloadApi.updateProcessPayload`, `getProcessPayload`, `getTaskPayload` | `PATCH` and `GET` of the instance; the payload rule of D20 for a task | SUPPORTED |
 | `ProcessTestCapabilities.supportsTimeTravel`, `timePasses` | `POST /system/v1/timers/advance` | PARTIAL: the timers move, the time does not (D33, G20) |

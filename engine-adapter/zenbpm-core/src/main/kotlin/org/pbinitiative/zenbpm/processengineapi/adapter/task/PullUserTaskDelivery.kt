@@ -18,7 +18,6 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -218,7 +217,7 @@ class PullUserTaskDelivery @JvmOverloads constructor(
     val row = read(job.processInstanceKey)
     if (row.state == ProcessInstanceState.COMPLETED || row.state == ProcessInstanceState.TERMINATED) throw InstanceGone("Its process instance has ended.")
     val information = job.toTaskInformation(enricher.owningInstance(row.key) { if (it == row.key) row else read(it) })
-    val payload = payload(job, row, task).filterBySubscription(subscription)
+    val payload = job.payloadIn(row, task.deletedNames).filterBySubscription(subscription)
     task.payloadRead(asked)
     if (due == null && !task.isNews(payload)) return
     val reason = due ?: TaskInformation.UPDATE
@@ -237,15 +236,6 @@ class PullUserTaskDelivery @JvmOverloads constructor(
       openTasks.handlerDone(task)
     }
   }
-
-  /**
-   * The variables of the row the task is in, and those of the job the row does not have, which are its mapped inputs, see decision 20 in the repository's DECISIONS.md. The
-   * job of a multi-instance element has the item of its iteration, and the row what all of them share, so there the job counts.
-   *
-   * What the application deleted is not taken from the job, which keeps its copy. The row may have it again, from somebody else.
-   */
-  private fun payload(job: JobRef, row: ProcessInstanceRef, task: OpenUserTask): Map<String, Any?> =
-    if (row.processType == ProcessType.MULTI_INSTANCE) row.variables + job.inputVariables else job.inputVariables - task.deletedNames + row.variables
 
   /** The oldest subscription that accepts the task. The process instance is read only for one that names it, and only when all else fits. */
   private fun subscriptionFor(job: JobRef): TaskSubscriptionHandle? {

@@ -51,7 +51,7 @@ sent; the failure of an image forgotten. Gap 20 is measured: the pause of a fail
 
 ### S8.1.2 Query and assert APIs
 
-- [ ] **Depends on:** S8.1.1, S6.1.1.
+- [x] **Depends on:** S8.1.1, S6.1.1.
 
 **Instructions**
 
@@ -69,6 +69,21 @@ sent; the failure of an image forgotten. Gap 20 is measured: the pause of a fail
 **Note from the reviews of E02, 2026-12-29.** `ZenBpmRestClient.setVariables` can be answered `404` for an instance that was started a
 moment ago, and `deleteVariable` with `false` for a variable set a moment ago, when the node asked lags behind (gap 23). On the one node
 of the test engine neither was seen.
+
+**Done, 2026-12-30.** Held by `ZenBpmAssertApiIT` (21: each assertion where it holds and where it fails, with its text), `ZenBpmQueryApiIT` (7), `ZenBpmPayloadApiIT` (5), `ZenBpmPayloadApiTest` (2: a node that lags behind), three more scenarios in `ZenBpmProcessScenarioIT` (4), `InstanceReaderTest` (1: the order of what happened in the same millisecond, which no engine gives when a test wants it) and `TaskSnapshotsIT` in the core (3).
+Mutants, each seen to fail: no look for user tasks before an attempt, and none before a query; nothing kept of a deleted variable, by the context, by a look and by a command; no walk into sub-process rows, a walk of one level, and one into called processes; the path not sorted, sorted by time alone, and read to its first page only; a failed element taken for a waiting one; the order ignored;
+several tasks accepted; restrictions ignored; an instance that has ended waited for; no read after a change of the payload, and no second attempt for an instance that is not known yet; the tasks of others found.
+
+Measured for it: the rows nest as deep as the model does (a sub-process in a multi-instance element in a sub-process has four below its instance, and each is a child of the one above). A multi-instance element is in the history of its outer row once, and once for each iteration in its own. A deleted variable did come back in the payload of a task before the core remembered it.
+
+**Decided by the Implementor, 2026-12-30**, where the story leaves it open; the reasons are in decision 49.
+
+- Assertions look into sub-processes and multi-instance elements and not into called processes, queries for tasks into all.
+- An instance the test did not start is answered for when it is named.
+- Passed means entered. Incidents that were resolved count. A cancelled instance fails `processIsFinished` at once.
+- Restrictions are checked and never ignored. The restrictions to an element are supported for tasks and incidents, and refused where the assertion names its elements.
+- `updateProcessPayload` gives up its wait quietly after two seconds.
+- The core got two openings: `TaskSnapshots`, one public class for what a task looks like to its handler, whose rules the delivery uses as well, and `OpenUserTasks(keepsAll = true)`.
 
 ## F8.2 Contract
 

@@ -1084,9 +1084,33 @@ silently wrong for others is worse than an absent one. A form schema in the vari
 
 ## Testing
 
-### 49. In a process test nothing looks for user tasks but the test itself
+### 49. A process test sees an instance with its sub-processes, and looks for user tasks itself
 
-In an application a clock looks for user tasks (decision 47). The context of a process test has none: every query and every attempt of an assertion looks once, before it asks the engine anything. So a handler that a test subscribed is called while an assertion waits, whichever it is, also `processIsFinished`. It runs on the thread of the test, and what
-one attempt delivered is there for the next. A handler that hangs holds the test up with it.
+**What an instance is.** Decision 12 holds here too: a sub-process and a multi-instance element belong to their instance, and a called process is one of its own. The engine keeps each sub-process, and the body of each multi-instance element, as a row of its own, and neither the active elements, nor the history, nor the incidents of a row say
+anything of those below it. An incident in a sub-process leaves the list of the outer instance empty (tried). So the assertions read all rows of the instance, at any depth. The elements of a called process are not its elements: they would be mistaken for its own `start` and `end`. The queries for tasks go through called processes as well, and
+such a task names the called instance as its process instance. So `processWaitsInUserTask` does not find it for the instance that called, and `userTaskIsSelected` does.
 
-*Decided by the pipeline on 2026-12-30 in the owners' place. The adapter for Camunda 8 looks only when a user task is asked for; a test whose handler has to complete a task before the process ends would wait there until its time is over.*
+Reading the rows takes several requests, and the instance may move meanwhile. An assertion is repeated; a query is not, and may miss a task that is created while it reads.
+
+**Which instances.** A selection that names no process instance looks into those the test started and the processes these called, never into those of others on the same engine. An instance that is named is answered for whoever started it, since a test of an application that starts its instances itself has nothing else. It is not cancelled at the end.
+
+**What the assertions mean.**
+
+- *Passed* is an element the instance has entered, also when it still waits there; the contract suites expect that of a user task. A step that failed at its very beginning, as a gateway without a way out does, is not in the engine's history and so was not passed. Boundary events and event sub-processes count from when they are triggered. In
+  order means that other elements may be between those that are named. An element of a loop may be named as often as it was passed.
+- *Not passed* holds as soon as one look does not find the elements, although the instance may still be on its way to them. When one was passed, it fails at once.
+- *Waits* is an active element that has not failed. *Finished* is completed; an instance that was cancelled fails the assertion at once, and one that has failed does when the time is over, since its incident may be resolved.
+- *Has incidents* counts those that were resolved, as the adapter for Camunda 8 does.
+- A *restriction* that does not fit the instance fails the assertion, and one that means nothing to it is refused. The other adapters ignore them there, and then an assertion holds for another reason than the one the test names. Tenants are accepted and have no effect (decision 27).
+
+An assertion that fails says where the instance stands: its active elements, those of the processes it called, and the open incidents.
+
+**The payload.** That of a user task is the one of decision 20. For it the context remembers what the application deleted until the end of the test, whether a delivery looks for the task or not; the job's copy would show the variable again. A change of an instance's variables returns when it can be read. It is compared as JSON with one kind of
+number, and since the engine does not keep every value as it was sent (gap 21), the wait ends quietly after two seconds.
+
+**Looking for user tasks.** In an application a clock does it (decision 47). The context of a process test has none: every query for tasks and every attempt of an assertion looks once, before it asks the engine anything. So a handler that a test subscribed is called while an assertion waits, whichever it is, also `processIsFinished`. It runs
+on the thread of the test, and one that hangs holds the test up.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place. The adapter for Camunda 8 looks for user tasks only when one is asked for; a test whose handler has to complete a task before the process ends would wait there until its time is over.*
+
+`ZenBpmAssertApiIT`, `ZenBpmQueryApiIT` and `ZenBpmPayloadApiIT` hold this, and in the core `TaskSnapshotsIT`.

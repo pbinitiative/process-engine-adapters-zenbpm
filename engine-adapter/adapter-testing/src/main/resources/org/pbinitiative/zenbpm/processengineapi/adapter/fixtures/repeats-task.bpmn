@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:process id="repeats-task" name="Its task comes again until its worker says that it is done" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-again</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-again" sourceRef="start" targetRef="again"/>
+    <bpmn:exclusiveGateway id="again" name="Again">
+      <bpmn:incoming>to-again</bpmn:incoming>
+      <bpmn:incoming>back</bpmn:incoming>
+      <bpmn:outgoing>to-task</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-task" sourceRef="again" targetRef="task"/>
+    <bpmn:serviceTask id="task" name="Task">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="repeats-task"/>
+        <zenbpm:ioMapping>
+          <zenbpm:output source="=done" target="done"/>
+        </zenbpm:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-task</bpmn:incoming>
+      <bpmn:outgoing>to-check</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="to-check" sourceRef="task" targetRef="check"/>
+    <bpmn:exclusiveGateway id="check" name="Done?">
+      <bpmn:incoming>to-check</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+      <bpmn:outgoing>back</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-end" name="Yes" sourceRef="check" targetRef="end">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=done</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="back" name="No" sourceRef="check" targetRef="again">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=not(done)</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="repeats-task">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="check_di" bpmnElement="check">
+        <dc:Bounds x="256" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="again_di" bpmnElement="again">
+        <dc:Bounds x="366" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="373" y="180" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task_di" bpmnElement="task">
+        <dc:Bounds x="476" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-again_di" bpmnElement="to-again">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="281" y="98" />
+        <di:waypoint x="281" y="105" />
+        <di:waypoint x="366" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-task_di" bpmnElement="to-task">
+        <di:waypoint x="416" y="105" />
+        <di:waypoint x="446" y="105" />
+        <di:waypoint x="446" y="120" />
+        <di:waypoint x="476" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-check_di" bpmnElement="to-check">
+        <di:waypoint x="526" y="160" />
+        <di:waypoint x="526" y="180" />
+        <di:waypoint x="281" y="180" />
+        <di:waypoint x="281" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="339" y="105" />
+        <di:waypoint x="339" y="198" />
+        <di:waypoint x="373" y="198" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="back_di" bpmnElement="back">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="366" y="105" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

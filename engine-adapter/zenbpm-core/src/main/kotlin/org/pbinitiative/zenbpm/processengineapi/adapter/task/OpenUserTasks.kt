@@ -19,10 +19,13 @@ private val logger = KotlinLogging.logger {}
  * repository's DECISIONS.md.
  *
  * @param subscriptionRepository the one the tasks are delivered to. It is told which subscription a task is delivered to.
+ * @param keepsAll keeps what is remembered of a task until the delivery is closed, also when no look comes by that clears it up, or none that lists the task. For somebody who
+ *   lives as briefly as a test, and reads tasks without a delivery of theirs, see [TaskSnapshots].
  */
-class OpenUserTasks internal constructor(private val subscriptionRepository: SubscriptionRepository, private val clock: Clock) {
+class OpenUserTasks internal constructor(private val subscriptionRepository: SubscriptionRepository, private val clock: Clock, private val keepsAll: Boolean = false) {
 
-  constructor(subscriptionRepository: SubscriptionRepository) : this(subscriptionRepository, Clock.systemUTC())
+  @JvmOverloads
+  constructor(subscriptionRepository: SubscriptionRepository, keepsAll: Boolean = false) : this(subscriptionRepository, Clock.systemUTC(), keepsAll)
 
   private val tasks = ConcurrentHashMap<Long, OpenUserTask>()
 
@@ -57,12 +60,12 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
 
   /** This complete [look] does not list a [task] that is not open here. */
   internal fun missed(task: OpenUserTask, look: Long) {
-    tasks.computeIfPresent(task.key) { _, known -> known.takeUnless { it.missed(look) } }
+    tasks.computeIfPresent(task.key) { _, known -> known.takeUnless { it.missed(look) && !keepsAll } }
   }
 
   /**
-   * Runs a [command] of the application for a task, known here or not. What it learns is remembered only while looks come by that clear it up. Without them, as with a
-   * delivery of the application's own, it would grow forever.
+   * Runs a [command] of the application for a task, known here or not. What it learns is remembered only while looks come by that clear it up, or when all is kept. Without them, as
+   * with a delivery of the application's own, it would grow forever.
    */
   internal fun <T> during(jobKey: Long, command: (OpenUserTask) -> T): T {
     val task = checkNotNull(tasks.compute(jobKey) { _, known -> (known ?: newTask(jobKey)).also { it.commandBegins() } })
@@ -73,7 +76,7 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
         tell(task, it)
         task.commandEnded()
       }
-      if (!watched) tasks.computeIfPresent(jobKey) { _, known -> known.takeIf { it.isCommanded } }
+      if (!watched && !keepsAll) tasks.computeIfPresent(jobKey) { _, known -> known.takeIf { it.isCommanded } }
     }
   }
 

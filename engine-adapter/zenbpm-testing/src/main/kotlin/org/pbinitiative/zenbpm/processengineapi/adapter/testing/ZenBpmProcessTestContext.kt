@@ -27,6 +27,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.OpenUserTasks
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.PullUserTaskDelivery
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ServiceTaskDeliveryConfiguration
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.SubscribingServiceTaskDelivery
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.TaskSnapshots
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import org.testcontainers.utility.DockerImageName
 import java.time.Duration
@@ -69,16 +70,17 @@ internal class ZenBpmProcessTestContext private constructor(
   private val subscriptions = ConcurrentSubscriptionRepository()
   private val enricher = JobEnricher(commands.calls)
   private val openDeliveries = OpenDeliveries()
-  private val openUserTasks = OpenUserTasks(subscriptions)
+  private val openUserTasks = OpenUserTasks(subscriptions, keepsAll = true)
   private val userTasks = PullUserTaskDelivery(commands.calls, subscriptions, openUserTasks, settings.userTaskJobTypes, enricher)
   private val serviceTasks = SubscribingServiceTaskDelivery(
     ZenBpmJobStream(configuration), commands.calls, configuration.clientId, subscriptions, openDeliveries, ServiceTaskDeliveryConfiguration(shutdownGrace = PATIENCE), enricher,
   )
 
   private val runtime = ZenBpmRuntimeApis(commands, started, subscriptions, listOf(serviceTasks), settings.userTaskJobTypes, openDeliveries, openUserTasks)
-  private val query = ZenBpmQueryApi(commands.calls)
-  private val assertions = ZenBpmAssertApi(commands.calls, Eventually(polling, userTasks::refresh))
-  private val payloads = ZenBpmPayloadApi()
+  private val snapshots = TaskSnapshots(commands.calls, enricher, openUserTasks)
+  private val query = InstanceReader(commands.calls, repeats = true).let { ZenBpmQueryApi(userTasks, it, TaskFinder(it, snapshots, started)) }
+  private val assertions = InstanceReader(commands.calls, repeats = false).let { ZenBpmAssertApi(it, TaskFinder(it, snapshots, started), Eventually(polling, userTasks::refresh)) }
+  private val payloads = ZenBpmPayloadApi(commands.calls, snapshots)
 
   private val closed = AtomicBoolean()
 
