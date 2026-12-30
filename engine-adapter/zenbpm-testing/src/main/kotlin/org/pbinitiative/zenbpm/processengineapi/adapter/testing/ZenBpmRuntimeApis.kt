@@ -29,10 +29,11 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.ZenBpmTaskSubscript
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ZenBpmUserTaskCompletionApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ZenBpmUserTaskModificationApiImpl
 
-/** The APIs of the adapter, as an application gets them. Only the start is watched, for the instances of the test. */
+/** The APIs of the adapter, as an application gets them. What moves an instance also waits until that can be seen, and the instances of the test are remembered. */
 internal class ZenBpmRuntimeApis(
   commands: EngineCommands,
   started: StartedInstances,
+  rest: EngineAtRest,
   repository: SubscriptionRepository,
   deliveries: List<TaskSubscriptionListener>,
   userTaskJobTypes: Set<String>,
@@ -40,12 +41,12 @@ internal class ZenBpmRuntimeApis(
   openUserTasks: OpenUserTasks,
 ) : ProcessTestRuntimeApis {
 
-  private val start = RememberingStartProcessApi(StartProcessApiImpl(commands), started)
+  private val start = SettlingStartProcessApi(StartProcessApiImpl(commands), started, rest)
   private val subscriptions = ZenBpmTaskSubscriptionApiImpl(repository, deliveries, userTaskJobTypes)
-  private val userTaskCompletion = ZenBpmUserTaskCompletionApiImpl(commands, openUserTasks)
+  private val userTaskCompletion = SettlingUserTaskCompletionApi(ZenBpmUserTaskCompletionApiImpl(commands, openUserTasks), rest)
   private val userTaskModification = ZenBpmUserTaskModificationApiImpl(commands, openUserTasks)
-  private val serviceTaskCompletion = ZenBpmServiceTaskCompletionApiImpl(commands, openDeliveries)
-  private val correlation = CorrelationApiImpl(commands)
+  private val serviceTaskCompletion = SettlingServiceTaskCompletionApi(ZenBpmServiceTaskCompletionApiImpl(commands, openDeliveries), rest)
+  private val correlation = SettlingCorrelationApi(CorrelationApiImpl(commands), started, rest)
   private val signal = SignalApiImpl()
   private val deployment = DeploymentApiImpl(commands)
 

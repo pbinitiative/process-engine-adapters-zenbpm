@@ -23,7 +23,7 @@ import dev.bpmcrafters.processengineapi.testing.bootstrap.ProcessTestInitializer
  * | `zenbpm.image` | the image of the engine | the one this version of the adapter is tested against |
  * | `zenbpm.rest-address`, `zenbpm.grpc-address` | an engine that already runs, as `http://host:port` and `host:port`. Both or neither, and not together with an image | a container |
  * | `zenbpm.test-mode` | whether that engine runs with `CLUSTER_ENGINE_TEST_MODE=true`, so that a test may move its timers. For a container it always does | `false` |
- * | `zenbpm.timeout` | how long an assertion waits, as in `PT15S` | 15 seconds |
+ * | `zenbpm.timeout` | how long an assertion waits, as in `PT15S`. Also how long the start of a test waits for an engine that already runs or whose image is named, how long a command is repeated while the engine cannot be reached, and how long an operation waits for what it set off | 15 seconds |
  * | `zenbpm.poll-interval` | the time between two attempts of an assertion | 100 milliseconds |
  * | `zenbpm.user-task-job-types` | the job types whose user tasks a handler of the test gets, separated by commas. Queries and assertions find user tasks of every type | `user-task-type` |
  */

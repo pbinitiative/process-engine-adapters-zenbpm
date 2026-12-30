@@ -42,7 +42,7 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 `EngineCommands(client, ZenBpmCommandRetry(...), executor)` with one virtual thread per command. Instead of the second, call `PullUserTaskDelivery.refresh()`. The order at the end is that of decision 30 and 47: `PullUserTaskDelivery.close()`, `SubscribingServiceTaskDelivery.close()`, which waits for handlers and commands, then the executor, then the client.
 `ZenBpmEngineWait` of the client waits for an engine that already runs, and warns when it is not the tested one. Two streams with one client id are refused, so each context needs an id of its own.
 
-**Done, 2026-12-30.** Held by `ZenBpmProcessScenarioIT` (1), `ZenBpmProcessTestContextIT` (15), `TestEngineCallsTest` (14), `ZenBpmProcessTestSettingsTest` (14), `EventuallyTest` (7), `RememberingStartProcessApiTest` (4) and two new tests in `ZenBpmEngineContainerIT`.
+**Done, 2026-12-30.** Held by `ZenBpmProcessScenarioIT` (1), `ZenBpmProcessTestContextIT` (15), `TestEngineCallsTest` (14), `ZenBpmProcessTestSettingsTest` (14), `EventuallyTest` (7), `SettlingApisTest` (4, then under the name `RememberingStartProcessApiTest`) and two new tests in `ZenBpmEngineContainerIT`.
 Mutants, each seen to fail: the caller gets the future of the start itself; nothing is cancelled; cancelled first; an interrupt kept between the steps of the end; a context that could not be opened is not closed; a duration rounded down; timers moved without asking for the test mode; the last attempt made too early; a zero duration
 sent; the failure of an image forgotten. Gap 20 is measured: the pause of a failed job stays where it was when the timers move, and a cycle at the start leaves an instance behind.
 
@@ -88,7 +88,7 @@ Measured for it: the rows nest as deep as the model does (a sub-process in a mul
 - An instance the test did not start is answered for when it is named.
 - Passed means entered. Incidents that were resolved count. A cancelled instance fails `processIsFinished` at once.
 - Restrictions are checked and never ignored. The restrictions to an element are supported for tasks and incidents, and refused where the assertion names its elements.
-- `updateProcessPayload` gives up its wait quietly after two seconds.
+- `updateProcessPayload` gives up its wait quietly after two seconds. *Changed after the reviews: it fails then.*
 - The core got two openings: `TaskSnapshots`, one public class for what a task looks like to its handler, whose rules the delivery uses as well, and `OpenUserTasks(keepsAll = true)`.
 
 ## F8.2 Contract
@@ -170,3 +170,39 @@ its whole name, that nothing else is skipped, and that the script knows the same
 - `ZenBpmProcessTestContextIT` has two more tests (17): the end of a test whose engine has gone goes through all its steps and names the instance that may still be there, and an engine that is away for a moment fails no assertion. Mutants, each seen to fail: an attempt that finds the engine away is thrown at once; a cancellation without an answer
   is not told of.
 - Helpers that two stories had each for themselves are one: the key of an instance in the main code, the answers of the fake engine and the instance of a task in the tests.
+
+## Answers to the reviews of E08, 2026-12-30
+
+Three independent reviews, all complete, no blocker: sixteen distinct findings, all valid. Thirteen changed code, tests or the workflow, and three are answered in the documents.
+
+**Changed in the code**
+
+- *The future of an operation was done before what it set off could be seen,* although `ProcessTestRuntimeApis` asks for that, and `timePasses` missed the timer of an instance that was still on its way to it. The engine runs sub-processes and called processes behind its answer. Measured with a model whose first step is followed by two nested sub-processes and a timer:
+  none of 15 instances had reached the timer behind a start, a service task, a user task or a message, and `timePasses` moved none of 15. Now a start, a completion, an error, a failure, a message and `timePasses` wait until the instances have come to rest (`EngineAtRest`, decision 49, gap 38). `ZenBpmRuntimeApisIT`, `EngineAtRestTest`, `SettlingApisTest`. With 100 instances per
+  case on a machine whose cores were all busy for most of the run, all 600 had come to rest.
+- *`updateProcessPayload` returned quietly when the change could not be read after two seconds.* It fails and names the variables. The reason given for the quiet end was wrong as well: a number the engine rounds is found again, because both sides are compared as the engine keeps them. `ZenBpmPayloadApiTest` ("a change that never can be read fails, and says which variable it is"),
+  `ZenBpmPayloadApiIT` ("whatever JSON can say is found again, also where the engine writes a number in another way").
+- *Queries were repeated while the engine did not answer,* although the contract has them never wait. They ask once. `ZenBpmQueryApiTest`.
+- *The text about an address that cannot be used quoted it, with a password it may have.* `ZenBpmProcessTestSettingsTest` ("an address that cannot be used is refused, and is not in the text when it may have a password").
+- *After the first command for a user task every attempt of an assertion listed all user tasks of the engine,* although nobody had subscribed. What `OpenUserTasks` only keeps is no reason to look any more. `PullUserTaskDeliveryTest`.
+- *`processHasPassedInOrder` counted a multi-instance element once more than it had items.* `ZenBpmAssertApiIT` ("a multi-instance element was passed once for each item, and once without any").
+- *`processWaitsInElement` refused the restrictions to an element,* which it can honour. It does. The assertions about a path and about the end still refuse them, which decision 49 and the KDoc say. `ZenBpmAssertApiIT` ("where an instance waits can be restricted to the element and to one of its tokens").
+
+**Changed in tests and in the workflow**
+
+- No test noticed when `zenbpm.image` was dropped on its way to the container, or when that engine was not waited for. "the engine of an image that is named is started" does.
+- Nothing held that `processHasNotPassed` fails at once, nor that a gateway that failed was not passed. `ZenBpmAssertApiIT` does.
+- Three tests waited for a handler without a limit, and would have hung instead of failing.
+- The test with a timer cycle left a timer behind that a later test set off. One call now passes all its rounds, which ends the cycle and shows that it fires once per call.
+- `lint` compiles the Python scripts.
+
+**Answered in the documents**
+
+- *A handler of a test gets the tasks of others too.* Two reviewers saw this, one as a major finding who asked for handlers to be limited to the instances of the test. They are not: the engine hands a service task to any client that takes its type, so for those it cannot be done, and the task of an instance that a timer or a message started would never be handled. The testing page, decision 49 and the note in E10
+  say it, with the restriction that helps. `ZenBpmQueryApiIT` ("a handler gets the tasks of others as well, of the process its subscription is restricted to").
+- `zenbpm.timeout` limits more than assertions. The page and the KDoc name all of it.
+- What a test deployed stays, and with it the message names. The testing page says it.
+
+Nineteen mutants of the fixes, all killed.
+
+**Build** with the fixes, on four cores: `./mvnw clean verify` green, 950 unit tests and 355 engine tests, of which one is skipped, the scenario about signals.

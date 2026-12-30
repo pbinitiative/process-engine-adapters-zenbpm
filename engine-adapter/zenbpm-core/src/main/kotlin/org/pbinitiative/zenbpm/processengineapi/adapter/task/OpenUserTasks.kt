@@ -39,6 +39,9 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
 
   internal val isEmpty: Boolean get() = tasks.isEmpty()
 
+  /** Whether a look has nothing to do here. What is only kept, such as a task that got a command and no handler, needs none. */
+  internal val needsNoLook: Boolean get() = if (keepsAll) tasks.values.none { it.isOpen } else isEmpty
+
   /** A look begins, and gets its number. */
   internal fun beginLook(): Long {
     watched = true

@@ -7,6 +7,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.testing
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertTimeout
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmClientConfiguration
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
@@ -16,6 +17,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.ConcurrentSubscript
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.JobEnricher
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.OpenUserTasks
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.TaskSnapshots
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 
 /** A change of the payload at a node that lags behind. The engine of the tests has one node, which never does. */
@@ -29,6 +31,18 @@ internal class ZenBpmPayloadApiTest {
     engine.payloads { it.updateProcessPayload("1", mapOf("amount" to 2)) }
 
     assertThat(reads).hasValue(3)
+  }
+
+  @Test
+  fun `a change that never can be read fails, and says which variable it is`() {
+    val stale = FakeEngine { if (it.requestMethod == "PATCH") it.answer(204) else it.answer(200, instance("""{"amount": 1, "name": "a"}""")) }
+
+    stale.payloads { payloads ->
+      assertTimeout(Duration.ofSeconds(10)) {
+        assertThatThrownBy { payloads.updateProcessPayload("1", mapOf("amount" to 2, "name" to "a", "nothing" to null)) }.isInstanceOf(IllegalStateException::class.java)
+          .hasMessage("The process instance 1 does not show what was set of its payload within PT2S: [amount, nothing].")
+      }
+    }
   }
 
   @Test

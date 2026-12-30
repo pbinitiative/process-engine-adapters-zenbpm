@@ -51,18 +51,18 @@ internal class ZenBpmProcessTestSettings(
       return ZenBpmProcessTestSettings(
         engine = engine(configuration),
         polling = ProcessTestPollingConfiguration(
-          pollInterval = configuration.read(POLL_INTERVAL, ::duration) ?: defaults.polling.pollInterval,
-          timeout = configuration.read(TIMEOUT, ::duration) ?: defaults.polling.timeout,
+          pollInterval = configuration.read(POLL_INTERVAL, read = ::duration) ?: defaults.polling.pollInterval,
+          timeout = configuration.read(TIMEOUT, read = ::duration) ?: defaults.polling.timeout,
         ),
-        userTaskJobTypes = configuration.read(USER_TASK_JOB_TYPES, ::names) ?: defaults.userTaskJobTypes,
+        userTaskJobTypes = configuration.read(USER_TASK_JOB_TYPES, read = ::names) ?: defaults.userTaskJobTypes,
       )
     }
 
     private fun engine(configuration: Map<String, String>): TestedEngine {
       val image = configuration.read(IMAGE) { DockerImageName.parse(it).apply { assertValid() } }
       // The client knows what an address looks like. It is asked about one at a time, so that the text names the right setting.
-      val rest = configuration.read(REST_ADDRESS) { ZenBpmClientConfiguration(it, "localhost:1", "settings").restAddress }
-      val grpc = configuration.read(GRPC_ADDRESS) { ZenBpmClientConfiguration("http://localhost:1", it, "settings").grpcAddress }
+      val rest = configuration.read(REST_ADDRESS, quotes = false) { ZenBpmClientConfiguration(it, "localhost:1", "settings").restAddress }
+      val grpc = configuration.read(GRPC_ADDRESS, quotes = false) { ZenBpmClientConfiguration("http://localhost:1", it, "settings").grpcAddress }
       val testMode = configuration.read(TEST_MODE) { requireNotNull(it.toBooleanStrictOrNull()) { "It is neither true nor false." } }
       if (rest == null && grpc == null) {
         require(testMode == null) { "The setting '$TEST_MODE' is about an engine that already runs, and needs '$REST_ADDRESS' and '$GRPC_ADDRESS'. The engine in the container always runs in test mode." }
@@ -73,12 +73,13 @@ internal class ZenBpmProcessTestSettings(
       return TestedEngine.Running(rest, grpc, testMode ?: false)
     }
 
-    private fun <T : Any> Map<String, String>.read(name: String, read: (String) -> T): T? = this[name]?.let { value ->
+    /** @param quotes `false` for a value that may carry a password. The client quotes an address where it has none. */
+    private fun <T : Any> Map<String, String>.read(name: String, quotes: Boolean = true, read: (String) -> T): T? = this[name]?.let { value ->
       try {
         require(value.isNotBlank()) { "It is blank." }
         read(value.trim())
       } catch (e: IllegalArgumentException) {
-        throw IllegalArgumentException("The setting '$name' cannot be '$value'. ${e.message}", e)
+        throw IllegalArgumentException("The setting '$name' cannot be ${if (quotes) "'$value'" else "used"}. ${e.message}", e)
       }
     }
 

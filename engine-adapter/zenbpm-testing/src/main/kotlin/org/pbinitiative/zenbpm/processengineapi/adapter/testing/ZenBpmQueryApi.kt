@@ -11,7 +11,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.RefreshableDelivery
 import java.util.function.Predicate
 
 /**
- * Looks at the instances of a test without waiting. A query for tasks first delivers what waits for a handler of the test, see decision 49 in the repository's DECISIONS.md.
+ * Looks at the instances of a test without waiting. An engine that cannot be asked fails the query. A query for tasks first delivers what waits for a handler of the test, see decision 49 in the repository's DECISIONS.md.
  *
  * The tasks are those of the instances the test started and of the processes these called. With the restriction to a process instance they are those of that instance alone, which
  * need not be one of the test. A task in a called process names the called instance as its own, see decision 12 in the repository's DECISIONS.md.

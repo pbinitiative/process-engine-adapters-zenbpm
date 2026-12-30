@@ -23,11 +23,18 @@ class TaskSnapshots(private val calls: EngineCalls, private val enricher: JobEnr
 
   /**
    * What the handler of the task would learn of it, but for the reason of a delivery. The keys of its element instance are always there, which a handler of a service task gets only
-   * when it asks for them.
+   * when it asks for them. Nothing is asked twice, so this never waits.
    *
-   * @throws NoSuchElementException when the engine does not have the process instance of the job
+   * @return `null` when the node that was asked does not know the process instance of the job, or not yet
    */
-  fun informationOf(job: JobRef): TaskInformation = enricher.owningInstance(job.processInstanceKey).let { if (job.isUserTask) job.toTaskInformation(it) else job.toServiceTaskInformation(it) }
+  fun informationOf(job: JobRef): TaskInformation? {
+    val instance = try {
+      enricher.owningInstance(job.processInstanceKey) { key -> calls.once { instance(key) } ?: throw NoSuchElementException("The engine has no process instance $key.") }
+    } catch (_: NoSuchElementException) {
+      return null
+    }
+    return if (job.isUserTask) job.toTaskInformation(instance) else job.toServiceTaskInformation(instance)
+  }
 
   /**
    * The payload of a task, whatever became of it. That of a user task is as it is now, see decision 20 in the repository's DECISIONS.md. Any other has what the engine gives a worker,

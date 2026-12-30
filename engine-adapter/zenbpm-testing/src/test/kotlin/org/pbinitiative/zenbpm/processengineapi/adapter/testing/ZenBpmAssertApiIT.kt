@@ -155,6 +155,8 @@ internal class ZenBpmAssertApiIT {
 
       assertFails { processWaitsInElement(instance, "gateway", emptyMap()) }
         .hasMessageContaining("is failed and stands at 'gateway' (failed). Incident at 'gateway': ")
+      // The engine's history does not have it either.
+      assertions().processHasNotPassed(instance, emptyMap(), "gateway")
     }
   }
 
@@ -180,6 +182,29 @@ internal class ZenBpmAssertApiIT {
 
       assertFails { processHasPassed(instance, emptyMap(), "start", "inner-end", "end") }.hasMessageStartingWith("The process has not passed 'inner-end', 'end'. It passed start > outer > outer-start > each")
       assertFails { processHasNotPassed(instance, emptyMap(), "end", "task") }.hasMessageStartingWith("The process has passed 'task'. It passed start > outer")
+    }
+  }
+
+  @Test
+  fun `an element that was passed fails the assertion that it was not, and nobody waits for that`() {
+    processTest {
+      val instance = start("service-task")
+
+      assertTimeout(Duration.ofSeconds(5)) { assertFails { processHasNotPassed(instance, emptyMap(), "task") }.hasMessage("The process has passed 'task'. It passed start > task.") }
+    }
+  }
+
+  @Test
+  fun `a multi-instance element was passed once for each item, and once without any`() {
+    processTest(SOON) {
+      val process = deployed("user-task-per-item")
+      val two = start(process, "items" to listOf("a", "b"), "customer" to "c")
+      assertions().processHasPassedInOrder(two, emptyMap(), "start", "task", "task")
+      assertFails { processHasPassedInOrder(two, emptyMap(), "task", "task", "task") }.hasMessageContaining("It passed start > task > task.")
+
+      val none = start(process, "items" to emptyList<String>(), "customer" to "c")
+      assertions().processHasPassedInOrder(none, emptyMap(), "start", "task", "end")
+      assertFails { processHasPassedInOrder(none, emptyMap(), "task", "task") }
     }
   }
 
@@ -230,7 +255,7 @@ internal class ZenBpmAssertApiIT {
       val instance = repeated(times = 15)
       val container = ZenBpmEngineContainer.shared()
       ZenBpmRestClient(ZenBpmClientConfiguration(container.restAddress, container.grpcAddress, "pages")).use { client ->
-        val reader = InstanceReader(EngineCommands(client, ZenBpmCommandRetry(), Runnable::run).calls, repeats = false, historyPageSize = 4)
+        val reader = InstanceReader(EngineCommands(client, ZenBpmCommandRetry(), Runnable::run).calls, historyPageSize = 4)
 
         val path = reader.historyOf(reader.rowsOf(client.instance(instance.toLong())!!)).filter { it.elementType != "SEQUENCE_FLOW" }.map { it.elementId }
 
@@ -312,9 +337,25 @@ internal class ZenBpmAssertApiIT {
         assertThatThrownBy { assertions().assertion(mapOf("colour" to "blue")) }.hasMessageContaining("colour")
         assertThatThrownBy { assertions().assertion(mapOf(CommonRestrictions.PROCESS_INSTANCE_ID to "1")) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("another one, 1")
       }
-      (assertionsOnIt + { processIsFinished(instance, it) }).forEach { assertion ->
+      (assertionsOnIt.drop(1) + { processIsFinished(instance, it) }).forEach { assertion ->
         assertThatThrownBy { assertions().assertion(mapOf(CommonRestrictions.ACTIVITY_ID to "task")) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("activityId")
       }
+    }
+  }
+
+  @Test
+  fun `where an instance waits can be restricted to the element and to one of its tokens`() {
+    processTest(SOON) {
+      val instance = start("user-task-per-item", "items" to listOf("a", "b"), "customer" to "c")
+      val tasks = query().findUserTasks(null, emptyMap(), null)
+
+      assertThat(tasks).hasSize(2)
+      assertions().processWaitsInElement(instance, "task", mapOf(CommonRestrictions.ACTIVITY_ID to "task", CommonRestrictions.PROCESS_INSTANCE_ID to instance))
+      listOf(CommonRestrictions.ACTIVITY_INSTANCE_ID, CommonRestrictions.EXECUTION_ID).forEach { name ->
+        tasks.forEach { assertions().processWaitsInElement(instance, "task", mapOf(name to it.meta.getValue(name))) }
+        assertFails { processWaitsInElement(instance, "task", mapOf(name to "1")) }.hasMessageStartingWith("The process does not wait at 'task' with {$name=1}. The process instance $instance")
+      }
+      assertFails { processWaitsInElement(instance, "task", mapOf(CommonRestrictions.ACTIVITY_ID to "start")) }.hasMessageContaining("with {activityId=start}")
     }
   }
 

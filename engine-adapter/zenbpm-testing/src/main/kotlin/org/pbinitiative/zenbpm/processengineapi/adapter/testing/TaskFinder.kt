@@ -35,7 +35,7 @@ internal class TaskFinder(private val reader: InstanceReader, private val snapsh
     val rows = keysOf(selection).mapNotNull(reader::instance).flatMap(reader::activeRowsOfAll)
     val (matching, others) = reader.activeJobsOf(rows)
       .filter { snapshots.isUserTask(it) == (selection.kind == TaskKind.USER) }
-      .map { it to snapshots.informationOf(it) }
+      .mapNotNull { job -> snapshots.informationOf(job)?.let { job to it } }
       .partition { (job, task) ->
         selection.kind.isMeant(selection.key, job) && restrictions.all { (name, value) -> task.meta[name] == value } && selection.predicate?.test(task) != false
       }

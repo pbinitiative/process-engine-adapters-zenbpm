@@ -12,6 +12,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeout
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import java.math.BigDecimal
+import java.math.BigInteger
 import java.time.Duration
 
 /** What a test reads and changes of the variables. */
@@ -34,14 +36,17 @@ internal class ZenBpmPayloadApiIT {
   }
 
   @Test
-  fun `an object, and a number that comes back in another form, are not waited for`() {
+  fun `whatever JSON can say is found again, also where the engine writes a number in another way`() {
     data class Order(val id: String, val amount: Long)
     processTest {
       val instance = start("service-task")
 
       assertTimeout(Duration.ofSeconds(1)) { payloads().updateProcessPayload(instance, mapOf("order" to Order("a", 5), "whole" to 5.0)) }
       assertThat(payloads().getProcessPayload(instance)["order"]).isEqualTo(mapOf("id" to "a", "amount" to 5))
-      assertTimeout(Duration.ofSeconds(5)) { payloads().updateProcessPayload(instance, mapOf("exact" to 9007199254740993)) }
+      listOf(
+        9007199254740993, Long.MAX_VALUE, BigDecimal("0.12345678901234567890123"), BigInteger.TEN.pow(40), 1e308, Double.MIN_VALUE, -0.0, 0.1f, 1.0E-7,
+        "", " a\n\t\u0001\"\\ü€😀", emptyList<Any>(), emptyMap<String, Any>(), listOf(null, listOf(1, "a", true)), mapOf("a b" to null, "" to 1), false,
+      ).forEach { value -> assertTimeout(Duration.ofSeconds(1), "$value") { payloads().updateProcessPayload(instance, mapOf("value" to value)) } }
     }
   }
 

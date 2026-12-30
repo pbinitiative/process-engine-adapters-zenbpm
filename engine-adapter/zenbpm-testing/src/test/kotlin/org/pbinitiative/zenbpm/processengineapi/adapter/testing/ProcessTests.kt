@@ -51,8 +51,8 @@ internal fun bundle(model: TestModel) = DeployBundleCommand(listOf(NamedResource
 internal fun ProcessTestContext.start(model: TestModel, vararg payload: Pair<String, Any?>): String =
   runtime().startProcessApi().startProcess(StartProcessByDefinitionCmd(model.id, mapOf(*payload))).get().instanceId
 
-internal fun ProcessTestContext.subscribe(type: TaskType, key: String?, handler: (TaskInformation, Map<String, Any?>) -> Unit) {
-  runtime().taskSubscriptionApi().subscribeForTask(SubscribeForTaskCmd(emptyMap(), type, key, null, TaskHandler(handler)) { }).get()
+internal fun ProcessTestContext.subscribe(type: TaskType, key: String?, restrictions: Map<String, String> = emptyMap(), handler: (TaskInformation, Map<String, Any?>) -> Unit) {
+  runtime().taskSubscriptionApi().subscribeForTask(SubscribeForTaskCmd(restrictions, type, key, null, TaskHandler(handler)) { }).get()
 }
 
 internal fun ProcessTestContext.complete(task: TaskInformation, vararg payload: Pair<String, Any?>) {

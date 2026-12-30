@@ -39,6 +39,21 @@ internal class ZenBpmQueryApiIT {
   }
 
   @Test
+  fun `a handler gets the tasks of others as well, of the process its subscription is restricted to`() {
+    val (process, another) = List(2) { TestModel.bpmn("user-task").also { SharedEngine.client.deployProcess(it.content) } }
+    val (ofSomebodyElse, ofAnother) = listOf(process, another).map { SharedEngine.client.startInstance(it.id).key }
+    processTest("zenbpm.user-task-job-types" to "${process.id},${another.id}") {
+      val handled = LinkedBlockingQueue<TaskInformation>()
+      subscribe(TaskType.USER, "task", mapOf(CommonRestrictions.PROCESS_DEFINITION_KEY to process.id)) { task, _ -> handled += task }
+
+      assertThat(userTasks()).isEmpty()
+
+      assertThat(handled.map { it.instance }).containsExactly("$ofSomebodyElse")
+    }
+    listOf(ofSomebodyElse, ofAnother).forEach(SharedEngine.requests::cancel)
+  }
+
+  @Test
   fun `a task is found by the restrictions its meta fits, and tenants exclude nothing`() {
     processTest {
       val instance = start("user-task", "clerk" to "ann")

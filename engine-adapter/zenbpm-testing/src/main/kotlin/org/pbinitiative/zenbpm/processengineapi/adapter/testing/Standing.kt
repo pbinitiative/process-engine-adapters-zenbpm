@@ -46,5 +46,6 @@ internal class Standing(private val reader: InstanceReader) {
     /** The states of an active element that say something. The engine's interface files do not name its states. */
     const val WAITING = "TokenStateWaiting"
     const val FAILED = "TokenStateFailed"
+    const val RUNNING = "TokenStateRunning"
   }
 }

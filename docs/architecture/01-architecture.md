@@ -121,6 +121,7 @@ is spread over two jars.
 | `TcpRelay` | in `zenbpm-test-container`: cuts and restores the connection to an engine (ported); built |
 | `ZenBpmQueryApi`, `ZenBpmAssertApi`, `ZenBpmPayloadApi` | the testing interfaces over REST reads (decision 49) |
 | `InstanceReader`, `TaskFinder` | read an instance with its sub-processes, and find the tasks a test asks for |
+| `ZenBpmRuntimeApis`, `EngineAtRest` | the APIs of the adapter; what moves an instance waits until the engine has done what follows (decision 49) |
 | `Eventually`, `Standing` | repeat an assertion until its time is over, and say where the instance stands then |
 | `TaskSnapshots` | in `zenbpm-core`: a task found in a list, with the meta and the payload its handler would get |
 

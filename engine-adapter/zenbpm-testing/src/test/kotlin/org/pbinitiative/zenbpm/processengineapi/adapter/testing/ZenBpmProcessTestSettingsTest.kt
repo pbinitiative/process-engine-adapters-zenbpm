@@ -52,12 +52,24 @@ internal class ZenBpmProcessTestSettingsTest {
     "zenbpm.timeout, PT0S",
     "zenbpm.poll-interval, -PT1S",
     "zenbpm.user-task-job-types, 'approvals,,reviews'",
-    "zenbpm.rest-address, localhost:8080",
-    "zenbpm.grpc-address, http://localhost:9090",
     "zenbpm.test-mode, 'yes'",
   )
   fun `a value that cannot be used is refused, with the name of its setting`(name: String, value: String) {
     assertThatThrownBy { settings(name to value) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageStartingWith("The setting '$name' cannot be '$value'.")
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+    "zenbpm.rest-address, localhost:8080, localhost:8080",
+    "zenbpm.rest-address, http://ann:s3cret@localhost:8080, must not carry a user",
+    "zenbpm.rest-address, http://localhost:8080?token=s3cret, is not of the form",
+    "zenbpm.grpc-address, http://localhost:9090, http://localhost:9090",
+    "zenbpm.grpc-address, ann:s3cret@localhost:9090, must not carry a user",
+    "zenbpm.grpc-address, '', blank",
+  )
+  fun `an address that cannot be used is refused, and is not in the text when it may have a password`(name: String, value: String, text: String) {
+    assertThatThrownBy { settings(name to value) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageStartingWith("The setting '$name' cannot be used.").hasMessageContaining(text)
+      .hasStackTraceContaining(name).extracting { it.stackTraceToString() }.asString().doesNotContain("s3cret")
   }
 
   @Test

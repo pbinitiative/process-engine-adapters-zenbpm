@@ -85,7 +85,7 @@ class PullUserTaskDelivery @JvmOverloads constructor(
   }
 
   private fun look() {
-    if (openTasks.isEmpty && subscriptions().isEmpty()) return
+    if (openTasks.needsNoLook && subscriptions().isEmpty()) return
     val look = openTasks.beginLook()
     try {
       val listing = list()

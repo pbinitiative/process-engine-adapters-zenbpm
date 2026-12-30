@@ -96,3 +96,6 @@ jobs:
       # actionlint reads the lines of a workflow's 'run:' only. Its image carries the shellcheck it uses.
       - name: Lint the scripts
         run: docker run --rm --volume "$PWD:/repo" --workdir /repo --entrypoint shellcheck rhysd/actionlint:1.7.12 bin/*.sh
+      # For their syntax. The build runs only one of them.
+      - name: Compile the Python scripts
+        run: python3 -W error -m py_compile bin/*.py

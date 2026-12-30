@@ -89,7 +89,7 @@ The engine runs in its test mode (`CLUSTER_ENGINE_TEST_MODE=true`), in which `PO
 **The testing module moves timers, and nothing else does.** `timePasses(duration)` of `zenbpm-testing` makes that call. Neither the client nor the starter can: a test that reaches the call by mistake is a nuisance, an application that does is a
 defect. The call takes whole seconds, so the duration is rounded up; a zero duration makes no call and a negative one is refused. It is never repeated, because it would move the timers twice, and when its answer is lost the text says that they may have
 moved. It has a minute, since it answers only when the engine has done the work that follows. It moves the timers of every instance on the engine and of every process that begins with one (gap 20), so it must not run beside other tests on
-the same engine: `timePasses` and JUnit's parallel execution do not go together. An engine the test did not start has to be declared to run in test mode (`zenbpm.test-mode`); otherwise `supportsTimeTravel()` is `false` and no call is made.
+the same engine: `timePasses` and JUnit's parallel execution do not go together. The instances of the test come to rest first (decision 49), since a timer they reach a moment later would wait its full time. An engine the test did not start has to be declared to run in test mode (`zenbpm.test-mode`); otherwise `supportsTimeTravel()` is `false` and no call is made.
 
 *Considered and not taken:* the call can be limited to one instance, and could be made for each instance of the test. Timers that start a process would never fire then, and the timers of several instances would not fire in the order of their dates.
 
@@ -107,7 +107,7 @@ one it does not know. So does a test that begins to be skipped by itself. There 
 
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less: the order at the end and its five seconds, the settings, and that an engine which already runs has to be declared to be in test mode.*
 
-`ZenBpmProcessTestContextIT`, `TestEngineCallsTest`, `RememberingStartProcessApiTest` and `ZenBpmProcessTestSettingsTest` hold this.
+`ZenBpmProcessTestContextIT`, `TestEngineCallsTest`, `SettlingApisTest` and `ZenBpmProcessTestSettingsTest` hold this.
 
 ### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
 
@@ -1092,25 +1092,30 @@ such a task names the called instance as its process instance. So `processWaitsI
 
 Reading the rows takes several requests, and the instance may move meanwhile. An assertion is repeated; a query is not, and may miss a task that is created while it reads.
 
-**Which instances.** A selection that names no process instance looks into those the test started and the processes these called, never into those of others on the same engine. An instance that is named is answered for whoever started it, since a test of an application that starts its instances itself has nothing else. It is not cancelled at the end.
+**Which instances.** A selection that names no process instance looks into those the test started and the processes these called, never into those of others on the same engine. A *handler* is not limited like that and gets the tasks of others as well, as that of an application does. It could not be otherwise for service tasks, which the engine hands to any client that takes their type, and the task of an instance that a timer or a message started would never be handled. An instance that is named is answered for whoever started it, since a test of an application that starts its instances itself has nothing else. It is not cancelled at the end.
 
 **What the assertions mean.**
 
 - *Passed* is an element the instance has entered, also when it still waits there; the contract suites expect that of a user task. A step that failed at its very beginning, as a gateway without a way out does, is not in the engine's history and so was not passed. Boundary events and event sub-processes count from when they are triggered. In
-  order means that other elements may be between those that are named. An element of a loop may be named as often as it was passed.
+  order means that other elements may be between those that are named. An element of a loop may be named as often as it was passed, and a multi-instance element once for each item. The engine notes that one in the outer row as well, which is left out; without any item it was passed once.
 - *Not passed* holds as soon as one look does not find the elements, although the instance may still be on its way to them. When one was passed, it fails at once.
 - *Waits* is an active element that has not failed. *Finished* is completed; an instance that was cancelled fails the assertion at once, and one that has failed does when the time is over, since its incident may be resolved.
 - *Has incidents* counts those that were resolved, as the adapter for Camunda 8 does.
-- A *restriction* that does not fit the instance fails the assertion, and one that means nothing to it is refused. The other adapters ignore them there, and then an assertion holds for another reason than the one the test names. Tenants are accepted and have no effect (decision 27).
+- A *restriction* that does not fit the instance fails the assertion, and one that means nothing to it is refused. Those to an element (`activityId`, `activityInstanceId`, `executionId`) hold for tasks, for incidents and for where an instance waits, and are refused for a path and for the end. The other adapters ignore them there, and then an assertion holds for another reason than the one the test names. Tenants are accepted and have no effect (decision 27).
 
 An assertion that fails says where the instance stands: its active elements, those of the processes it called, and the open incidents.
 
-**The payload.** That of a user task is the one of decision 20. For it the context remembers what the application deleted until the end of the test, whether a delivery looks for the task or not; the job's copy would show the variable again. A change of an instance's variables returns when it can be read. It is compared as JSON with one kind of
-number, and since the engine does not keep every value as it was sent (gap 21), the wait ends quietly after two seconds.
+**The payload.** That of a user task is the one of decision 20. For it the context remembers what the application deleted until the end of the test, whether a delivery looks for the task or not; the job's copy would show the variable again. A change of an instance's variables returns when it can be read, and fails when that is not so
+within two seconds. It is compared as JSON with one kind of number, which rounds as the engine does (gap 21).
+
+**What an operation set off is there when its future is done.** `ProcessTestRuntimeApis` asks for that, and the engine answers earlier (gap 38). So the futures of a start, a completion, an error, a failure and a message wait until the instance has come to rest: none of its tokens runs, nor one of the rows below it, and a second look finds the same. A task leads to the outermost instance
+around it. The API does not tell whom a message reached, so there all instances of the test are waited for, and before the timers are moved as well. After `zenbpm.timeout` the wait is given up with a warning. It fails nothing, because the operation was carried out, and an instance that goes in circles never rests.
+
+**A query asks once.** The contract has it never wait, so it is not repeated either while the engine cannot be reached. An assertion is.
 
 **Looking for user tasks.** In an application a clock does it (decision 47). The context of a process test has none: every query for tasks and every attempt of an assertion looks once, before it asks the engine anything. So a handler that a test subscribed is called while an assertion waits, whichever it is, also `processIsFinished`. It runs
 on the thread of the test, and one that hangs holds the test up.
 
 *Decided by the pipeline on 2026-12-30 in the owners' place. The adapter for Camunda 8 looks for user tasks only when one is asked for; a test whose handler has to complete a task before the process ends would wait there until its time is over.*
 
-`ZenBpmAssertApiIT`, `ZenBpmQueryApiIT` and `ZenBpmPayloadApiIT` hold this, and in the core `TaskSnapshotsIT`.
+`ZenBpmAssertApiIT`, `ZenBpmQueryApiIT`, `ZenBpmPayloadApiIT`, `ZenBpmPayloadApiTest`, `ZenBpmRuntimeApisIT`, `EngineAtRestTest` and `SettlingApisTest` hold this, and in the core `TaskSnapshotsIT`.

@@ -26,6 +26,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** What a test gets, and what it leaves behind. The JVM runs one test at a time, so these may move the timers of the engine they share. */
 internal class ZenBpmProcessTestContextIT {
@@ -90,7 +91,7 @@ internal class ZenBpmProcessTestContextIT {
       val tasks = LinkedBlockingQueue<TaskInformation>()
       subscribe(TaskType.EXTERNAL, process.id) { task, _ -> tasks += task }
       val instance = start(process)
-      runtime().serviceTaskCompletionApi().failTask(FailTaskCmd(tasks.take().taskId, "not now", null, 2, Duration.ofMinutes(5))).get()
+      runtime().serviceTaskCompletionApi().failTask(FailTaskCmd(tasks.poll(30, TimeUnit.SECONDS)!!.taskId, "not now", null, 2, Duration.ofMinutes(5))).get()
       val before = nextAttempt(instance)
 
       capabilities().timePasses(Duration.ofMinutes(10))
@@ -108,12 +109,16 @@ internal class ZenBpmProcessTestContextIT {
         .with("<bpmn:outgoing>to-wait</bpmn:outgoing>", """<bpmn:outgoing>to-wait</bpmn:outgoing><bpmn:timerEventDefinition><bpmn:timeCycle>R2/PT10M</bpmn:timeCycle></bpmn:timerEventDefinition>""")
         .also(::deploy)
 
-      capabilities().timePasses(Duration.ofMinutes(10))
+      capabilities().timePasses(Duration.ofMinutes(25))
     }
 
-    val left = SharedEngine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
-    assertThat(left).singleElement().matches { it.state == ProcessInstanceState.ACTIVE }
-    SharedEngine.requests.cancel(left.single().key)
+    fun instances() = SharedEngine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
+    // One for the call, and not one for each round the cycle would have made.
+    assertThat(instances()).singleElement().matches { it.state == ProcessInstanceState.ACTIVE }
+    // Its rounds are over with that, so no later test sets it off.
+    processTest { capabilities().timePasses(Duration.ofMinutes(25)) }
+    assertThat(instances()).hasSize(1)
+    SharedEngine.requests.cancel(instances().single().key)
   }
 
   private fun nextAttempt(instanceId: String): Instant =
@@ -155,9 +160,18 @@ internal class ZenBpmProcessTestContextIT {
   fun `the engine of an image that is named is started`() {
     val image = ZenBpmEngineContainer.pinnedImage().asCanonicalNameString()
 
-    processTest("zenbpm.image" to image) {
-      assertThat(start(deployed("service-task"))).isNotBlank()
+    val asked = mutableListOf<String?>()
+
+    val log = logged {
+      ZenBpmProcessTestContext.open(ZenBpmProcessTestSettings.from(mapOf("zenbpm.image" to image))) { named ->
+        asked += named?.asCanonicalNameString()
+        ZenBpmEngineContainer.shared(named!!)
+      }.use { assertThat(it.start(it.deployed("service-task"))).isNotBlank() }
     }
+
+    assertThat(asked).containsExactly(image)
+    // Of another image nobody knows whether it is ready, and whether it is the engine the adapter was tested with. This says both.
+    assertThat(log).contains("PROCESS-ENGINE-ZENBPM-014")
   }
 
   // The end
@@ -223,7 +237,7 @@ internal class ZenBpmProcessTestContextIT {
             release.await()
           }
           instance = start(process)
-          reached.await()
+          assertThat(reached.await(20, TimeUnit.SECONDS)).describedAs("the handler was called").isTrue()
         }
       }
     } finally {
@@ -292,7 +306,7 @@ internal class ZenBpmProcessTestContextIT {
       context.complete(task)
     }
     val worked = context.start(process)
-    handling.await()
+    assertThat(handling.await(30, TimeUnit.SECONDS)).describedAs("the handler was called").isTrue()
 
     Thread.currentThread().interrupt()
     context.close()

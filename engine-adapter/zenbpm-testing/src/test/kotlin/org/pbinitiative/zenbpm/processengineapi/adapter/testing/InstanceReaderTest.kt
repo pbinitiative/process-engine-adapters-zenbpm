@@ -31,7 +31,7 @@ internal class InstanceReaderTest {
     }
     engine.use {
       ZenBpmRestClient(ZenBpmClientConfiguration(engine.address, "localhost:1", "history")).use { client ->
-        val reader = InstanceReader(EngineCommands(client, ZenBpmCommandRetry(), Runnable::run).calls, repeats = false)
+        val reader = InstanceReader(EngineCommands(client, ZenBpmCommandRetry(), Runnable::run).calls)
 
         val path = reader.historyOf(listOf(row(1, ProcessType.DEFAULT), row(2, ProcessType.SUBPROCESS))).map { it.elementId }
 

@@ -15,9 +15,8 @@ import java.util.function.Predicate
  * Assertions on process instances, each repeated until it holds, the time is over, or it can never hold any more. The instance need not be one the test started.
  *
  * What is in a sub-process or a multi-instance element belongs to the instance, and what is in a process it called does not, see decision 49 in the repository's DECISIONS.md. A
- * restriction that does not fit the instance fails the assertion.
- *
- * @param reader does not repeat a request, since the assertion is repeated
+ * restriction that does not fit the instance fails the assertion. Those to an element, `activityId`, `activityInstanceId` and `executionId`, are for tasks, incidents and the element an instance
+ * waits at. The assertions about a path and about the end refuse them.
  */
 internal class ZenBpmAssertApi(private val reader: InstanceReader, private val finder: TaskFinder, private val eventually: Eventually) : ProcessTestAssertApi {
 
@@ -69,13 +68,17 @@ internal class ZenBpmAssertApi(private val reader: InstanceReader, private val f
 
   // Elements
 
-  override fun processWaitsInElement(instanceId: String, elementId: String, restrictions: Map<String, String>): Unit = onInstance(instanceId, restrictions) { instance ->
-    val waits = reader.rowsOf(instance).filterNot { it.state.hasEnded }.mapNotNull { reader.instance(it.key) }
-      .any { row -> row.activeElementInstances.orEmpty().any { it.elementId == elementId && it.state == Standing.WAITING } }
-    when {
-      waits -> Finding.Holds(Unit)
-      instance.state.hasEnded -> Finding.Never { "The process does not wait at '$elementId' and never will. ${standing.of(instance.key)}" }
-      else -> Finding.NotYet { "The process does not wait at '$elementId'. ${standing.of(instance.key)}" }
+  /** It can be restricted to one of several tokens that wait at the element. */
+  override fun processWaitsInElement(instanceId: String, elementId: String, restrictions: Map<String, String>) {
+    ensureSupported(restrictions)
+    onInstance(instanceId, restrictions - OF_A_STEP) { instance ->
+      val waits = reader.rowsOf(instance).filterNot { it.state.hasEnded }.mapNotNull { reader.instance(it.key) }.flatMap { it.activeElementInstances.orEmpty() }
+        .any { it.elementId == elementId && it.state == Standing.WAITING && restrictions.fitStep(it.elementId, it.elementInstanceKey) }
+      when {
+        waits -> Finding.Holds(Unit)
+        instance.state.hasEnded -> Finding.Never { "The process does not wait at '$elementId' and never will. ${standing.of(instance.key)}" }
+        else -> Finding.NotYet { "The process does not wait at '$elementId'${ofAStep(restrictions)}. ${standing.of(instance.key)}" }
+      }
     }
   }
 
@@ -89,7 +92,7 @@ internal class ZenBpmAssertApi(private val reader: InstanceReader, private val f
     }
   }
 
-  /** As [processHasPassed]. Other elements may be between those that are named, and one that was passed twice may be named twice. */
+  /** As [processHasPassed]. Other elements may be between those that are named, and one that was passed twice may be named twice, a multi-instance element once for each item. */
   override fun processHasPassedInOrder(instanceId: String, restrictions: Map<String, String>, vararg elementIds: String) {
     requireElements(elementIds)
     onInstance(instanceId, restrictions) { instance ->
@@ -113,7 +116,7 @@ internal class ZenBpmAssertApi(private val reader: InstanceReader, private val f
     }
   }
 
-  private fun pathOf(instance: ProcessInstanceRef) = Path(reader.historyOf(reader.rowsOf(instance)).map { it.elementId to (it.elementType == "SEQUENCE_FLOW") })
+  private fun pathOf(instance: ProcessInstanceRef) = Path(reader.historyOf(reader.rowsOf(instance)).map { it.elementId to it.isSequenceFlow })
 
   /** What an instance entered, in its order. The text leaves out the sequence flows, and the middle of a long path. */
   private class Path(private val elements: List<Pair<String, Boolean>>) {
@@ -141,20 +144,20 @@ internal class ZenBpmAssertApi(private val reader: InstanceReader, private val f
   override fun processHasIncidents(instanceId: String, restrictions: Map<String, String>) {
     ensureSupported(restrictions)
     onInstance(instanceId, restrictions - OF_A_STEP) { instance ->
-      val incidents = reader.incidentsOf(reader.rowsOf(instance)).filter { incident ->
-        restrictions.filterKeys { it in OF_A_STEP }.all { (key, value) -> value == if (key == CommonRestrictions.ACTIVITY_ID) incident.elementId else "${incident.elementInstanceKey}" }
-      }
+      val incidents = reader.incidentsOf(reader.rowsOf(instance)).filter { restrictions.fitStep(it.elementId, it.elementInstanceKey) }
       if (incidents.isNotEmpty()) Finding.Holds(Unit)
-      else Finding.NotYet { "The process has no incident${restrictions.filterKeys { it in OF_A_STEP }.ifEmpty { null }?.let { " with $it" }.orEmpty()}. ${standing.of(instance.key)}" }
+      else Finding.NotYet { "The process has no incident${ofAStep(restrictions)}. ${standing.of(instance.key)}" }
     }
   }
+
+  private fun ofAStep(restrictions: Map<String, String>) = restrictions.filterKeys { it in OF_A_STEP }.ifEmpty { null }?.let { " with $it" }.orEmpty()
 
   /** Repeats [attempt] with the instance as it is, once it is there and fits the [restrictions]. */
   private fun <T> onInstance(instanceId: String, restrictions: Map<String, String>, attempt: (ProcessInstanceRef) -> Finding<T>): T {
     ensureSupported(restrictions)
     requireSameInstance(instanceId, restrictions)
     val ofAStep = restrictions.keys intersect OF_A_STEP
-    require(ofAStep.isEmpty()) { "$ofAStep restricts nothing here, since the assertion names its elements or is about the whole process instance." }
+    require(ofAStep.isEmpty()) { "$ofAStep restricts nothing here, since the assertion is about the path or the end of the whole process instance." }
     val key = instanceKeyOf(instanceId)
     return eventually {
       val instance = reader.instance(key) ?: return@eventually Finding.NotYet { "The engine has no process instance $key." }

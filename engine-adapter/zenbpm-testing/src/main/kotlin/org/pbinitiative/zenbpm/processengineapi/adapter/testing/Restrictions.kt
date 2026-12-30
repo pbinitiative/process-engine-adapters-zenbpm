@@ -22,5 +22,9 @@ internal val SUPPORTED_RESTRICTIONS: Set<String> = setOf(
 /** These say something of a step and nothing of the instance. */
 internal val OF_A_STEP: Set<String> = setOf(CommonRestrictions.ACTIVITY_ID, CommonRestrictions.ACTIVITY_INSTANCE_ID, CommonRestrictions.EXECUTION_ID)
 
+/** Whether one step fits those of the restrictions that say something of a step. */
+internal fun Map<String, String>.fitStep(elementId: String, elementInstanceKey: Long?): Boolean =
+  filterKeys { it in OF_A_STEP }.all { (key, value) -> value == if (key == CommonRestrictions.ACTIVITY_ID) elementId else "$elementInstanceKey" }
+
 /** The restrictions that exclude something. The engine has no tenants, see decision 27 in the repository's DECISIONS.md. */
 internal fun Map<String, String>.withEffect(): Map<String, String> = this - setOf(CommonRestrictions.TENANT_ID, CommonRestrictions.WITHOUT_TENANT_ID)

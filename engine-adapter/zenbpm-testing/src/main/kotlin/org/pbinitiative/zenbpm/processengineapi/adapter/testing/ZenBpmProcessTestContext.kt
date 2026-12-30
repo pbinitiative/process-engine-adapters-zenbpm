@@ -76,10 +76,13 @@ internal class ZenBpmProcessTestContext private constructor(
     ZenBpmJobStream(configuration), commands.calls, configuration.clientId, subscriptions, openDeliveries, ServiceTaskDeliveryConfiguration(shutdownGrace = PATIENCE), enricher,
   )
 
-  private val runtime = ZenBpmRuntimeApis(commands, started, subscriptions, listOf(serviceTasks), settings.userTaskJobTypes, openDeliveries, openUserTasks)
+  private val reader = InstanceReader(commands.calls)
+  private val rest = EngineAtRest(reader, polling.timeout)
+  private val runtime = ZenBpmRuntimeApis(commands, started, rest, subscriptions, listOf(serviceTasks), settings.userTaskJobTypes, openDeliveries, openUserTasks)
   private val snapshots = TaskSnapshots(commands.calls, enricher, openUserTasks)
-  private val query = InstanceReader(commands.calls, repeats = true).let { ZenBpmQueryApi(userTasks, it, TaskFinder(it, snapshots, started)) }
-  private val assertions = InstanceReader(commands.calls, repeats = false).let { ZenBpmAssertApi(it, TaskFinder(it, snapshots, started), Eventually(polling, userTasks::refresh)) }
+  private val finder = TaskFinder(reader, snapshots, started)
+  private val query = ZenBpmQueryApi(userTasks, reader, finder)
+  private val assertions = ZenBpmAssertApi(reader, finder, Eventually(polling, userTasks::refresh))
   private val payloads = ZenBpmPayloadApi(commands.calls, snapshots)
 
   private val closed = AtomicBoolean()
@@ -97,14 +100,16 @@ internal class ZenBpmProcessTestContext private constructor(
 
     /**
      * The timers move and the time does not. They are those of **every** instance on the engine and of every process that begins with a timer, so no other test may use the engine
-     * meanwhile.
+     * meanwhile. The instances of the test come to rest first: a timer that is created a moment later would wait its full time.
      */
     override fun timePasses(duration: Duration) {
       require(!duration.isNegative) { "Time cannot pass by $duration." }
       if (!mayMoveTimers) throw UnsupportedOperationException(
         "The timers of the engine at ${configuration.restAddress} are not moved. If it runs with CLUSTER_ENGINE_TEST_MODE=true, set '${ZenBpmProcessTestSettings.TEST_MODE}=true' for the test."
       )
-      if (!duration.isZero) testCalls.advanceTimers(duration)
+      if (duration.isZero) return
+      rest.await(started::all)
+      testCalls.advanceTimers(duration)
     }
   }
 

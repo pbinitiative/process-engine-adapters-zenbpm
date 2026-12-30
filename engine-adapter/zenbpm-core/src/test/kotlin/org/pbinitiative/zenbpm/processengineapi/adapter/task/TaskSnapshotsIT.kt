@@ -52,11 +52,23 @@ internal class TaskSnapshotsIT {
 
     assertThat(snapshots.isUserTask(job(service))).isFalse()
     assertThat(snapshots.isUserTask(job(user))).isTrue()
-    assertThat(snapshots.informationOf(job(service)).meta)
+    assertThat(snapshots.informationOf(job(service))!!.meta)
       .containsEntry("topicName", service.id).containsEntry(TaskInformation.RETRIES, "3").containsEntry(CommonRestrictions.ACTIVITY_ID, "task").doesNotContainKey("assignee")
-    assertThat(snapshots.informationOf(job(user)).meta).containsEntry("assignee", "ann").containsEntry(CommonRestrictions.PROCESS_DEFINITION_KEY, user.id).doesNotContainKey("topicName")
+    assertThat(snapshots.informationOf(job(user))!!.meta).containsEntry("assignee", "ann").containsEntry(CommonRestrictions.PROCESS_DEFINITION_KEY, user.id).doesNotContainKey("topicName")
     assertThat(snapshots.payloadOf("${job(service).key}")).isEqualTo(mapOf("amount" to 1))
     assertThat(snapshots.payloadOf("${job(user).key}")).isEqualTo(mapOf("amount" to 1, "clerk" to "ann", "tenfold" to 10))
+  }
+
+  @Test
+  fun `a job whose instance a node does not know tells nothing, and nobody waits`() {
+    ListedTasks().use { tasks ->
+      tasks.instance = { null }
+      val calls = tasks.commands.calls
+
+      assertThat(TaskSnapshots(calls, JobEnricher(calls), OpenUserTasks(ConcurrentSubscriptionRepository())).informationOf(ListedTasks.userTask(1))).isNull()
+
+      assertThat(tasks.requests).containsExactly("instance 1001")
+    }
   }
 
   @Test
