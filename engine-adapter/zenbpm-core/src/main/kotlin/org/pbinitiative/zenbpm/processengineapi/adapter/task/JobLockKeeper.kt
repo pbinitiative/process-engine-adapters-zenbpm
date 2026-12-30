@@ -22,6 +22,7 @@ private val logger = KotlinLogging.logger {}
  * A round for one job reads it and extends its lock, when half of the lock is over. It runs on a thread of its own, so that a call the engine
  * does not answer holds up no other job.
  *
+ * @param streamIsConnected whether the engine can deliver to this application instance at the moment
  * @param maxLockTime how long a task may stay open. After that it is given up, and the engine delivers it again.
  */
 internal class JobLockKeeper(
@@ -30,6 +31,7 @@ internal class JobLockKeeper(
   private val clientId: String,
   private val maxLockTime: Duration,
   private val timer: DeliveryTimer,
+  private val streamIsConnected: () -> Boolean,
 ) {
 
   // Of the engine as a whole, so that an outage is one warning and not one per task.
@@ -94,12 +96,27 @@ internal class JobLockKeeper(
     openDeliveries.conclude(ending)
   }
 
-  private fun lost(delivery: OpenDelivery, token: Long) {
-    // A repeat was adopted during the call, and has a round of its own.
-    if (delivery.token != token) return
-    val ending = delivery.endUnlessCommanded(TaskInformation.DELETE) ?: return later(delivery)
-    logger.warn { "PROCESS-ENGINE-ZENBPM-126: The lock of the service task ${delivery.taskId} of type '${delivery.type}' is lost, so the engine delivers the task again." }
+  /**
+   * The lock is lost, and that has two causes. Either the job went to somebody else, or the stream broke, which makes the engine give up every lock:
+   * then the job comes again as soon as the stream is back, and the work is still in hand. So the delivery stays open for a repeat to renew it, for
+   * as long as the stream is away and a short time after that.
+   */
+  private fun lost(delivery: OpenDelivery, token: Long, connectedSince: Instant? = null) {
+    if (timer.stopped || !delivery.isOpen) return
+    // A repeat was adopted. The plan of its round may have been replaced by this one.
+    if (delivery.token != token) return keep(delivery)
+    if (untilMaximumOf(delivery) <= Duration.ZERO && givenUp(delivery)) return
+    val since = if (streamIsConnected()) connectedSince ?: Instant.now() else null
+    if (since != null && since + REPEAT_COMES < Instant.now() && lostForGood(delivery)) return
+    delivery.nextRound(timer.later(REPEAT_PAUSE) { inBackground("lock") { lost(delivery, token, since) } })
+  }
+
+  private fun lostForGood(delivery: OpenDelivery): Boolean {
+    val completed = state(delivery) == JobState.COMPLETED
+    val ending = delivery.endUnlessCommanded(if (completed) TaskInformation.COMPLETE else TaskInformation.DELETE) ?: return false
+    logger.warn { "PROCESS-ENGINE-ZENBPM-126: The lock of the service task ${delivery.taskId} of type '${delivery.type}' is lost, and the job did not come again. Somebody else has it." }
     openDeliveries.conclude(ending)
+    return true
   }
 
   /** The end of the lock on our clock does not prove that it is lost, so this goes on after it. */
@@ -136,5 +153,9 @@ internal class JobLockKeeper(
     val SHORTEST_PAUSE: Duration = Duration.ofMillis(50)
     val LONGEST_PAUSE: Duration = Duration.ofSeconds(5)
     val COMMAND_PAUSE: Duration = Duration.ofSeconds(1)
+    val REPEAT_PAUSE: Duration = Duration.ofMillis(250)
+
+    /** What the engine may take to deliver again after the stream is back. */
+    val REPEAT_COMES: Duration = Duration.ofSeconds(5)
   }
 }

@@ -18,6 +18,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobStreamState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
@@ -44,7 +45,13 @@ internal class DeliveryUnderTest(configuration: ServiceTaskDeliveryConfiguration
     on { instance(any()) } doAnswer { instanceRef(it.getArgument(0)) }
     on { failJob(any(), any()) } doAnswer { failures += it.getArgument<Long>(0) to it.getArgument(1) }
   }
+
+  /** What the stream says of itself. */
+  @Volatile
+  var streamState: JobStreamState = JobStreamState.Connected
+
   val stream = mock<ZenBpmJobStream> {
+    on { state } doAnswer { streamState }
     on { open(any()) } doAnswer { listener = it.getArgument(0) }
     on { subscribe(any(), any(), any()) } doAnswer { told += "subscribe ${it.arguments.joinToString(" ")}" }
     on { unsubscribe(any()) } doAnswer { told += "unsubscribe ${it.arguments.single()}" }

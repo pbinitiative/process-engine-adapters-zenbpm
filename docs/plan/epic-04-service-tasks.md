@@ -258,7 +258,7 @@ else ended.
 
 ### S4.3.2 Lost locks and repeats
 
-- [ ] **Depends on:** S4.3.1.
+- [x] **Depends on:** S4.3.1.
 
 **Instructions**
 
@@ -272,3 +272,14 @@ else ended.
 - With a second application instance: when the stream of the first one ends, the task is delivered to the second at once. This measures G15.
 - The late completion of the first delivery succeeds if it arrives before the second one's.
 - A late answer to a command of the first delivery does not end the second.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *A lost lock does not end the task at once,* as instruction 2 says. The end of the stream takes the lock as well, and then the repeat is still to come. The delivery stays open for it while the
+  stream is away and five seconds longer. Decision 40.
+- *A task that went to another instance* therefore ends for the first one about five seconds after its stream is back, with `delete`, or with `complete` when the other one has completed it by then.
+- *The number of the attempt* starts again after an incident was resolved. Decision 40 names the limit.
+
+**Evidence.** `ServiceTaskRepeatIT` (3 tests, on the engine; one restarts an engine of its own behind two relays, and gives the commands their engine back before the stream, so that an extension is refused before the
+repeat), `JobLockKeeperTest` (4 more), and from the stories before `ZenBpmServiceTaskCompletionApiImplTest` ("the next attempt overtakes the answer to a failure, and is left alone by it") for the late
+answer. Gap 15 is measured for the adapter. 12 mutants, all killed.

@@ -638,9 +638,18 @@ The termination handler of the application runs on a thread of its own when the 
 it does not fail its task at once: the task fails when the command did not end it. No thread waits for that. The lock keeper goes on extending the lock, since the repetitions of the command end with
 it, and ends nothing meanwhile: a job it finds completed, or a lock that was given back, is then the work of that command.
 
-*Planned: a lock that is lost.*
+**A lock that is lost** is an extension answered `409`, and it has two causes that look the same. Either somebody else has the job, or the stream broke: then the engine gave up every lock at once, and
+the job comes again when the stream is back, after a second at best and thirty or more at worst. The plan ended the task at the first `409`. That would end it just before the repeat arrives, and the handler would be
+called a second time while its first work is still in hand. So the keeper stops extending and leaves the delivery open for a repeat, for as long as the stream is not connected and five seconds after that.
+The repeat arrived within 0.1 seconds after the stream was back. When none comes, the job is read once more, and the task ends with `complete` when it was completed and with `delete` otherwise. The
+maximum of decision 9 ends it earlier. A completion is accepted all that time, when the job is still active.
 
-`OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest`, `ZenBpmServiceTaskCompletionApiImplTest` and `JobLockKeeperTest` hold this.
+A delivery that was given up at the maximum is over and is not adopted: the job calls the handler again.
+
+One limit: after an incident is resolved the engine counts `attempt` from 1 again (`zenbpm/pkg/bpmn/incident_api.go`). A job of such a delivery can carry the number of one that is still open here, and would be taken for its repeat. It takes an
+incident that was raised by somebody else's failure while this instance held the task.
+
+`OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest`, `ZenBpmServiceTaskCompletionApiImplTest`, `JobLockKeeperTest` and `ServiceTaskRepeatIT` hold this.
 
 ### 42. The cap of a job type is raised by its tasks that are open after their handler returned
 

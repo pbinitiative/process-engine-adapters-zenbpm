@@ -16,6 +16,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmJobStream
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobStreamState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import java.time.Duration
@@ -55,7 +56,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   private val timer = DeliveryTimer()
   private val subscriptions = JobTypeSubscriptions(stream, subscriptionRepository, configuration, timer)
-  private val lockKeeper = JobLockKeeper(calls, openDeliveries, clientId, configuration.maxLockTime, timer)
+  private val lockKeeper = JobLockKeeper(calls, openDeliveries, clientId, configuration.maxLockTime, timer) { stream.state == JobStreamState.Connected }
 
   // A queue without a limit: how many jobs can wait in it is limited by what the stream asks the engine for.
   private val handlers = configuration.handlerThreads.let { threads ->

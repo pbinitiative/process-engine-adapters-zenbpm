@@ -22,6 +22,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobStreamState
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.CLIENT_ID
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
@@ -229,15 +230,75 @@ internal class JobLockKeeperTest {
     assertThat(tasks.ended).isEmpty()
   }
 
-  @Test
-  fun `a task whose lock is lost is ended`() {
+  @ParameterizedTest
+  @EnumSource(names = ["ACTIVE", "COMPLETED"])
+  fun `a task whose lock is lost is ended when the job does not come again, and until then its lock is left alone`(state: JobState) {
     started()
-    extended { throw lost() }
+    extended {
+      jobIs(state)
+      throw lost()
+    }
+    val begun = Instant.now()
 
-    assertThat(open().awaitEnd().reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(open().awaitEnd().reason).isEqualTo(if (state == JobState.COMPLETED) TaskInformation.COMPLETE else TaskInformation.DELETE)
 
-    Thread.sleep(LOCK.toMillis())
+    assertThat(Duration.between(begun, Instant.now())).isGreaterThan(Duration.ofSeconds(5))
     assertThat(extensions).hasSize(1)
+  }
+
+  /** The end of the stream makes the engine give up the locks, and the repeats come when it is back. */
+  @Test
+  fun `a task whose lock is lost waits for its job while the stream is away, and is kept locked again after that`() {
+    started()
+    extended {
+      underTest.streamState = JobStreamState.Down(Instant.now(), 1, "cut")
+      if (it.token == 7L) throw lost()
+    }
+    val tasks = open()
+    eventually { extensions.size == 1 }
+    Thread.sleep(7_000)
+    assertThat(tasks.ended).isEmpty()
+
+    underTest.streamState = JobStreamState.Connected
+    Thread.sleep(1_000)
+    underTest.push(job(1, token = 8))
+
+    eventually { extensions.count { it.token == 8L } == 3 }
+    assertThat(tasks.ended).isEmpty()
+    assertThat(tasks.all).hasSize(1)
+  }
+
+  @Test
+  fun `the maximum ends a task whose lock is lost as well, and a repeat after that is a new delivery`() {
+    started(maxLockTime = Duration.ofSeconds(2))
+    extended {
+      underTest.streamState = JobStreamState.Down(Instant.now(), 1, "cut")
+      throw lost()
+    }
+    val begun = Instant.now()
+    val tasks = open()
+
+    assertThat(tasks.awaitEnd().reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(Duration.between(begun, Instant.now())).isLessThan(Duration.ofSeconds(4))
+    underTest.push(job(1, token = 8))
+
+    tasks.await(2)
+  }
+
+  @Test
+  fun `a task whose lock is lost is left to its completion, however long that takes`() {
+    started()
+    whenever(underTest.client.completeJob(any(), any())).doAnswer { answer.await() }
+    extended { throw lost() }
+    val tasks = open()
+
+    val future = underTest.completion.completeTask(CompleteTaskCmd("1"))
+    Thread.sleep(8_000)
+    assertThat(tasks.ended).isEmpty()
+    answer.countDown()
+    future.get()
+
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
   }
 
   // An engine that does not answer
