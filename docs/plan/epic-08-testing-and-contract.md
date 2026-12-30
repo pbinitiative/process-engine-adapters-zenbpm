@@ -206,3 +206,17 @@ Three independent reviews, all complete, no blocker: sixteen distinct findings, 
 Nineteen mutants of the fixes, all killed.
 
 **Build** with the fixes, on four cores: `./mvnw clean verify` green, 950 unit tests and 355 engine tests, of which one is skipped, the scenario about signals.
+
+## After the merge, 2026-12-30
+
+The first build of `main` was red: behind a start, one of 15 instances had not reached its timer ("behind a start, a completion and a message the instance has gone on through its sub-processes"). It was a defect of `EngineAtRest` and no weakness of the test.
+
+The engine stores the end of a sub-process first and what follows in the instance around with a second write, and no token runs in between. Two looks 20 ms apart were to bridge that, but the writes of a busy engine take longer. An application's test would have seen the instance on its way, without a warning.
+Reproduced with 24 clients that start instances meanwhile: 5 of 120 instances were taken for at rest too early.
+
+Now that state is told from what is stored, however long it lasts: a token waits at a sub-process that has completed, or, behind an event sub-process, nothing in the instance is active any more. The engine does not say which token a child belongs to, so the child is the first one that was created after the entry in the history.
+With the same 24 clients none of 80 was taken for at rest too early. With 32 of them one of 40 was not at rest after `zenbpm.timeout`, which the warning 503 said. Decision 49 and gap 38 are extended.
+
+`EngineAtRestTest` (five new tests, three of them red before the change) and `ZenBpmRuntimeApisIT` ("an instance rests beside a sub-process that has ended, so nobody waits for it in vain"). Ten mutants, all killed.
+
+**Build:** `./mvnw clean verify` green on four cores, 955 unit tests and 356 engine tests, of which one is skipped, the scenario about signals.
