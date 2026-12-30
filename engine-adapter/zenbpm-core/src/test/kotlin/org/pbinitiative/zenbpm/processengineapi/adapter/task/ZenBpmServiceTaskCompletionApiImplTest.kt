@@ -31,19 +31,19 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.CLIENT_ID
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.gone
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.jobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.unavailable
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 internal class ZenBpmServiceTaskCompletionApiImplTest {
@@ -65,10 +65,6 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     tasks.await()
     return tasks
   }
-
-  private fun CompletableFuture<*>.within() = get(10, TimeUnit.SECONDS)
-
-  private fun CompletableFuture<*>.failure(): Throwable = runCatching { within() }.exceptionOrNull().let { checkNotNull((it as ExecutionException).cause) }
 
   // Complete
 

@@ -816,6 +816,7 @@ The engine tells nobody of a user task (gap 9), so `PullUserTaskDelivery.refresh
 |---|---|
 | a task its subscription has not received yet | delivers it with reason `create` |
 | a delivered task whose assignee is not the one that was told | delivers it with reason `assign` |
+| a delivered task whose payload this application instance changed | delivers it with reason `update` (decision 20) |
 | a delivered task, unchanged | nothing |
 | a delivered task that is not listed | reads its job by its key, see below |
 
@@ -863,7 +864,7 @@ The stream is not used: a subscription would hold a lock for as long as a person
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
 looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, who is told of an end after an unsubscription, and the exception for a handler that runs.*
 
-`PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+`PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT`, `ZenBpmTaskSubscriptionApiImplTest` and, with the `UserTaskSupport` of the API as the handler, `UserTaskProcessIT` hold this.
 
 ### 18. A user task is identified by its job key, and its `taskDescriptionKey` is the element id
 

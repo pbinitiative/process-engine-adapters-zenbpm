@@ -188,10 +188,17 @@ sequenceDiagram
   end
   P->>P: keep USER_TASK jobs without listenerEventType
   loop each job
-    alt its subscription has not received it and it is not known to have ended
+    alt it ended here, and the list may be old
+      Note over P: nothing, or a read of the job when it may be active again
+    else its subscription has not received it
+      P->>E: GET /process-instances/{key}
       P->>H: accept(reason = create)
     else delivered, assignee changed
+      P->>E: GET /process-instances/{key}
       P->>H: accept(reason = assign)
+    else delivered, payload changed through this adapter
+      P->>E: GET /process-instances/{key}
+      P->>H: accept(reason = update)
     else delivered, unchanged
       Note over P: nothing
     end
@@ -209,8 +216,9 @@ sequenceDiagram
 ```
 
 The poller compares each look with the tasks it delivered. It does not need the `terminated` list: the read of a
-missing task tells what became of it. A task completed through this adapter has already been removed from the
-delivered set by the completion API.
+missing task tells what became of it. A task completed through this adapter has already ended in `OpenUserTasks`, which
+the completion API shares. Its key is kept there until two complete looks no longer list it, so that an old list does
+not bring it back.
 
 Unlike the Camunda 8 poller, an unchanged task is not delivered again on every look (D17).
 

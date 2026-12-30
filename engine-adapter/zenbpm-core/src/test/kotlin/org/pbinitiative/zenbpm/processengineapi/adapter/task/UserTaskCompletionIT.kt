@@ -15,10 +15,9 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
+import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class UserTaskCompletionIT {
@@ -207,10 +206,6 @@ internal class UserTaskCompletionIT {
       assertThat(tasks.ended.single().reason).isEqualTo("complete")
     }
   }
-
-  private fun CompletableFuture<*>.within() = get(30, TimeUnit.SECONDS)
-
-  private fun CompletableFuture<*>.failure(): Throwable = runCatching { within() }.exceptionOrNull().let { checkNotNull((it as ExecutionException).cause) }
 
   /** The process whose absence made the other branch fail. This one waits for nothing. */
   private fun deployCalled(process: TestModel) {

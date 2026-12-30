@@ -28,15 +28,15 @@ import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** What the commands, the look and lists that are old when they arrive make of a task between them. */
@@ -57,10 +57,6 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
   }
 
   private fun complete(id: Long = 1): CompletableFuture<Empty> = application.completion.completeTask(CompleteTaskCmd("$id"))
-
-  private fun CompletableFuture<*>.within() = get(10, TimeUnit.SECONDS)
-
-  private fun CompletableFuture<*>.failure(): Throwable = runCatching { within() }.exceptionOrNull().let { checkNotNull((it as ExecutionException).cause) }
 
   private fun delivered(then: (HandledTask) -> Unit = {}): Tasks {
     engine.pages = listOf(listOf(userTask(1)))

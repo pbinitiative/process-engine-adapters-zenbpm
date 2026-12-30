@@ -17,9 +17,9 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     the deployment, `process` the starts, `correlation` the messages that reach waiting instances and the refusal of signals, and
     `task` everything about tasks. Service tasks: `SubscribingServiceTaskDelivery` hands the jobs of the stream to the handlers,
     `OpenDelivery` is the state of one task, `JobLockKeeper` keeps it locked, and `ZenBpmServiceTaskCompletionApiImpl` completes
-    and fails it. User tasks: `PullUserTaskDelivery` looks for them and hands them to the handlers, and `OpenUserTasks` has the
-    state of each, and `ZenBpmUserTaskCompletionApiImpl` completes them and ends them with an error,
-    and `ZenBpmUserTaskModificationApiImpl` changes them. *Planned: decisions (E09).*
+    and fails it. User tasks: `PullUserTaskDelivery` looks for them and hands them to the handlers, `OpenUserTasks` has the
+    state of each, `ZenBpmUserTaskCompletionApiImpl` completes them and ends them with an error, and
+    `ZenBpmUserTaskModificationApiImpl` changes them. *Planned: decisions (E09).*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
@@ -65,7 +65,8 @@ newer Java than 21, whatever JDK it runs on.
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
 - In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only. For service tasks,
   `ApplicationUnderTest` is one application instance on that engine, and `DeliveryUnderTest` the delivery with a mocked client and stream, for what an engine does not do
-  when a test wants it to.
+  when a test wants it to. For user tasks these are `UserTaskApplication`, whose test says when it looks, with `LaggingEngine` in front of the engine for old and missing
+  answers, and `ListedTasks`, the job list of a mocked client.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`

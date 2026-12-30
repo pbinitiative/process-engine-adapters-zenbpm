@@ -21,10 +21,11 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
+import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.time.OffsetDateTime
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -247,10 +248,9 @@ internal class UserTaskModificationIT {
     }
   }
 
-  private fun UserTaskApplication.update(cmd: ModifyTaskCmd) = modification.update(cmd).get(30, TimeUnit.SECONDS)
+  private fun UserTaskApplication.update(cmd: ModifyTaskCmd) = modification.update(cmd).within()
 
-  private fun UserTaskApplication.failureOf(cmd: ModifyTaskCmd): Throwable =
-    runCatching { update(cmd) }.exceptionOrNull().let { checkNotNull((it as ExecutionException).cause) }
+  private fun UserTaskApplication.failureOf(cmd: ModifyTaskCmd): Throwable = modification.update(cmd).failure()
 
   private fun application(process: TestModel, test: UserTaskApplication.() -> Unit) = UserTaskApplication(engine.commands, process.id).use(test)
 

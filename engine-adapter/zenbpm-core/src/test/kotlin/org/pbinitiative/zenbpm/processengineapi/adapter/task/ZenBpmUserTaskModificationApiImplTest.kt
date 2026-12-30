@@ -50,14 +50,14 @@ import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
+import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.unavailable
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
 
 @Timeout(60)
 internal class ZenBpmUserTaskModificationApiImplTest {
@@ -73,10 +73,6 @@ internal class ZenBpmUserTaskModificationApiImplTest {
   }
 
   private fun update(cmd: ModifyTaskCmd): CompletableFuture<Empty> = application.modification.update(cmd)
-
-  private fun CompletableFuture<*>.within() = get(10, TimeUnit.SECONDS)
-
-  private fun CompletableFuture<*>.failure(): Throwable = runCatching { within() }.exceptionOrNull().let { checkNotNull((it as ExecutionException).cause) }
 
   private fun delivered(then: (HandledTask) -> Unit = {}): Tasks {
     engine.pages = listOf(listOf(userTask(1)))

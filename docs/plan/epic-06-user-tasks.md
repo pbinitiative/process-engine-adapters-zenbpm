@@ -5,6 +5,18 @@
 **Done when.** A handler subscribed to user tasks learns of new, reassigned and cancelled tasks within one poll
 interval; a task is completed or ended with a BPMN error; its assignee and payload are changed.
 
+*Met on 2026-12-30,* each part on the engine. A test calls the look itself, so "within one poll interval" is "at the next look"; the starter brings the interval (E07).
+
+- learns of new tasks: `UserTaskDeliveryIT`, "a user task is delivered once over five looks, with its assignee, its payload and what its meta says"
+- learns of reassigned ones: `UserTaskDeliveryIT`, "an assignment made at the engine is told at the next look, and so is its end"
+- learns of cancelled ones: `UserTaskTerminationIT`, "the task of a cancelled instance is terminated at the next look, once, with what the application was told of it"
+- a task is completed: `UserTaskCompletionIT`, "the instance moves on with what the output mappings name, and the task ends once"
+- ended with a BPMN error: `UserTaskCompletionIT`, "an error leaves the task by the event that catches it"
+- its assignee is changed: `UserTaskModificationIT`, "the next delivery has the new assignee, and none after the assignment is taken back"
+- its payload is changed: `UserTaskModificationIT`, "the next delivery has the updated variable and lacks the deleted ones, and so has the instance"
+
+All of it together, with nothing but the interfaces of the API and its `UserTaskSupport` as the handler: `UserTaskProcessIT`. Its second test is the demo of milestone M3.
+
 **Contract references.** D8, D13, D17 to D21, D39. G9, G10, G11.
 
 **Model to follow.** `PullUserTaskDelivery.kt`, `C8CamundaClientUserTaskCompletionApiImpl.kt` and
