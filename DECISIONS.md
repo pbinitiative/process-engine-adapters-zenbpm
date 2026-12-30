@@ -549,7 +549,8 @@ A job of element type `USER_TASK` can still arrive, for a type nobody listed. No
 that names the type. The job of an execution listener is delivered like that of a service task, also at a user task.
 
 Subscriptions come and go while jobs arrive. `InMemSubscriptionRepository` of the API keeps them in a plain list, so the adapter ships
-`ConcurrentSubscriptionRepository`. A subscription is a value: the same one registered twice is there twice, and each end removes one. It keeps copies of the
+`ConcurrentSubscriptionRepository`. The same subscription registered twice is there twice, and each end removes one. One that is only equal stays: an application that registers
+the same handler again and ends the first subscription once more would lose the second. It keeps copies of the
 restrictions and of the payload description, since the caller's collections may change.
 
 A change reaches the stream one after another, and each reads the repository anew (`JobTypeSubscriptions`). So the last one is right whatever the order they were
@@ -825,7 +826,7 @@ cancellation. `active`, or a state this version does not know: nothing. `complet
 that fails ends nothing, and a look that failed on any page of any job type ends no task at all. A job that cannot be read is asked for last at the next look, so that it keeps no other end away.
 
 **An ended task is not delivered because an old list still has it.** Its key is remembered until two complete looks in a row, begun after the end, do not list it. How it ended decides what a list means that has it. `completed` and `terminated` are final. A job that failed becomes active again, with the
-same key, when its incident is resolved. So a task that ended in any other way than those two is read by its key when it is listed again two seconds or more after its end, and is delivered as a new one when it is `active`.
+same key, when its incident is resolved, and the engine maps its inputs anew. So a task that ended in any other way than those two is read by its key when it is listed again two seconds or more after its end, and is delivered as a new one when it is `active`. What the application did to the payload before the end no longer hides an input.
 
 **A task has one subscription at a time,** the oldest that accepts it, as with service tasks. Subscriptions are compared by identity: an application that unsubscribes and registers the same handler again has a new one that equals the old, and the new one
 gets every open task as a new one, as the API promises. After an unsubscription the old handler hears of no change any more. It is still told of the end of a task it had, unless another subscription got the task meanwhile. So the adapter looks while a task is open, also when nobody
@@ -838,10 +839,14 @@ else fits; what it says of itself is remembered.
 
 **All pages are read before the first handler is called.** The engine pages by position, and a handler that completes its task would shift the tasks of the next page.
 
-**The look repeats nothing within itself:** the next one is the repetition. An outage is one warning and not one per look. The tasks of the pages that were read before a failure are delivered.
+**A page the engine refuses with `500` is read again in smaller ones.** The jobs of a page may have more variables together than the engine can answer with (gap 21), and would have at every look: no task behind that page would ever be
+delivered, and no end told. The status does not say that this is the reason, and no code reads the text (decision 7). So the adapter asks for 50 jobs, 25, 5 and single ones. A job that is refused even alone is passed over, with one warning that names its type and position, and the look
+counts as complete, because whether a missing task has ended is asked of its own job. When five neighbours are all refused alone, size is not taken for the reason, and the look has failed as with any other failure.
+
+**The look repeats nothing else within itself:** the next one is the repetition. An outage is one warning and not one per look. The tasks of the pages that were read before a failure are delivered.
 
 **The handlers run one after another on the thread of `refresh()`,** so that what happens to a task arrives in order. A handler that takes long delays the other user tasks and no service task. While a look runs, another call of `refresh()` does nothing, also one a
-handler makes itself. `close()` ends the delivery: no further handler is called, and nobody is told what becomes of the open tasks.
+handler makes itself. `close()` ends the delivery: no further handler is called, and nobody is told what becomes of the open tasks, not even of an end that waited for its handler to return.
 
 **A handler that throws does not end the look.** The application may have stored the task before it threw, so the task stays known and its delivery stays owed with the same reason. It is offered again at the next look, then two looks later, then four, up to
 64. A new subscription does not inherit the pause. While `create` is owed, a new assignee is no `assign`: the application has not had the task yet.
@@ -851,7 +856,8 @@ handler makes itself. `close()` ends the delivery: no further handler is called,
 - Ending a task is one atomic step, which one caller wins. No handler is called for the task after that, also when a look was just preparing the delivery. The winner has the termination handler called: a look on its own thread, a command on the thread of the command and before its future is completed.
 - **One exception: while the handler of the task runs, the look calls the termination handler as soon as the handler has returned,** and the future of the command does not wait for that. A handler may itself wait for the future, as with `completeTask(...).get()`. And an application that stores a task in its handler
   and removes it at the termination, as `UserTaskSupport` of the API does, would keep the task forever if the termination came first.
-- While a command is under way, no look ends its task: the command knows how it ended.
+- While a command is under way, no look ends its task: the command knows how it ended. The same holds between commands. One that only finds that the task has ended, because the engine refuses it or its job says so, leaves the end to those that are still under way, since one of them may
+  have ended the task and wait for its answer. The one that did it tells `complete`. If none did, the last of them tells what was found.
 - A handler that throws after its task ended gets nothing again.
 - What a command learns of a task is remembered only while looks come by, which forget it again. Under the strategies `CUSTOM` and `DISABLED`, and after `close()`, a command remembers nothing. Under `CUSTOM` the termination handler is called for a task that the application's own delivery registered
   with `SubscriptionRepository.activateSubscriptionForTask`, with nothing but the task id and the reason, as the Camunda 8 adapter does.
@@ -862,7 +868,7 @@ subscription for a user task is refused with `UnsupportedOperationException`, wh
 The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
 
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
-looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, who is told of an end after an unsubscription, and the exception for a handler that runs.*
+looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, the smaller pages, who is told of an end after an unsubscription or by which of several commands, and the exception for a handler that runs.*
 
 `PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT`, `ZenBpmTaskSubscriptionApiImplTest` and, with the `UserTaskSupport` of the API as the handler, `UserTaskProcessIT` hold this.
 
@@ -872,6 +878,8 @@ looks, what is owed after a failure, that a missing job has to be missing twice,
 decision 10. A `workerLockDurationInMilliseconds` has no effect, because a user task has no lock, but one that is no positive number is refused.
 
 The job types that count as user tasks are configured, with the engine's default `user-task-type` as the default, because the job list cannot be filtered by element type. A user task with a `taskDefinition` of its own is delivered only when its type is configured.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says nothing: a blank `taskDescriptionKey` is refused, and so is a lock duration that is no positive number.*
 
 `UserTaskDeliveryIT` ("a user task with a job type of its own is delivered only where that type is configured") and `ZenBpmTaskSubscriptionApiImplTest` hold this.
 
@@ -910,7 +918,7 @@ assign it with `204` (tried). A task that ends between the read and the change i
 `AssignTaskCmd` with a blank name is refused by the call and points to `UnassignTaskCmd`.
 
 **Nothing marks the task for a delivery after an assignment.** The look compares the assignee with the one the handler was told (decision 17), and so finds every change, whoever made it. A mark would deliver the old assignee when the list is older than the command, and then the new one in a second
-delivery. The price is that a command which sets the assignee the task already has delivers nothing.
+delivery. The price is that a command which sets the assignee the task already has delivers nothing. And a list that is older than the one before it, from a node that lags behind, tells the former assignee once more, and the next look the right one.
 
 **The payload of a user task** is the current variables of its instance row, plus those input variables of the job whose names the row does not have. The input variables alone would be stale: they are a copy of the whole scope, taken when the task was created. A name the row has with
 `null` is not lacking.
@@ -922,17 +930,19 @@ For a task of a multi-instance element the order is reversed: the job's input va
 assignee changed as well. What the command supplies is asked for once, and an empty payload or list sends nothing.
 
 - *A name that does not exist* is answered `404`, and that is what was asked for. So a command with several names does not stop halfway.
-- *A deleted variable* would come back from the job's copy. The application instance that deleted it hides the copy until the task ends. Another instance still shows the old value. The row is never hidden: when anybody sets the variable again, it is there.
+- *A deleted variable* would come back from the job's copy. The application instance that deleted it hides the copy until the task ends. If the task comes again (decision 17), it has new inputs, and none is hidden. Another instance still shows the old value. The row is never hidden: when anybody sets the variable again, it is there.
 - *What belongs to one iteration* of a multi-instance element, its item and its mapped inputs, cannot be changed: a `PATCH` changes the row of all iterations, and neither what this task shows nor what it is completed with. So a command that names one of them is refused, with `UnsupportedOperationException` in the
-  future, before anything is sent. The other variables of the row can be changed.
-- *A node that lags behind* (gap 23) may not know the row or the variable yet. A `404` for the row is asked again for two seconds, and so is one for a variable this application instance set less than two seconds ago. And the look after a change may read the old payload. So the payload is read once more two seconds
-  after the change, and delivered with `update` if it differs from what the handler was given. That is one more read for each change that a look tells within two seconds.
+  future, before anything is sent. The other variables of the row can be changed. When the row cannot be read for two seconds, nobody can tell, and the command fails without a change.
+- *Other tasks that show the same row*, parallel ones or other iterations, have the new value when they are read or delivered next, and are not told of it: the `update` goes to the task the command named.
+- *A node that lags behind* (gap 23) may not know the row or the variable yet. A `404` for the row is asked again for two seconds, and so is one for a variable this application instance set less than two seconds ago. If the engine still knows no such variable
+  then, the future fails with that `404`: somebody else may have deleted it, but nothing proves it. And the look after a change may read the old payload. So the payload is read once more two seconds
+  after the change, and delivered with `update` if it differs from what the handler was given, which the adapter remembers as a SHA-256 digest and not as a copy. That is one more read for each change that a look tells within two seconds.
 - *A change whose answer never came* is told only if that second read finds it.
 
 **What ZenBPM does not have is refused by the call,** with `UnsupportedOperationException` and before anything is sent: every command for candidate users and groups, every one for a due or a follow-up date (gap 10), and a kind of command this version does not know. `ClearPayloadTaskCmd` is refused too: it would delete
 the variables other tasks need.
 
-**A `CompositeModifyTaskCmd` is checked as a whole first,** with every command nested in it, so one part that is not supported means that nothing was done. The job is read once. The parts are then carried out in their order, each with a call of its own, because the engine has no call for all of them. When one fails, the parts before
+**A `CompositeModifyTaskCmd` is checked as a whole first,** with every command nested in it, so one part that is not supported, or a value that cannot be written as JSON, means that nothing was done. The job is read once. The parts are then carried out in their order, each with a call of its own, because the engine has no call for all of them. When one fails, the parts before
 it stay done. The future fails, and the text says what was done, with the names of the variables and without values or persons. An empty composite does nothing and succeeds.
 
 **Four limits an application has to know,** all measured (gap 11). An input mapping whose target has the name of a process variable is hidden by that variable. An output mapping of the task reads the job's copy, so it hands on the value from before the change unless the payload of the completion has the name. A change in a
@@ -949,5 +959,7 @@ assignee. It does not carry candidate users or groups, dates, priority, a form k
 silently wrong for others is worse than an absent one. A form schema in the variable `ZEN_FORM` reaches the application as part of the payload.
 
 `retries` and `topicName`, which a service task has, are left out: they say something about the job and nothing to a person.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says nothing: `retries` and `topicName` are left out.*
 
 `UserTaskDeliveryIT` holds this ("a user task is delivered once over five looks, with its assignee, its payload and what its meta says"; "a task whose model names no assignee, or whose expression gives none, has none in its meta").

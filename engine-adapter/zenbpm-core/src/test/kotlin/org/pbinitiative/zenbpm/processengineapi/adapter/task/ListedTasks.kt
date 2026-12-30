@@ -41,14 +41,16 @@ internal class ListedTasks : AutoCloseable {
   @Volatile
   var instance: (Long) -> ProcessInstanceRef? = { DeliveryUnderTest.instanceRef(it) }
 
-  /** The requests in their order, as `list 1`, `job 7` and so on. */
+  /** Whether the engine refuses to list these jobs in one answer, as it does with too many bytes. */
+  @Volatile
+  var refuses: (List<JobRef>) -> Boolean = { false }
+
+  /** The requests in their order, as `list 1`, `list 3 of 50` for a page that is not of the largest size, `job 7` and so on. */
   val requests: MutableList<String> = CopyOnWriteArrayList()
 
   val client = mock<ZenBpmRestClient> {
     on { jobs(any(), any(), any()) } doAnswer {
-      val page = it.getArgument<Int>(1)
-      requests += "list $page"
-      Page(list(it.getArgument(0), page), 0, last = page >= pages.size)
+      answer(it.getArgument(0), it.getArgument(1), it.getArgument(2))
     }
     on { job(any()) } doAnswer { requests += "job ${it.arguments[0]}"; job(it.getArgument(0)) }
     on { instance(any()) } doAnswer { requests += "instance ${it.arguments[0]}"; instance(it.getArgument(0)) }
@@ -56,11 +58,24 @@ internal class ListedTasks : AutoCloseable {
 
   val commands = EngineCommands(client, ZenBpmCommandRetry(Duration.ofMillis(300)), executor)
 
+  /** A page of another size is a part of one of [pages]. */
+  private fun answer(filter: JobFilter, page: Int, size: Int): Page<JobRef> {
+    requests += if (size == FULL) "list $page" else "list $page of $size"
+    val before = (page - 1) * size
+    val number = before / FULL + 1
+    val whole = list(filter, number)
+    val part = whole.drop(before % FULL).take(size)
+    if (refuses(part)) throw refused(path = "/v1/jobs")
+    return Page(part, 0, last = number >= pages.size && before % FULL + size >= whole.size)
+  }
+
   override fun close() {
     executor.shutdownNow()
   }
 
   companion object {
+
+    private const val FULL = ZenBpmRestClient.MAX_PAGE_SIZE
 
     fun userTask(
       key: Long, assignee: String? = null, element: String = "task", instance: Long = key + 1000, state: JobState = JobState.ACTIVE, variables: Map<String, Any?> = emptyMap(),

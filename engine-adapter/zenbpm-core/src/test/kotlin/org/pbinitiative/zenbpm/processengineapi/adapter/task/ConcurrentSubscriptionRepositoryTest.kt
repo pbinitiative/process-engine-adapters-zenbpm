@@ -85,8 +85,7 @@ internal class ConcurrentSubscriptionRepositoryTest {
   @Test
   fun `the same subscription made twice is ended twice`() {
     val subscription = subscription("type")
-    repository.createTaskSubscription(subscription)
-    repository.createTaskSubscription(subscription.copy())
+    repeat(2) { repository.createTaskSubscription(subscription) }
 
     repository.deleteTaskSubscription(subscription)
 
@@ -100,10 +99,11 @@ internal class ConcurrentSubscriptionRepositoryTest {
     val (first, second) = subscription("type").let { it to it.copy() }
     listOf(first, second).forEach(repository::createTaskSubscription)
 
-    repository.deleteTaskSubscription(second)
+    // An application may end one more than once, and means that one.
+    repeat(2) { repository.deleteTaskSubscription(second) }
 
     assertThat(repository.getTaskSubscriptions().single()).isSameAs(first)
-    repository.deleteTaskSubscription(second)
+    repository.deleteTaskSubscription(first)
     assertThat(repository.getTaskSubscriptions()).isEmpty()
   }
 

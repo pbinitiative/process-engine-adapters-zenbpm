@@ -237,3 +237,36 @@ make the adapter forget what it set just before).
 
 **Evidence.** `ZenBpmUserTaskModificationApiImplTest` (15 kinds of command, each alone, in a composite and nested; 5 more for composites), `UserTaskModificationIT` (2 more, on the engine). Gap 10 is measured, gap 2 extended. 15 mutants,
 14 killed at once, and one after a better assertion (the text must not count the part that failed among those done).
+
+## Answers to the reviews of E06, 2026-12-30
+
+Three independent reviews, all complete, no blocker: twenty distinct findings, all valid. Nineteen are followed, and one is answered with a documented limit.
+
+**Changed in the code**
+
+- *A page of user tasks above 4 MiB stopped the delivery and every termination for good.* It is read again in smaller pages, down to single jobs, and a job that is too large even alone is passed over and named (decision 17, gap 21).
+  `PullUserTaskDeliveryTest` (four tests under "Lists the engine refuses because of their size"), `UserTaskDeliveryIT` ("tasks whose variables are too many for one page are delivered all the same, and their ends are told"; "a task that is too large even alone is named, and the others are delivered").
+- *A command that came too late told the wrong reason.* It found the task ended and told `delete`, while the command that had ended it still waited for its answer. The end now waits for the last command under way (decision 17). `ZenBpmUserTaskCompletionApiImplTest` ("a command that comes too late
+  leaves the end to the one that made it"; "when no command ended the task the last one tells what the others learned").
+- *A task that came again hid an input the application had deleted before,* although the engine had mapped it anew. `PullUserTaskDeliveryTest` and `UserTaskTerminationIT` ("a task that comes again ...").
+- *The second look at a payload compared hash codes of 32 bits,* which are the same for payloads as simple as two swapped flags. It compares SHA-256 digests. `ZenBpmUserTaskModificationApiImplTest` ("a late correction is told however alike the two payloads are").
+- *A composite with a value that cannot be written as JSON* had changed the assignee before it failed. All values are checked first (decision 20). `ZenBpmUserTaskModificationApiImplTest`, `UserTaskModificationIT`.
+- *A row that could not be read* let a change through that may belong to a single iteration. Nothing is changed then. `ZenBpmUserTaskModificationApiImplTest` ("nothing is changed while nobody knows whether a variable belongs to one iteration").
+- *A deletion of what was set a moment ago* succeeded when every node answered `404`. It fails, and a second deletion right behind a successful one still succeeds. `ZenBpmUserTaskModificationApiImplTest` (two tests).
+- *Ending a subscription a second time* removed an equal one that had taken its place. Only the very subscription goes (decision 8). `ConcurrentSubscriptionRepositoryTest`.
+- *An end that waited for its handler was told after `close()`.* Nobody is told any more. `ZenBpmUserTaskCompletionApiImplTest`.
+- *`refresh()` of a closed delivery* forgot the tasks of the next one. It does nothing. `PullUserTaskDeliveryTest`.
+
+**Changed in tests and documents**
+
+- The engine test that gap 23 cites for "a task that ended is not delivered while an old list still has it" passed without the code it is about, because the instance ended with the task. One of its instances now outlives the task, and the mutant fails.
+- New tests for what was right and held by nothing: all pages before the first handler; a task that is completed while the look reads whether it came again; completing beside a branch whose job failed (gap 37).
+- The unit tests of the delivery and the modification run on a clock that only the test moves.
+- Decision 20 and gap 23 say that a list older than the one before it tells the former assignee once more; decisions 18 and 21 say what the pipeline decided; the table of analysis 02 no longer promises `topicName` and `taskState`; a comment and a test title say which look passes a task over.
+
+**Answered with a limit.** A change of the payload is told to the task the command names, and not to other open tasks of the same row. The engine marks no change, and the application that makes one knows it; an `update` for every parallel task and every iteration would be more than the API asks for. Decision 20 and
+gaps 9 and 11 say so.
+
+Twenty-two mutants of the fixes. Twenty were killed at once, one of them by a hang, and two after a test for the end of a list that is read in parts.
+
+**Build** with the fixes, on four cores: `./mvnw clean verify` green, 785 unit tests and 245 engine tests, none skipped.

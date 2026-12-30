@@ -79,7 +79,7 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
    * Carries out [cmd]. A [CompositeModifyTaskCmd] is checked as a whole before anything is sent, and is then carried out part by part: ZenBPM has no call for all of them. When one part fails, the
    * parts before it stay done, and the exception names them.
    *
-   * What it supplies is asked for once, on the thread of the command, and before anything is sent.
+   * What it supplies is asked for once, on the thread of the command, and before anything is sent. The future fails with [IllegalArgumentException] when a value of it cannot be written as JSON.
    *
    * The future fails with [IllegalArgumentException] when the id is that of another kind of task, and with [UnsupportedOperationException] when a variable belongs to one iteration of a
    * multi-instance element.
@@ -90,6 +90,8 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
   override fun update(cmd: ModifyTaskCmd): CompletableFuture<Empty> =
     commands.execute(cmd, prepare = { jobKeyOf(cmd.taskId) to changesOf(cmd) }) { (key, asked) ->
       val changes = asked.flatMap { it() }
+      // A single change is checked when it is written.
+      if (changes.size > 1) changes.filterIsInstance<Change.Set>().forEach { change -> once { requireWritable(change.variables) } }
       if (changes.isNotEmpty()) {
         openUserTasks.during(key) { task ->
           val job = jobOfWaitingUserTask(task, openUserTasks)
@@ -127,9 +129,15 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
    */
   private fun EngineCalls.requireShared(job: JobRef, names: Collection<String>) {
     val held = names.filter { it in job.inputVariables }
-    if (held.isEmpty() || readUntil(SETTLED, { instance(job.processInstanceKey) }) { it != null }?.processType != ProcessType.MULTI_INSTANCE) return
+    if (held.isEmpty()) return
+    val named = held.joinToString { "'$it'" }
+    val row = readUntil(SETTLED, { instance(job.processInstanceKey) }) { it != null } ?: throw ZenBpmException.Permanent(
+      "The engine has an active user task ${job.key} and does not know its process instance, so nobody can tell whether $named belongs to a single iteration. Nothing was changed", "GET",
+      "/v1/process-instances/${job.processInstanceKey}", 404,
+    )
+    if (row.processType != ProcessType.MULTI_INSTANCE) return
     throw UnsupportedOperationException(
-      "The user task ${job.key} is one iteration of a multi-instance element, and ZenBPM cannot change what belongs to a single iteration: ${held.joinToString { "'$it'" }}."
+      "The user task ${job.key} is one iteration of a multi-instance element, and ZenBPM cannot change what belongs to a single iteration: $named."
     )
   }
 
@@ -172,15 +180,23 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
       }
     }
     readUntil(SETTLED, missing) { it == null }?.let { throw it }
-    val now = Instant.now()
+    val now = openUserTasks.now()
     freshlySet.values.removeIf { it < now }
     variables.keys.forEach { freshlySet[Variable(rowKey, it)] = now + SETTLED }
   }
 
-  /** That there is no such variable is what was asked for, unless it was set here a moment ago: the node that said so may not have seen it yet. */
+  /**
+   * That there is no such variable is what was asked for, unless it was set here a moment ago: the node that said so may not have seen it yet. When all say so for a while, somebody else may
+   * have deleted it, but nothing proves that.
+   */
   private fun EngineCalls.delete(variable: Variable) {
-    val isFresh = freshlySet[variable]?.let { Instant.now() < it } == true
-    readUntil(SETTLED, { deleteVariable(variable.rowKey, variable.name) }) { deleted -> deleted || !isFresh }
+    val isFresh = freshlySet[variable]?.let { openUserTasks.now() < it } == true
+    val deleted = readUntil(SETTLED, { deleteVariable(variable.rowKey, variable.name) }) { it || !isFresh }
+    if (!deleted && isFresh) throw ZenBpmException.Permanent(
+      "The engine knows no variable '${variable.name}', which was set here a moment ago, so it is not certain that it is deleted. Delete it again", "DELETE",
+      "/v1/process-instances/${variable.rowKey}/variables", 404,
+    )
+    freshlySet -= variable
   }
 
   /** Has the next look tell the application what [send] changes, also when nobody knows whether the engine did it. */

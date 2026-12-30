@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
@@ -130,6 +131,29 @@ internal class UserTaskCompletionIT {
       assertThat(tasks.ended.single().reason).isEqualTo("complete")
       eventually { engine.client.instance(instance)?.state == ProcessInstanceState.COMPLETED }
       assertThat(engine.client.instance(instance)?.variables).containsEntry("result", 1)
+    }
+  }
+
+  @Test
+  fun `a task beside a branch whose job failed is completed all the same`() {
+    val model = TestModel.bpmn("user-task-beside-call")
+    val work = "${model.id}-work"
+    val process = model.with("<bpmn:callActivity ", "<bpmn:serviceTask ").with("</bpmn:callActivity>", "</bpmn:serviceTask>")
+      .with("<zenbpm:calledElement processId=\"${model.id}-called\"/>", "<zenbpm:taskDefinition type=\"$work\"/>")
+    engine.client.deployProcess(process.content)
+    val instance = engine.client.startInstance(process.id).key
+    engine.awaitJobs(process)
+    eventually { engine.client.jobs(JobFilter(work)).items.size == 1 }
+    engine.client.failJob(engine.client.jobs(JobFilter(work)).items.single().key, JobFailure("broken", errorCode = "unknown"))
+    assertThat(engine.client.incidents(instance).items).hasSize(1)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+
+      completion.completeTask(CompleteTaskCmd(tasks.all.single().taskId, mapOf("result" to 1))).within()
+
+      assertThat(tasks.ended.single().reason).isEqualTo("complete")
+      assertThat(engine.client.instance(instance)?.let { it.state to it.variables["result"] }).isEqualTo(ProcessInstanceState.ACTIVE to 1)
     }
   }
 

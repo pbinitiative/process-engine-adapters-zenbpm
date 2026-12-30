@@ -4,6 +4,8 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
@@ -12,8 +14,10 @@ import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.LaggingEngine.Answer
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class UserTaskTerminationIT {
@@ -106,6 +110,28 @@ internal class UserTaskTerminationIT {
   }
 
   @Test
+  fun `a task that comes again has the inputs the engine mapped anew, also one the application had deleted`() {
+    val process = deployed("user-task")
+    val instance = engine.client.startInstance(process.id, mapOf("amount" to 7)).key
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+      modification.update(DeletePayloadTaskCmd(task, listOf("tenfold"))).within()
+      look()
+      assertThat(tasks.all.last().payload).isEqualTo(mapOf("amount" to 7))
+
+      completion.completeTaskByError(CompleteTaskByErrorCmd(task, "unknown", null)).within()
+      engine.client.setVariables(instance, mapOf("amount" to 8))
+      engine.resolveIncidents(instance)
+      eventually { look(); tasks.all.size == 3 }
+
+      assertThat(tasks.reasons).containsExactly("create", "update", "create")
+      assertThat(tasks.all.last().payload).isEqualTo(mapOf("amount" to 8, "tenfold" to 80))
+    }
+  }
+
+  @Test
   fun `the end of a task is told to the handler that had it, although its subscription is over, and to nobody who never had it`() {
     val process = deployed("user-task")
     val (first, second) = List(2) { engine.client.startInstance(process.id).key }
@@ -149,9 +175,11 @@ internal class UserTaskTerminationIT {
 
   @Test
   fun `a task that ended is not delivered while an old list still has it`() {
-    listOf("complete", "cancel").forEach { end ->
-      val process = deployed("user-task")
-      val instance = engine.client.startInstance(process.id).key
+    listOf("complete", "complete and go on", "cancel").forEach { end ->
+      // The second one fails behind the task, so its instance does not end with it, which alone would keep the task away.
+      val outlives = end == "complete and go on"
+      val process = deployed(if (outlives) "user-task-exits" else "user-task")
+      val instance = engine.client.startInstance(process.id, mapOf("order" to "1", "stuck" to true)).key
       application(process) {
         val tasks = Tasks().also { subscribe(it) }
         lateinit var old: Answer
@@ -159,7 +187,8 @@ internal class UserTaskTerminationIT {
         look()
 
         val job = tasks.all.single().taskId.toLong()
-        if (end == "complete") engine.client.completeJob(job) else engine.requests.cancel(instance)
+        if (end == "cancel") engine.requests.cancel(instance) else engine.client.completeJob(job)
+        if (outlives) assertThat(engine.client.instance(instance)?.state).isNotIn(ProcessInstanceState.COMPLETED, ProcessInstanceState.TERMINATED)
         lagging.change = { _, answer -> answer }
         look()
         lagging.change = { request, answer -> if (request == LIST) old else answer }

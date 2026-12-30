@@ -233,6 +233,18 @@ internal class UserTaskModificationIT {
   }
 
   @Test
+  fun `a composite with a value that cannot be written as JSON leaves the task as it was`() {
+    val process = deployed("user-task")
+    engine.client.startInstance(process.id, mapOf("clerk" to "kermit"))
+    val job = engine.client.jobs(JobFilter(process.id)).items.single()
+    application(process) {
+      assertThat(failureOf(CompositeModifyTaskCmd("${job.key}", listOf(AssignTaskCmd("${job.key}", "piggy"), UpdatePayloadTaskCmd("${job.key}", mapOf("bad" to Any()))))))
+        .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("bad")
+    }
+    assertThat(engine.client.job(job.key)).isEqualTo(job)
+  }
+
+  @Test
   fun `a composite of an assignment and a change of the payload is told once`() {
     val process = deployed("user-task")
     engine.client.startInstance(process.id, mapOf("amount" to 7))

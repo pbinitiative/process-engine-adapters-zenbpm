@@ -92,13 +92,13 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
     try {
       call(call = call)
     } catch (e: ZenBpmException.Gone) {
-      openUserTasks.end(task, if (e.status == 404) null else settled(task.key))
+      openUserTasks.endSeen(task, if (e.status == 404) null else settled(task.key))
       throw e
     } catch (e: ZenBpmException.Permanent) {
       // The engine answers so as well when it did what was asked for and a later step failed.
       val state = if (e.status == 500) settled(task.key)?.takeIf { it.hasEnded } else null
       if (state == null) throw e
-      openUserTasks.end(task, state)
+      openUserTasks.endSeen(task, state)
       throw e.explained(if (state == JobState.COMPLETED) "The task is completed" else "The task has ended, and nothing says that this command did it")
     }
   }

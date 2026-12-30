@@ -176,6 +176,17 @@ internal class ZenBpmRestClientTest {
     }
   }
 
+  @Test
+  fun `whether variables can be written is told without a request`() {
+    LocalEngine(answering(204)).use { engine ->
+      engine.withClient { client ->
+        client.requireWritable(mapOf("a" to listOf(1, null)))
+        assertThatThrownBy { client.requireWritable(mapOf("a" to Any())) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("[a]")
+      }
+      assertThat(engine.requests).isEmpty()
+    }
+  }
+
   @ParameterizedTest
   @CsvSource("PT0S, PT0S", "PT0.001S, PT1S", "PT1.5S, PT2S", "PT5M, PT300S")
   fun `a pause is sent in whole seconds and never shorter`(asked: Duration, sent: String) {

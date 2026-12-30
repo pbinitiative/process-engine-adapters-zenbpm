@@ -14,13 +14,11 @@ import dev.bpmcrafters.processengineapi.task.TaskInformation
 import dev.bpmcrafters.processengineapi.task.TaskType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
-import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.everyPage
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -55,13 +53,16 @@ class PullUserTaskDelivery @JvmOverloads constructor(
   @Volatile
   private var stopped = false
 
-  // Written by the look only.
+  // Both are written by the look only.
   private var outage = false
+  private var passedOver = emptyList<String>()
 
   /**
-   * One look at the user tasks. While another one runs, this does nothing, also when a handler calls it. It throws nothing that comes from the engine or a handler.
+   * One look at the user tasks. While another one runs, and after [close], this does nothing, also when a handler calls it. It throws nothing that comes from the engine or a handler.
    */
   override fun refresh() {
+    // The tasks may be those of the next delivery by now.
+    if (stopped) return
     if (!looking.compareAndSet(false, true)) {
       logger.debug { "PROCESS-ENGINE-ZENBPM-135: The last look at the user tasks still runs, so this one is left out." }
       return
@@ -108,10 +109,11 @@ class PullUserTaskDelivery @JvmOverloads constructor(
 
   private fun list(): Listing {
     val jobs = mutableListOf<JobRef>()
+    val tooLarge = mutableListOf<String>()
     var complete = true
     for (type in jobTypes) {
       try {
-        everyPage { page -> calls.once { jobs(JobFilter(type, state = JobState.ACTIVE), page) } }.takeWhile { !stopped }.filterTo(jobs) { it.isUserTask }
+        ActiveJobs(calls, type) { position -> tooLarge += "'$type' $position" }.all().takeWhile { !stopped }.filterTo(jobs) { it.isUserTask }
       } catch (e: RuntimeException) {
         // The tasks of the pages that were read are tasks all the same.
         complete = false
@@ -119,7 +121,19 @@ class PullUserTaskDelivery @JvmOverloads constructor(
         if (e is ZenBpmException.Unavailable) break
       }
     }
+    if (complete) passedOver(tooLarge)
     return Listing(jobs, complete)
+  }
+
+  /** Such a job takes nothing from the others: whether a task that is not listed has ended is asked of its own job. */
+  private fun passedOver(jobs: List<String>) {
+    if (jobs.isNotEmpty() && jobs != passedOver) {
+      logger.warn {
+        "PROCESS-ENGINE-ZENBPM-151: The engine cannot list some active jobs even alone, probably because each has too many variables. If they are user tasks, they are not delivered. " +
+          "Their job types and positions by key: ${jobs.joinToString()}. This is said again when others are concerned."
+      }
+    }
+    passedOver = jobs
   }
 
   private fun offer(job: JobRef, look: Long) {
@@ -159,7 +173,7 @@ class PullUserTaskDelivery @JvmOverloads constructor(
   private inline fun <T> readingOf(jobKey: Long, look: Long, read: () -> T): T? = try {
     read()
   } catch (e: ZenBpmException.Unavailable) {
-    // This look ends here. The next one passes the task over, so that a read that always fails keeps no other task away.
+    // This look ends here. The one after the next passes the task over, so that a read that always fails keeps no other task away.
     openTasks.found(jobKey).failed(look)
     throw e
   } catch (e: InstanceGone) {

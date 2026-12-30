@@ -69,8 +69,11 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
     try {
       return command(task)
     } finally {
-      task.commandEnded()
-      if (!watched) tasks.remove(jobKey, task)
+      task.commandEnds(looks, now())?.let {
+        tell(task, it)
+        task.commandEnded()
+      }
+      if (!watched) tasks.computeIfPresent(jobKey) { _, known -> known.takeIf { it.isCommanded } }
     }
   }
 
@@ -91,9 +94,12 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
     task.end(reason, final, looks, now())?.let { tell(task, it) }
   }
 
-  /** As the other, for a job that waits no more. Its [state] tells how it ended, or nothing does. */
-  internal fun end(task: OpenUserTask, state: JobState?) = end(
-    task, if (state == JobState.COMPLETED) TaskInformation.COMPLETE else TaskInformation.DELETE, final = state == JobState.COMPLETED || state == JobState.TERMINATED,
+  /**
+   * As [end], for a command that found the job waiting no more and did not end it. The job's [state] tells how it ended, or nothing does. While other commands for the task are
+   * under way, the last of them ends it: one of them may be what ended the job.
+   */
+  internal fun endSeen(task: OpenUserTask, state: JobState?) = task.endSeen(
+    if (state == JobState.COMPLETED) TaskInformation.COMPLETE else TaskInformation.DELETE, final = state == JobState.COMPLETED || state == JobState.TERMINATED,
   )
 
   /** As [end], for what a look found, unless a command is under way that may have ended the task and tells how. */

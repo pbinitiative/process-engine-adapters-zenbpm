@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskType
@@ -274,6 +275,61 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
     assertThat(events).containsExactly("terminated complete")
   }
 
+  /** The engine has carried out the first command, and its answer is still on its way when another one learns that the task has ended. */
+  @ParameterizedTest
+  @CsvSource("true, completion", "true, modification", "false, completion", "false, modification")
+  fun `a command that comes too late leaves the end to the one that made it`(watched: Boolean, late: String) {
+    val tasks = if (watched) delivered() else Tasks().also {
+      engine.pages = listOf(listOf(userTask(1)))
+      application.repository.activateSubscriptionForTask("1", application.subscribe(it) as TaskSubscriptionHandle)
+    }
+    val (begun, answer) = List(2) { CountDownLatch(1) }
+    whenever(client.failJob(any(), any())).doAnswer { begun.countDown(); answer.await() }
+    whenever(client.completeJob(any(), any())).doThrow(gone(409))
+    val first = endWithError()
+    begun.await()
+    engine.job = { userTask(it, state = JobState.FAILED) }
+
+    repeat(2) {
+      val second = if (late == "completion") complete() else application.modification.update(UnassignTaskCmd("1"))
+      assertThat(second.failure()).isInstanceOf(ZenBpmException.Gone::class.java)
+    }
+    assertThat(tasks.ended).isEmpty()
+    if (watched) {
+      // Nor is the task delivered any more.
+      engine.pages = listOf(listOf(userTask(1, "kermit")))
+      application.look()
+      assertThat(tasks.all).hasSize(1)
+    }
+    answer.countDown()
+    first.within()
+
+    assertThat(tasks.ended.single().reason).isEqualTo("complete")
+  }
+
+  @Test
+  fun `when no command ended the task the last one tells what the others learned`() {
+    val tasks = delivered()
+    val (begun, answer) = List(2) { CountDownLatch(1) }
+    whenever(client.failJob(any(), any())).doAnswer { begun.countDown(); answer.await(); throw refused(400) }
+    whenever(client.completeJob(any(), any())).doThrow(gone(409))
+    val first = endWithError()
+    begun.await()
+    engine.job = { userTask(it, state = JobState.TERMINATED) }
+
+    complete().failure()
+    assertThat(tasks.ended).isEmpty()
+    answer.countDown()
+    first.failure()
+
+    assertThat(tasks.ended.single().reason).isEqualTo("delete")
+    assertThat(application.repository.getActiveSubscriptionForTask("1")).isNull()
+    // Nothing holds the task any more, so the looks forget it.
+    engine.pages = listOf(emptyList())
+    application.look(3)
+    assertThat(application.openTasks.isEmpty).isTrue()
+  }
+
   @Test
   fun `a termination handler that still runs has the task to itself`() {
     engine.pages = listOf(listOf(userTask(1)))
@@ -396,6 +452,17 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
     application.close()
 
     complete().within()
+
+    assertThat(tasks.ended).isEmpty()
+    assertThat(application.openTasks.isEmpty).isTrue()
+  }
+
+  @Test
+  fun `nobody is told of an end after the delivery was closed, also when the handler of the task still ran`() {
+    val tasks = delivered {
+      complete().within()
+      application.close()
+    }
 
     assertThat(tasks.ended).isEmpty()
     assertThat(application.openTasks.isEmpty).isTrue()

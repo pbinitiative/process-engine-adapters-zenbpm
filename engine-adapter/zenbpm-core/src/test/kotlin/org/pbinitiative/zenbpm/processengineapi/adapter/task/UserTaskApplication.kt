@@ -27,8 +27,17 @@ internal class UserTaskApplication(commands: EngineCommands, vararg jobTypes: St
   @Volatile
   var ahead: Duration = Duration.ZERO
 
+  /** When the clock of this application instance stands still, but for [ahead]. */
+  @Volatile
+  private var stoppedAt: Instant? = null
+
+  /** From now on only [ahead] moves the clock, so that a slow machine changes nothing. */
+  fun stopClock() {
+    stoppedAt = Instant.now()
+  }
+
   val openTasks = OpenUserTasks(repository, object : Clock() {
-    override fun instant(): Instant = Instant.now() + ahead
+    override fun instant(): Instant = (stoppedAt ?: Instant.now()) + ahead
     override fun getZone(): ZoneId = ZoneOffset.UTC
     override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
   })

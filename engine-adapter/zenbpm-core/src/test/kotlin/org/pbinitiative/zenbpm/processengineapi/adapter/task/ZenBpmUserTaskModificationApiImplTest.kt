@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.never
@@ -63,7 +64,7 @@ import java.util.concurrent.CompletableFuture
 internal class ZenBpmUserTaskModificationApiImplTest {
 
   private val engine = ListedTasks()
-  private val application = UserTaskApplication(engine.commands, "user-task-type")
+  private val application = UserTaskApplication(engine.commands, "user-task-type").apply { stopClock() }
   private val client = engine.client
 
   @AfterEach
@@ -318,6 +319,33 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     assertThat(engine.requests.filter { it == "instance 1001" }).hasSize(1)
   }
 
+  /** Hash codes of 32 bits are the same for these. */
+  @Test
+  fun `a late correction is told however alike the two payloads are`() {
+    listOf(
+      mapOf("a" to true, "e" to false) to mapOf("a" to false, "e" to true),
+      mapOf("a" to "Aa") to mapOf("a" to "BB"),
+      mapOf("a" to listOf(mapOf("x" to "Aa"))) to mapOf("a" to listOf(mapOf("x" to "BB"))),
+    ).forEach { (old, current) ->
+      assertThat(old.hashCode()).isEqualTo(current.hashCode())
+      UserTaskApplication(engine.commands, "user-task-type").use { application ->
+        application.stopClock()
+        engine.pages = listOf(listOf(userTask(1)))
+        engine.instance = { DeliveryUnderTest.instanceRef(it).copy(variables = old) }
+        val tasks = Tasks().also { application.subscribe(it) }
+        application.look()
+
+        application.modification.update(UpdatePayloadTaskCmd("1", current)).within()
+        application.look()
+        engine.instance = { DeliveryUnderTest.instanceRef(it).copy(variables = current) }
+        application.ahead = Duration.ofSeconds(2)
+        application.look(2)
+
+        assertThat(tasks.all.map { it.payload }).containsExactly(old, old, current)
+      }
+    }
+  }
+
   @Test
   fun `a change that is told later than that needs no second look`() {
     val tasks = deliveredWith(mapOf("a" to 1))
@@ -405,7 +433,46 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     assertThat(set("a" to 2).failure()).isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(404) }
   }
 
+  /** Somebody else may have deleted it. But nothing proves that, and the application would take a value for deleted that is still there. */
+  @Test
+  fun `a deletion of what was set a moment ago is not said to be done when no node knows the variable`() {
+    deliveredWith(mapOf("a" to 1))
+    set("a" to 2).within()
+    whenever(client.deleteVariable(any(), any())).doReturn(false)
+
+    assertThat(delete("a").failure()).isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(404) }.hasMessageContaining("'a'")
+
+    // Later than that it is an answer.
+    application.ahead = Duration.ofSeconds(2)
+    delete("a").within()
+  }
+
+  @Test
+  fun `a variable that was set and deleted a moment ago may be deleted again`() {
+    deliveredWith(mapOf("a" to 1))
+    set("a" to 2).within()
+
+    delete("a").within()
+    delete("a").within()
+
+    verify(client, times(2)).deleteVariable(1001, "a")
+  }
+
   // A multi-instance element
+
+  @Test
+  fun `nothing is changed while nobody knows whether a variable belongs to one iteration`() {
+    deliveredWith(mapOf("item" to 1), ProcessType.MULTI_INSTANCE)
+    engine.instance = { null }
+
+    listOf(composite(AssignTaskCmd("1", "kermit"), UpdatePayloadTaskCmd("1", mapOf("item" to 2))), DeletePayloadTaskCmd("1", listOf("item"))).forEach {
+      assertThat(update(it).failure()).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContainingAll("'item'", "Nothing was changed")
+    }
+
+    verify(client, never()).assignJob(any(), anyOrNull())
+    verify(client, never()).setVariables(any(), any())
+    verify(client, never()).deleteVariable(any(), any())
+  }
 
   @Test
   fun `what belongs to one iteration is not changed, and what all of them share is`() {
@@ -510,6 +577,17 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     whenever(client.assignJob(any(), anyOrNull())).doThrow(refused(400))
 
     assertThat(update(composite(AssignTaskCmd("1", "kermit"), UnassignTaskCmd("1"))).failure()).hasMessageNotContaining("before that")
+  }
+
+  @Test
+  fun `a composite with a value that cannot be written as JSON does nothing`() {
+    deliveredWith(emptyMap())
+    val bad = mapOf("bad" to Any())
+    whenever(client.requireWritable(bad)).doThrow(IllegalArgumentException("The variables [bad] cannot be written as JSON."))
+
+    assertThat(update(composite(AssignTaskCmd("1", "kermit"), UpdatePayloadTaskCmd("1", bad))).failure()).isInstanceOf(IllegalArgumentException::class.java)
+
+    verify(client, never()).assignJob(any(), anyOrNull())
   }
 
   @Test

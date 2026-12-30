@@ -51,9 +51,9 @@ internal object ClientCalls {
     ClientCall("publishMessage(String)", "POST /v1/messages", false) { it.publishMessage("m") },
   )
 
-  /** The methods the client offers, [ZenBpmRestClient.close] aside. */
+  /** The methods the client offers, but for the two that send nothing. */
   fun methods(): Set<String> = ZenBpmRestClient::class.java.declaredMethods
-    .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.name != "close" }
+    .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.name !in setOf("close", "requireWritable") }
     .map { "${it.name}(${it.parameterTypes.firstOrNull()?.simpleName.orEmpty()})" }
     .toSet()
 }

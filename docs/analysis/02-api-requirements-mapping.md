@@ -120,11 +120,11 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 | `activityId` | yes | yes | `element_id` / `elementId` |
 | `activityInstanceId`, `executionId` | on request | yes | `elementInstanceKey`; the REST job has it, the stream job does not |
 | `businessKey` | yes | yes | owning instance |
-| `topicName` | yes | yes | job type |
+| `topicName` | yes | no (decision 21) | job type |
 | `retries` | yes | no | job |
 | `creationDate` | yes | yes | `created_at` / `createdAt` |
 | `assignee` | no | yes | job |
-| `taskState` | no | yes | job state |
+| `taskState` | no | no: a task that is delivered is active | job state |
 | header values | yes, prefixed `header.` | yes, prefixed `header.` | `headers` / `taskHeaders` |
 | `reason` | `create` | `create`, `assign`, `update`; `complete` and `delete` on termination | adapter |
 | `tenantId` | never | never | G2 |

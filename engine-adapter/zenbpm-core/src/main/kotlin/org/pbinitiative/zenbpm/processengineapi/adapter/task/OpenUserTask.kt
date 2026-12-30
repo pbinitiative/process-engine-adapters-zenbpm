@@ -21,6 +21,9 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   /** @param final whether the job can never be active again. One that failed can, when its incident is resolved. */
   private class End(val final: Boolean, val at: Instant)
 
+  /** An end that a command found and did not bring about. */
+  private class Seen(val reason: String, val final: Boolean)
+
   private val state = ReentrantLock()
 
   // The last delivery the application has seen. Its handler may have thrown, and may have stored the task before that.
@@ -38,8 +41,8 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   // When the payload is read once more after a change: the node that answered before may not have seen it.
   private var checkAt: Instant? = null
 
-  // The hash of the payload the handler was given last. The payload itself may be large.
-  private var shown = 0
+  // The payload the handler was given last, see [digestOf]. The payload itself may be large.
+  private var shown: List<Byte>? = null
 
   // The variables the application deleted. The job has a copy of them for as long as it lives.
   private val deleted = mutableSetOf<String>()
@@ -68,7 +71,13 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   // Commands of the application whose answer has not come.
   private var commands = 0
 
+  // What one of them found, while another may be the one that ended the task.
+  private var seen: Seen? = null
+
   private var forgotten = false
+
+  // No handler is called any more.
+  private val isOver get() = forgotten || end != null || seen != null
 
   val taskId: String get() = "$key"
 
@@ -127,10 +136,36 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     ++misses >= FORGOTTEN_AFTER
   }
 
-  /** The application sent a command for the task. Until [commandEnded] no look ends the task, forgets it or takes it for a new one: the command knows better how it ended, and may
-   * still be telling the application. */
+  /** Whether a command of the application is under way. */
+  val isCommanded: Boolean get() = state.withLock { commands > 0 }
+
+  /**
+   * The application sent a command for the task. Until [commandEnds] no look ends the task, forgets it or takes it for a new one: the command knows better how it ended, and may
+   * still be telling the application.
+   */
   fun commandBegins(): Unit = state.withLock { commands++ }
 
+  /**
+   * A command found that the task has ended, and did not end it. Another one may have, whose answer is still on its way, and that one knows how. So the end waits for the last command
+   * that is under way.
+   */
+  fun endSeen(reason: String, final: Boolean): Unit = state.withLock {
+    if (forgotten) return
+    if (seen == null || final) seen = Seen(reason, final)
+  }
+
+  /**
+   * A command is over. The last one ends the task if one of them found that it has ended, and none that it did it itself.
+   *
+   * @return what the application has to be told. The command is over only after that, with [commandEnded]. With `null` it is over now.
+   */
+  fun commandEnds(look: Long, now: Instant): Termination? = state.withLock {
+    val termination = seen?.takeIf { commands == 1 }?.let { end(it.reason, it.final, look, now) }
+    if (termination == null) commandEnded()
+    termination
+  }
+
+  /** As [commandEnds], after the application was told. */
   fun commandEnded(): Unit = state.withLock { commands-- }
 
   /** As [end], for a look, which leaves the end to a command that is under way. */
@@ -151,8 +186,11 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     end = End(final || before?.final == true, now)
     since = look
     misses = 0
+    seen = null
     if (before != null) return null
     owed = null
+    // They belong to the job as it was. If it becomes active again, the engine maps its inputs anew.
+    deleted.clear()
     val registered = repository.deactivateSubscriptionForTask(taskId)
     // Without a delivery of the adapter's own, that of the application may have registered the task.
     val task = delivered ?: registered?.let { DeliveredTask(it, TaskInformation(taskId, emptyMap())) } ?: return null
@@ -173,7 +211,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
    * @return the reason, as in [TaskInformation], or `null` when there is nothing to tell
    */
   fun due(subscription: TaskSubscriptionHandle, assignee: String?): String? = state.withLock {
-    if (forgotten || end != null) return null
+    if (isOver) return null
     // Two subscriptions can be equal, and each is one of its own.
     val new = delivered?.subscription !== subscription
     val reason = when {
@@ -214,14 +252,14 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   fun payloadRead(asked: Instant): Unit = state.withLock { if (isCheckDue(asked)) checkAt = null }
 
   /** Whether the handler was given another payload than this one. */
-  fun isNews(payload: Map<String, Any?>): Boolean = state.withLock { payload.hashCode() != shown }
+  fun isNews(payload: Map<String, Any?>): Boolean = state.withLock { digestOf(payload) != shown }
 
   /** The handler is about to be called with [task] and the [payload], for this [reason]. `false` when it must not be any more. */
   fun begin(task: DeliveredTask, payload: Map<String, Any?>, reason: String): Boolean = state.withLock {
-    if (forgotten || end != null) return false
+    if (isOver) return false
     delivered = task
     owed = reason
-    shown = payload.hashCode()
+    shown = digestOf(payload)
     handling = true
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true
@@ -234,7 +272,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   }
 
   /** As [failed], for a handler that threw. `null` when the task has ended meanwhile, and then nothing is owed. */
-  fun handlerFailed(look: Long): Long? = state.withLock { if (end != null) null else failed(look) }
+  fun handlerFailed(look: Long): Long? = state.withLock { if (isOver) null else failed(look) }
 
   /** The handler runs no more, however it ended. What the application has to be told now, because the task ended meanwhile. */
   fun handlerDone(): Termination? = state.withLock {
@@ -258,6 +296,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   fun forget(): Unit = state.withLock {
     if (forgotten) return
     forgotten = true
+    untold = null
     if (isOpen) repository.deactivateSubscriptionForTask(taskId)
   }
 

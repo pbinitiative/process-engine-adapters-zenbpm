@@ -4,6 +4,8 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskType
 import org.assertj.core.api.Assertions.assertThat
@@ -21,6 +23,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.unavailable
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
+import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -30,7 +33,7 @@ import kotlin.concurrent.thread
 internal class PullUserTaskDeliveryTest {
 
   private val engine = ListedTasks()
-  private val application = UserTaskApplication(engine.commands, "user-task-type")
+  private val application = UserTaskApplication(engine.commands, "user-task-type").apply { stopClock() }
 
   @AfterEach
   fun close() {
@@ -85,6 +88,81 @@ internal class PullUserTaskDeliveryTest {
     listOf(emptyArray(), arrayOf("a", " ")).forEach {
       assertThatIllegalArgumentException().isThrownBy { UserTaskApplication(engine.commands, *it) }
     }
+  }
+
+  @Test
+  fun `all pages are read before the first handler is called`() {
+    engine.pages = listOf(listOf(userTask(1)), listOf(userTask(2)))
+    val before = mutableListOf<List<String>>()
+    application.subscribe(Tasks { before += engine.requests.filter { it.startsWith("list") } })
+
+    application.look()
+
+    assertThat(before).containsExactly(listOf("list 1", "list 2"), listOf("list 1", "list 2"))
+  }
+
+  // Lists the engine refuses because of their size
+
+  @Test
+  fun `a page the engine refuses is read in smaller ones, and every task in it is delivered`() {
+    engine.pages = listOf((1L..100L).map { userTask(it) }, (101L..130L).map { userTask(it) })
+    engine.refuses = { it.size > 60 }
+    val tasks = Tasks().also { application.subscribe(it) }
+
+    val log = logged { application.look() }
+
+    assertThat(tasks.all.map { it.taskId }).containsExactlyElementsOf((1..130).map { "$it" })
+    assertThat(engine.requests.filter { it.startsWith("list") }).containsExactly("list 1", "list 1 of 50", "list 2 of 50", "list 2")
+    assertThat(log).doesNotContain("ZENBPM-140", "ZENBPM-151")
+  }
+
+  @Test
+  fun `a task that is too large even alone keeps no other one away, neither its delivery nor its end, and is named once`() {
+    engine.pages = listOf((1L..100L).map { userTask(it) }, listOf(userTask(101)))
+    engine.refuses = { jobs -> jobs.any { it.key == 37L } }
+    val tasks = Tasks().also { application.subscribe(it) }
+
+    val log = logged { application.look(3) }
+    assertThat(tasks.all.map { it.taskId }).containsExactlyElementsOf(((1..101) - 37).map { "$it" })
+    assertThat("ZENBPM-151".toRegex().findAll(log).count()).isEqualTo(1)
+    assertThat(log).contains("'user-task-type' 37").doesNotContain("ZENBPM-140")
+
+    engine.job = { userTask(it, state = if (it == 5L) JobState.COMPLETED else JobState.ACTIVE) }
+    engine.pages = listOf(engine.pages[0].map { if (it.key == 5L) userTask(200) else it }, engine.pages[1])
+    application.look()
+    assertThat(tasks.ended.map { it.taskId }).containsExactly("5")
+
+    engine.refuses = { false }
+    application.look()
+    assertThat(tasks.all.last().taskId).isEqualTo("37")
+    engine.refuses = { jobs -> jobs.any { it.key == 37L } }
+    assertThat(logged { application.look() }).contains("ZENBPM-151")
+  }
+
+  @Test
+  fun `a list that is read in parts is read no further than to its end`() {
+    engine.pages = listOf((1L..12L).map { userTask(it) })
+    engine.refuses = { jobs -> jobs.any { it.key == 12L } }
+    val tasks = Tasks().also { application.subscribe(it) }
+
+    application.look()
+
+    assertThat(tasks.all.map { it.taskId }).containsExactlyElementsOf((1..11).map { "$it" })
+    assertThat(engine.requests.filter { it.startsWith("list") }).containsExactly(
+      "list 1", "list 1 of 50", "list 1 of 25", "list 1 of 5", "list 2 of 5", "list 3 of 5", "list 11 of 1", "list 12 of 1", "list 13 of 1",
+    )
+  }
+
+  @Test
+  fun `a list that is refused whatever its size is a failure, and not asked for job by job`() {
+    engine.pages = listOf((1L..100L).map { userTask(it) })
+    engine.refuses = { true }
+    application.subscribe(Tasks())
+
+    val log = logged { application.look() }
+
+    assertThat(engine.requests).containsExactlyElementsOf(listOf("list 1", "list 1 of 50", "list 1 of 25", "list 1 of 5") + (1..5).map { "list $it of 1" })
+    assertThat(log).contains("ZENBPM-140").doesNotContain("ZENBPM-151")
   }
 
   // One look at a time
@@ -170,7 +248,7 @@ internal class PullUserTaskDeliveryTest {
   }
 
   @Test
-  fun `a read without an answer ends the look, and the next one passes its task over`() {
+  fun `a read without an answer ends the look, and the one after the next passes its task over`() {
     engine.pages = listOf(listOf(userTask(1), userTask(2), userTask(3)))
     engine.instance = { if (it == 1001L) throw unavailable() else DeliveryUnderTest.instanceRef(it) }
     val tasks = Tasks().also { application.subscribe(it) }
@@ -305,6 +383,21 @@ internal class PullUserTaskDeliveryTest {
     assertThat(tasks.all).isEmpty()
     assertThat(application.openTasks.isEmpty).isTrue()
     assertThat(application.repository.getActiveSubscriptionForTask("1")).isNull()
+  }
+
+  @Test
+  fun `a look at a delivery that is closed leaves the tasks to the next delivery`() {
+    engine.pages = listOf(listOf(userTask(1)))
+    val tasks = Tasks().also { application.subscribe(it) }
+    application.close()
+    val next = PullUserTaskDelivery(engine.commands.calls, application.repository, application.openTasks)
+    next.refresh()
+
+    application.look()
+    next.refresh()
+
+    assertThat(tasks.reasons).containsExactly("create")
+    assertThat(application.repository.getActiveSubscriptionForTask("1")).isNotNull
   }
 
   @Test
@@ -477,6 +570,45 @@ internal class PullUserTaskDeliveryTest {
     application.look(3)
 
     assertThat(engine.requests.filter { it == "job 1" }).hasSize(2)
+    assertThat(tasks.all).hasSize(1)
+    assertThat(tasks.ended).hasSize(1)
+  }
+
+  @Test
+  fun `a task that comes again shows its new inputs, also those the application had deleted before`() {
+    val tasks = delivered(1)
+    engine.pages = listOf(listOf(userTask(1, variables = mapOf("mapped" to 1))))
+    application.modification.update(DeletePayloadTaskCmd("1", listOf("mapped"))).within()
+    val listed = engine.pages
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.FAILED) }
+    application.look()
+    engine.job = { userTask(it, variables = mapOf("mapped" to 2)) }
+    engine.pages = listed
+    application.ahead = Duration.ofSeconds(2)
+    engine.requests.clear()
+
+    application.look(3)
+
+    assertThat(tasks.reasons).containsExactly("create", "create")
+    assertThat(tasks.all.last().payload).isEqualTo(mapOf("mapped" to 2))
+    // The change before the end is none of the task that came again, so nothing is read for it.
+    assertThat(engine.requests.filter { it == "instance 1001" }).hasSize(1)
+  }
+
+  @Test
+  fun `a task that is completed while the look reads whether it came again is not delivered`() {
+    val tasks = delivered(1)
+    val listed = engine.pages
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.FAILED) }
+    application.look()
+    engine.pages = listed
+    application.ahead = Duration.ofSeconds(2)
+    engine.job = { key -> application.completion.completeTask(CompleteTaskCmd("$key")).within(); userTask(key) }
+
+    application.look(3)
+
     assertThat(tasks.all).hasSize(1)
     assertThat(tasks.ended).hasSize(1)
   }

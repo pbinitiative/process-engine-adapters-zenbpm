@@ -52,7 +52,7 @@ internal fun EngineCalls.jobOfUserTask(task: OpenUserTask): JobRef {
 internal fun EngineCalls.jobOfWaitingUserTask(task: OpenUserTask, openUserTasks: OpenUserTasks): JobRef {
   val job = jobOfUserTask(task)
   if (!job.state.hasEnded) return job
-  openUserTasks.end(task, job.state)
+  openUserTasks.endSeen(task, job.state)
   throw ZenBpmException.Gone("The user task ${task.taskId} has ended: its job is ${job.state.wireName}", "GET", pathOf(task), 200)
 }
 

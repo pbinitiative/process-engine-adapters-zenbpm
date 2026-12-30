@@ -6,14 +6,18 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.CommonRestrictions
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -280,6 +284,39 @@ internal class UserTaskDeliveryIT {
       assertThat(tasks.all.map { it.instance }).containsExactlyInAnyOrderElementsOf(instances)
       look()
       assertThat(tasks.all).hasSize(300)
+    }
+  }
+
+  @Test
+  fun `tasks whose variables are too many for one page are delivered all the same, and their ends are told`() {
+    val process = deployed("user-task")
+    val instances = List(100) { engine.client.startInstance(process.id, mapOf("text" to "x".repeat(45_000))).key }
+    val active = JobFilter(process.id, state = JobState.ACTIVE)
+    assertThatThrownBy { engine.client.jobs(active) }.isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(500) }
+    assertThat(engine.client.jobs(active, size = 50).items).hasSize(50)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+
+      look()
+      assertThat(tasks.all.map { it.instance }).containsExactlyInAnyOrderElementsOf(instances.map { "$it" })
+      engine.requests.cancel(instances[70])
+      look()
+
+      assertThat(tasks.ended.single().meta["processInstanceId"]).isEqualTo("${instances[70]}")
+    }
+  }
+
+  @Test
+  fun `a task that is too large even alone is named, and the others are delivered`() {
+    val process = deployed(TestModel.bpmn("user-task").with("source=\"=amount * 10\"", "source=\"=amount\""))
+    val instances = listOf("a", "x".repeat(2_500_000), "b").map { engine.client.startInstance(process.id, mapOf("amount" to it)).key }
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+
+      val log = logged { look() }
+
+      assertThat(tasks.all.map { it.instance }).containsExactly("${instances[0]}", "${instances[2]}")
+      assertThat(log).contains("ZENBPM-151", "'${process.id}' 2")
     }
   }
 
