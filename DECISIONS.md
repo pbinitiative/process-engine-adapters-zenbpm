@@ -269,6 +269,7 @@ completions queued behind them, and the lock extensions would wait there too. No
 | commands and reads for the API | an executor of their own, which never runs a handler |
 | handler calls, enrichment and matching; reading the variables | a pool of `service-tasks.handler-threads`, with a queue; `SubscribingServiceTaskDelivery` owns it |
 | failures and hand-backs the delivery sends, and termination handlers | a virtual thread each, so that an engine that is away holds no handler thread |
+| the looks for user tasks, with their reads, the handlers of user tasks, and the termination handlers of what a look finds | the thread that calls `PullUserTaskDelivery.refresh()`, one look at a time (decision 17) |
 | lock extensions and the read beside them | a virtual thread for each job and round, begun by one timer thread that never waits itself; `SubscribingServiceTaskDelivery` owns the timer |
 
 **The executor of the commands is passed in and never makes one command wait for another.** `EngineCommands` takes it as a constructor
@@ -642,11 +643,11 @@ process is an instance of its own, as on Camunda 8. A type this version of the a
 The engine passes the variables of a completion to the process only where an output mapping of the task names them, and it does so on purpose: an instance should hold
 only the variables a mapping names (gap 4). The adapter follows the engine. `completeTask` sends the payload with `POST /jobs/{key}/complete` and writes nothing else: one
 call, atomic. A task without output mappings completes, and its payload does not reach the process; the engine keeps it at the job as `outputVariables`. A task in a
-sub-process hands a variable on only where the sub-process maps it as well. This holds for service tasks and for user tasks (*planned*) alike, and no property changes it.
+sub-process hands a variable on only where the sub-process maps it as well. This holds for service tasks and for user tasks alike, and no property changes it.
 
 The API promises that a completion payload reaches the process, so this is a deviation an application sees, and a silent one: nothing fails. ZenBPM accepts the `zeebe`
 namespace, so a model drawn for Camunda 8 can deploy unchanged and then lose its payloads. The adapter cannot see whether a task has output mappings. Therefore this is
-to be the first of the deviations on the reference page, every example and test model declares output mappings, and `ServiceTaskCompletionIT` shows the behaviour.
+to be the first of the deviations on the reference page, every example and test model declares output mappings, and `ServiceTaskCompletionIT` and `UserTaskCompletionIT` show the behaviour.
 
 A BPMN error is the exception: where nothing maps its variables, all of them reach the process (decision 14).
 
@@ -782,6 +783,8 @@ A delivery that was given up at the maximum is over and is not adopted: the job 
 One limit: after an incident is resolved the engine counts `attempt` from 1 again (`zenbpm/pkg/bpmn/incident_api.go`). A job of such a delivery can carry the number of one that is still open here, and would be taken for its repeat. It takes an
 incident that was raised by somebody else's failure while this instance held the task.
 
+A user task has no lock and no token, so nothing of this entry but the rule holds for it: ending is one step that one caller wins, and the winner has the termination handler called. Decision 17 says how, with one exception to "the future is completed after that".
+
 `OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest`, `ZenBpmServiceTaskCompletionApiImplTest`, `JobLockKeeperTest` and `ServiceTaskRepeatIT` hold this.
 
 ### 42. The cap of a job type is raised by its tasks that are open after their handler returned
@@ -840,15 +843,25 @@ handler makes itself. `close()` ends the delivery: no further handler is called,
 **A handler that throws does not end the look.** The application may have stored the task before it threw, so the task stays known and its delivery stays owed with the same reason. It is offered again at the next look, then two looks later, then four, up to
 64. A new subscription does not inherit the pause. While `create` is owed, a new assignee is no `assign`: the application has not had the task yet.
 
+**The commands of the application** act on the same state (`OpenUserTasks`), on threads of their own:
+
+- Ending a task is one atomic step, which one caller wins. No handler is called for the task after that, also when a look was just preparing the delivery. The winner has the termination handler called: a look on its own thread, a command on the thread of the command and before its future is completed.
+- **One exception: while the handler of the task runs, the look calls the termination handler as soon as the handler has returned,** and the future of the command does not wait for that. A handler may itself wait for the future, as with `completeTask(...).get()`. And an application that stores a task in its handler
+  and removes it at the termination, as `UserTaskSupport` of the API does, would keep the task forever if the termination came first.
+- While a command is under way, no look ends its task: the command knows how it ended.
+- A handler that throws after its task ended gets nothing again.
+- What a command learns of a task is remembered only while looks come by, which forget it again. Under the strategies `CUSTOM` and `DISABLED`, and after `close()`, a command remembers nothing. Under `CUSTOM` the termination handler is called for a task that the application's own delivery registered
+  with `SubscriptionRepository.activateSubscriptionForTask`, with nothing but the task id and the reason, as the Camunda 8 adapter does.
+
 **The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. `DISABLED` is for an application without user tasks: nothing polls, and a
 subscription for a user task is refused with `UnsupportedOperationException`, whose message names the property, so that nothing waits for tasks that never come. Completing and changing a user task by its id are not affected.
 
 The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
 
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
-looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, and who is told of an end after an unsubscription.*
+looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, who is told of an end after an unsubscription, and the exception for a handler that runs.*
 
-`PullUserTaskDeliveryTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+`PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
 
 ### 18. A user task is identified by its job key, and its `taskDescriptionKey` is the element id
 
@@ -858,6 +871,26 @@ decision 10. A `workerLockDurationInMilliseconds` has no effect, because a user 
 The job types that count as user tasks are configured, with the engine's default `user-task-type` as the default, because the job list cannot be filtered by element type. A user task with a `taskDefinition` of its own is delivered only when its type is configured.
 
 `UserTaskDeliveryIT` ("a user task with a job type of its own is delivered only where that type is configured") and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+
+### 19. User tasks are completed, and ended with a BPMN error, through the job calls
+
+`completeTask` completes the job with the payload, as decision 13 says, in one call.
+
+**No other kind of task is ended by mistake.** The engine would complete the job of a service task just as well. So the adapter reads the job first and refuses one that is none of a user task, the job of an execution listener included, with an `IllegalArgumentException` in the future. It does not
+read the job of a task that this application instance has delivered: that is known to be a user task. A task the engine does not know is looked for during two seconds, since a node may lag behind, and then the future fails with `ZenBpmException.Gone`.
+
+**A user task that has ended is left to the engine,** which accepts a completion that is repeated. An application that completes a task again because the answer to the first call was lost gets the same as with a service task. A task that was cancelled or failed is refused by the engine.
+
+What becomes of the task is as in decision 40:
+
+- accepted: it ends with `complete`, also when the next step of the process fails (tried: the answer is `201`, and the instance has an incident).
+- `409` or `404`: it ends, with `complete` when the job turns out to be completed and with `delete` otherwise, and the future fails.
+- `500`: the job is read, for two seconds. Has it ended, so does the task. Otherwise the task stays open. That is so when the process instance has failed in another branch, which the engine names in its answer (gap 37).
+- any other failure: the task stays open.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place: the draft refuses "a key that is not an active user task", which would call a repeated completion of a completed task a failure, and it reads the job before every call.*
+
+`ZenBpmUserTaskCompletionApiImplTest` and `UserTaskCompletionIT` hold this.
 
 ### 20. A user task's assignee and payload can be changed; candidates and dates cannot
 

@@ -188,10 +188,10 @@ class PullUserTaskDelivery @JvmOverloads constructor(
     }
     val gone = task.isGone(job)
     when (job?.state) {
-      null -> if (gone) openTasks.end(task, TaskInformation.DELETE, final = false)
-      JobState.COMPLETED -> openTasks.end(task, TaskInformation.COMPLETE, final = true)
-      JobState.TERMINATED -> openTasks.end(task, TaskInformation.DELETE, final = true)
-      JobState.FAILED -> openTasks.end(task, TaskInformation.DELETE, final = false)
+      null -> if (gone) openTasks.endUnlessCommanded(task, TaskInformation.DELETE, final = false)
+      JobState.COMPLETED -> openTasks.endUnlessCommanded(task, TaskInformation.COMPLETE, final = true)
+      JobState.TERMINATED -> openTasks.endUnlessCommanded(task, TaskInformation.DELETE, final = true)
+      JobState.FAILED -> openTasks.endUnlessCommanded(task, TaskInformation.DELETE, final = false)
       // Also a state this version of the adapter does not know, which proves nothing.
       JobState.ACTIVE, JobState.UNKNOWN -> return true
     }
@@ -211,8 +211,11 @@ class PullUserTaskDelivery @JvmOverloads constructor(
       task.handlerReturned()
     } catch (e: Throwable) {
       if (stopped) return logger.warn(e) { "PROCESS-ENGINE-ZENBPM-142: The handler of the user task ${job.key} failed after the delivery was stopped. The next delivery gets the task." }
-      val pause = task.failed(look)
+      val pause = task.handlerFailed(look)
+        ?: return logger.warn(e) { "PROCESS-ENGINE-ZENBPM-145: The handler of the user task ${job.key} failed after the task had ended. It does not get the task again." }
       logger.error(e) { "PROCESS-ENGINE-ZENBPM-139: The handler of the user task ${job.key} at '${job.elementId}' failed. Looks until it gets the task again: $pause." }
+    } finally {
+      openTasks.handlerDone(task)
     }
   }
 

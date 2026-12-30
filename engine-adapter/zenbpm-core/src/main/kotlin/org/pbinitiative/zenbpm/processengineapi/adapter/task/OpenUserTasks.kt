@@ -27,15 +27,24 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
   @Volatile
   private var looks = 0L
 
+  // Whether a look comes by that clears up what is remembered.
+  @Volatile
+  private var watched = false
+
   internal val isEmpty: Boolean get() = tasks.isEmpty()
 
   /** A look begins, and gets its number. */
-  internal fun beginLook(): Long = ++looks
+  internal fun beginLook(): Long {
+    watched = true
+    return ++looks
+  }
 
   internal operator fun get(jobKey: Long): OpenUserTask? = tasks[jobKey]
 
   /** The task of a job a look found. */
-  internal fun found(jobKey: Long): OpenUserTask = tasks.computeIfAbsent(jobKey) { OpenUserTask(jobKey, subscriptionRepository, looks) }
+  internal fun found(jobKey: Long): OpenUserTask = tasks.computeIfAbsent(jobKey, ::newTask)
+
+  private fun newTask(jobKey: Long) = OpenUserTask(jobKey, subscriptionRepository, looks)
 
   /** What it means that a [look] lists this [task] as active. */
   internal fun listed(task: OpenUserTask, look: Long): Listed = task.listed(look, clock.instant())
@@ -49,14 +58,43 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
   }
 
   /**
-   * Ends a task, and tells the application on this thread. What the termination handler throws is logged and changes nothing.
+   * Runs a [command] of the application for a task, known here or not. What it learns is remembered only while looks come by that clear it up. Without them, as with a
+   * delivery of the application's own, it would grow forever.
+   */
+  internal fun <T> during(jobKey: Long, command: (OpenUserTask) -> T): T {
+    val task = checkNotNull(tasks.compute(jobKey) { _, known -> (known ?: newTask(jobKey)).also { it.commandBegins() } })
+    try {
+      return command(task)
+    } finally {
+      task.commandEnded()
+      if (!watched) tasks.remove(jobKey, task)
+    }
+  }
+
+  /**
+   * Ends a task because of a command of the application, and tells the application on this thread. While the handler of the task runs, the look tells it when that has returned:
+   * the handler may wait for this very command.
    *
    * @param final whether the job can never be active again
    */
   internal fun end(task: OpenUserTask, reason: String, final: Boolean) {
-    val termination = task.end(reason, final, looks, clock.instant()) ?: return
+    task.end(reason, final, looks, clock.instant())?.let { tell(task, it) }
+  }
+
+  /** As [end], for what a look found, unless a command is under way that may have ended the task and tells how. */
+  internal fun endUnlessCommanded(task: OpenUserTask, reason: String, final: Boolean) {
+    task.endUnlessCommanded(reason, final, looks, clock.instant())?.let { tell(task, it) }
+  }
+
+  /** The handler of a task runs no more. */
+  internal fun handlerDone(task: OpenUserTask) {
+    task.handlerDone()?.let { tell(task, it) }
+  }
+
+  /** What the termination handler throws is logged and changes nothing. */
+  private fun tell(task: OpenUserTask, termination: Termination) {
     try {
-      termination.task.subscription.termination.accept(termination.task.information.withReason(reason))
+      termination.task.subscription.termination.accept(termination.task.information.withReason(termination.reason))
     } catch (e: Throwable) {
       logger.error(e) { "PROCESS-ENGINE-ZENBPM-144: The termination handler of the user task ${task.taskId} failed. The task has ended all the same." }
     }
@@ -64,6 +102,7 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
 
   /** The delivery of user tasks has stopped: nobody is told what becomes of the tasks. */
   internal fun forget() {
+    watched = false
     tasks.values.forEach { it.forget() }
     tasks.clear()
   }

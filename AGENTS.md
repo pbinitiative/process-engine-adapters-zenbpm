@@ -18,7 +18,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     `task` everything about tasks. Service tasks: `SubscribingServiceTaskDelivery` hands the jobs of the stream to the handlers,
     `OpenDelivery` is the state of one task, `JobLockKeeper` keeps it locked, and `ZenBpmServiceTaskCompletionApiImpl` completes
     and fails it. User tasks: `PullUserTaskDelivery` looks for them and hands them to the handlers, and `OpenUserTasks` has the
-    state of each. *Planned: decisions (E09).*
+    state of each, and `ZenBpmUserTaskCompletionApiImpl` completes them. *Planned: decisions (E09).*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.

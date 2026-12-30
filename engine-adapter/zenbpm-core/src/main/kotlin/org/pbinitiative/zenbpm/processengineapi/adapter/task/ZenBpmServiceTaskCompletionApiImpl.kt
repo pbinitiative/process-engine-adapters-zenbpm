@@ -118,7 +118,7 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
   ): CompletableFuture<Empty> = commands.execute(
     cmd,
     prepare = {
-      val key = requireNotNull(taskId.toLongOrNull()) { "The task id '$taskId' is none of ZenBPM, whose task ids are numbers." }
+      val key = jobKeyOf(taskId)
       val prepared = prepare()
       Task(key, openDeliveries[key]?.also { it.commandBegins() }) to prepared
     },
@@ -188,22 +188,4 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     return e
   }
 
-  /** The state of a job as soon as it has ended or [enough] is known, else the last one, or `null` when it could not be read. */
-  private fun EngineCalls.settled(jobKey: Long, enough: () -> Boolean = { false }): JobState? {
-    val giveUpAt = Instant.now() + SETTLED
-    return try {
-      readUntil(SETTLED, { job(jobKey) }, { giveUpAt }) { it?.state?.hasEnded == true || enough() }?.state
-    } catch (e: ZenBpmException) {
-      logger.debug { "PROCESS-ENGINE-ZENBPM-119: Whether the job $jobKey has ended could not be read: ${e.message}" }
-      null
-    }
-  }
-
-  private companion object {
-    /** How long the end of a job is looked for: a node that lags behind may answer. */
-    val SETTLED: Duration = Duration.ofSeconds(2)
-  }
 }
-
-/** `false` also for a state this version of the adapter does not know. */
-internal val JobState.hasEnded: Boolean get() = this == JobState.COMPLETED || this == JobState.TERMINATED || this == JobState.FAILED

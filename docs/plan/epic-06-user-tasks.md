@@ -94,7 +94,7 @@ said at every look). One changes nothing (a revived task looked up again). Two c
 
 ### S6.2.1 Complete
 
-- [ ] **Depends on:** S6.1.1, S4.2.1.
+- [x] **Depends on:** S6.1.1, S4.2.1.
 
 **Instructions**
 
@@ -108,6 +108,17 @@ said at every look). One changes nothing (a revived task looked up again). Two c
 
 **Note from E03, 2026-12-29.** Commands run through `EngineCommands.execute`, here and in F6.3. What the adapter does not support, as the modifications of S6.3.3, is
 thrown by the call before anything is sent; what the engine answers fails the future (decision 41).
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *"Refuse one that is not an active user task"*: refused is what is no user task. One that has ended is left to the engine, which accepts a completion that is repeated, so that an application may repeat after a lost answer. Decision 19.
+- *"Read the job"*: not for a task that this application instance has delivered, which is known to be a user task. That saves a request for nearly every completion.
+- *"Deactivate; terminate with `complete`"* while the handler of the task runs: the look calls the termination handler when the handler has returned, and the future does not wait for it. Otherwise a handler that waits for its own completion would hang or hear of the end of a task it is just storing. Decision 17.
+- *New gap 37*: a user task beside a branch that failed at a step cannot be completed until the incident is resolved.
+- The look at the job after a `500` is shared with the service tasks now (`EndedJobs.kt`).
+
+**Evidence.** `ZenBpmUserTaskCompletionApiImplTest` (33 tests), `UserTaskCompletionIT` (6, on the engine). Gap 4 is extended, gap 37 is new. 30 mutants. 26 were killed at once, among them the two left over from S6.1.2. One needed a better test (a list that is older than the end), and
+three showed state the code did not need: a flag that the end is being told, which the count of commands under way says already (two), and a separate case for commands without looks. The flag and the case are gone.
 
 ### S6.2.2 BPMN error
 

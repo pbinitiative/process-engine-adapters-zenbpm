@@ -9,6 +9,7 @@ import dev.bpmcrafters.processengineapi.task.TaskSubscription
 import dev.bpmcrafters.processengineapi.task.TaskSubscriptionApi
 import dev.bpmcrafters.processengineapi.task.TaskType
 import dev.bpmcrafters.processengineapi.task.UnsubscribeFromTaskCmd
+import dev.bpmcrafters.processengineapi.task.UserTaskCompletionApi
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import java.time.Clock
 import java.time.Duration
@@ -30,6 +31,7 @@ internal class UserTaskApplication(commands: EngineCommands, vararg jobTypes: St
     override fun getZone(): ZoneId = ZoneOffset.UTC
     override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
   })
+  val completion: UserTaskCompletionApi = ZenBpmUserTaskCompletionApiImpl(commands, openTasks)
   val delivery = PullUserTaskDelivery(commands.calls, repository, openTasks, setOf(*jobTypes))
   val subscriptions: TaskSubscriptionApi = ZenBpmTaskSubscriptionApiImpl(repository, userTaskJobTypes = setOf(*jobTypes))
 
