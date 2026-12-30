@@ -165,8 +165,7 @@ internal class UserTaskDeliveryIT {
   fun `each task of a multi-instance element has its own item, also where the process has a variable of that name`() {
     val process = deployed("user-task-per-item")
     engine.client.startInstance(process.id, mapOf("items" to listOf("a", "b", "c"), "item" to "of the process", "customer" to "x"))
-    // Its row is made after the start was answered.
-    eventually { engine.client.jobs(JobFilter(process.id)).items.size == 3 }
+    engine.awaitJobs(process, 3)
     application(process) {
       val tasks = Tasks().also { subscribe(it) }
 
@@ -183,7 +182,7 @@ internal class UserTaskDeliveryIT {
     listOf("user-task-per-item" to ProcessType.MULTI_INSTANCE, "user-task-in-sub-process" to ProcessType.SUBPROCESS).forEach { (model, type) ->
       val process = deployed(model)
       val instance = engine.client.startInstance(process.id, mapOf("items" to listOf(1))).key
-      eventually { engine.client.jobs(JobFilter(process.id)).items.size == 1 }
+      engine.awaitJobs(process)
       application(process) {
         val tasks = Tasks().also { subscribe(it, restrictions = mapOf("processInstanceId" to "$instance")) }
         look()

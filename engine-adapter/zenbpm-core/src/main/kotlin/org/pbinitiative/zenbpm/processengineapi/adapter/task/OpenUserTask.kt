@@ -32,6 +32,18 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   // The reason of a delivery that was begun and did not come to its end.
   private var owed: String? = null
 
+  // The application changed the payload, and no delivery was begun since.
+  private var changed = false
+
+  // When the payload is read once more after a change: the node that answered before may not have seen it.
+  private var checkAt: Instant? = null
+
+  // The hash of the payload the handler was given last. The payload itself may be large.
+  private var shown = 0
+
+  // The variables the application deleted. The job has a copy of them for as long as it lives.
+  private val deleted = mutableSetOf<String>()
+
   // Failures in a row, and the look the task is offered at again.
   private var failures = 0
   private var offeredAt = 0L
@@ -167,8 +179,10 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     val reason = when {
       new || owed == TaskInformation.CREATE -> TaskInformation.CREATE
       delivered?.information?.meta?.get(ASSIGNEE) != assignee -> TaskInformation.ASSIGN
-      else -> owed
+      else -> owed ?: TaskInformation.UPDATE.takeIf { changed }
     }
+    // Before the payload is read. What changes after this is told by the next look.
+    if (reason != null) changed = false
     if (chosen !== subscription) {
       failures = 0
       offeredAt = 0
@@ -177,10 +191,37 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     reason.also { owed = it }
   }
 
-  /** The handler is about to be called with [task]. `false` when it must not be any more. */
-  fun begin(task: DeliveredTask): Boolean = state.withLock {
+  /** The names whose copy in the job is not to be shown, also when one of them is set again: then the row has it. */
+  val deletedNames: Set<String> get() = state.withLock { deleted.toSet() }
+
+  /**
+   * A command of the application changed the payload.
+   *
+   * @param removed the names that were deleted
+   * @param certain whether the engine said that it did it. Otherwise it is told only when a later look finds a difference.
+   * @param settledAt when every node of the engine has seen the change
+   */
+  fun payloadChanged(removed: Set<String>, certain: Boolean, settledAt: Instant): Unit = state.withLock {
+    deleted += removed
+    if (certain) changed = true
+    checkAt = settledAt
+  }
+
+  /** Whether the payload has to be read once more because of a change. */
+  fun isCheckDue(now: Instant): Boolean = state.withLock { checkAt?.let { now >= it } == true }
+
+  /** The payload was read, by a request that was sent at [asked]. */
+  fun payloadRead(asked: Instant): Unit = state.withLock { if (isCheckDue(asked)) checkAt = null }
+
+  /** Whether the handler was given another payload than this one. */
+  fun isNews(payload: Map<String, Any?>): Boolean = state.withLock { payload.hashCode() != shown }
+
+  /** The handler is about to be called with [task] and the [payload], for this [reason]. `false` when it must not be any more. */
+  fun begin(task: DeliveredTask, payload: Map<String, Any?>, reason: String): Boolean = state.withLock {
     if (forgotten || end != null) return false
     delivered = task
+    owed = reason
+    shown = payload.hashCode()
     handling = true
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true

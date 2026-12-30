@@ -105,9 +105,12 @@ tasks. (Gap 9)
 **User tasks have an assignee only.** No candidate users or groups, no due or follow-up date, no priority, no form
 key. The commands that change them throw `UnsupportedOperationException`. (Gap 10)
 
-**A user task's payload is the process instance's variables.** Updating a task's payload changes variables that
-other tasks of the same instance see. An input mapping whose target has the name of a process variable does not
-appear in the payload. (Gap 11)
+**A user task's payload is not its own.** It is the variables of the process instance, or of the sub-process or
+multi-instance element the task is in. Updating a task's payload changes variables that every other task there
+sees. An input mapping whose target has the name of a process variable does not appear in the payload. An output
+mapping of the task still reads the value from before an update, so complete the task with what you changed. A
+change in a sub-process leaves it only where the sub-process maps the variable, and a change at a multi-instance
+element is lost at its end. The item of an iteration cannot be changed. (Gap 11)
 
 **A service-task subscription needs a job type.** A subscription without `taskDescriptionKey` is refused, and an
 element id in its place receives nothing. Give each application job types of its own: a type shared with another

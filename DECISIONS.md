@@ -917,7 +917,21 @@ delivery. The price is that a command which sets the assignee the task already h
 For a task of a multi-instance element the order is reversed: the job's input variables win. They hold the item of this iteration and the mapped inputs only, while the row holds the variables all iterations share, so a process variable named like the item would hide it. The row's
 `processType` tells the two cases apart.
 
-*Decided by the pipeline on 2026-12-30 in the owners' place: the draft promises a delivery after every change through this API; an assignment that changes nothing has none.*
+**Changing the payload.** `UpdatePayloadTaskCmd` and `DeletePayloadTaskCmd` change the variables of the row the task is in, since the engine has no variables of a task (gap 11): one `PATCH` for all values, and one `DELETE` for each name. The next look delivers the task with reason `update`, or with `assign` when the
+assignee changed as well. What the command supplies is asked for once, and an empty payload or list sends nothing.
+
+- *A name that does not exist* is answered `404`, and that is what was asked for. So a command with several names does not stop halfway.
+- *A deleted variable* would come back from the job's copy. The application instance that deleted it hides the copy until the task ends. Another instance still shows the old value. The row is never hidden: when anybody sets the variable again, it is there.
+- *What belongs to one iteration* of a multi-instance element, its item and its mapped inputs, cannot be changed: a `PATCH` changes the row of all iterations, and neither what this task shows nor what it is completed with. So a command that names one of them is refused, with `UnsupportedOperationException` in the
+  future, before anything is sent. The other variables of the row can be changed.
+- *A node that lags behind* (gap 23) may not know the row or the variable yet. A `404` for the row is asked again for two seconds, and so is one for a variable this application instance set less than two seconds ago. And the look after a change may read the old payload. So the payload is read once more two seconds
+  after the change, and delivered with `update` if it differs from what the handler was given. That is one more read for each change that a look tells within two seconds.
+- *A change whose answer never came* is told only if that second read finds it.
+
+**Four limits an application has to know,** all measured (gap 11). An input mapping whose target has the name of a process variable is hidden by that variable. An output mapping of the task reads the job's copy, so it hands on the value from before the change unless the payload of the completion has the name. A change in a
+sub-process stays in the sub-process, unless that maps the variable. A change at a multi-instance element is seen by all its iterations and is lost at its end.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place: the draft promises a delivery after every change through this API; an assignment that changes nothing has none. The draft forgets a deleted name when it is set again, which is not needed, since only the job's copy is hidden. The second look at the payload and the refusal of what belongs to one iteration are new.*
 
 `ZenBpmUserTaskModificationApiImplTest` and `UserTaskModificationIT` hold this, and for the payload `UserTaskDeliveryIT` ("the payload has the current value of a variable, and an input mapping with a name of its own"; "each task of a multi-instance element has its own item, also where the process has a variable of that name").
 

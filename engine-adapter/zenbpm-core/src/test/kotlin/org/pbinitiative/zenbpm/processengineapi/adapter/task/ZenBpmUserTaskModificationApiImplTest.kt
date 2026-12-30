@@ -5,8 +5,11 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
+import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AssignTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
@@ -19,12 +22,18 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.unavailable
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -130,5 +139,302 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     }
 
     assertThat(tasks.ended).isEmpty()
+  }
+
+  // Payload
+
+  /** The variables of the row the task is in, as a test wants them. */
+  private var row: Map<String, Any?> = emptyMap()
+
+  private var rowType = ProcessType.DEFAULT
+
+  /** A delivered task whose job has a copy of these [variables], which the row has as well. */
+  private fun deliveredWith(variables: Map<String, Any?>, type: ProcessType = ProcessType.DEFAULT, then: (HandledTask) -> Unit = {}): Tasks {
+    row = variables
+    rowType = type
+    engine.pages = listOf(listOf(userTask(1, variables = variables)))
+    engine.instance = { DeliveryUnderTest.instanceRef(it, rowType).copy(variables = row) }
+    whenever(client.setVariables(any(), any())).doAnswer { row = row + it.getArgument<Map<String, Any?>>(1) }
+    whenever(client.deleteVariable(any(), any())).doAnswer { call -> (call.getArgument<String>(1) in row).also { row = row - call.getArgument<String>(1) } }
+    val tasks = Tasks(then).also { application.subscribe(it) }
+    application.look()
+    assertThat(tasks.all).hasSize(1)
+    return tasks
+  }
+
+  private fun set(vararg variables: Pair<String, Any?>) = update(UpdatePayloadTaskCmd("1", mapOf(*variables)))
+
+  private fun delete(vararg names: String) = update(DeletePayloadTaskCmd("1", listOf(*names)))
+
+  @Test
+  fun `a change of the payload goes to the row of the task, and the next look tells it once`() {
+    val tasks = deliveredWith(mapOf("a" to 1, "b" to 1))
+
+    set("a" to 2, "c" to null).within()
+    application.look(2)
+    delete("b").within()
+    application.look(2)
+
+    verify(client).setVariables(1001, mapOf("a" to 2, "c" to null))
+    verify(client).deleteVariable(1001, "b")
+    assertThat(tasks.all.map { it.information.reason to it.payload }).containsExactly(
+      "create" to mapOf("a" to 1, "b" to 1), "update" to mapOf("a" to 2, "b" to 1, "c" to null), "update" to mapOf("a" to 2, "c" to null),
+    )
+  }
+
+  @Test
+  fun `a deleted variable is hidden in the job only, and is there again when anybody sets it`() {
+    val tasks = deliveredWith(mapOf("a" to 1))
+
+    delete("a").within()
+    application.look()
+    row = mapOf("a" to 5)
+    application.ahead = Duration.ofSeconds(2)
+    application.look()
+
+    assertThat(tasks.all.map { it.payload }).containsExactly(mapOf("a" to 1), emptyMap(), mapOf("a" to 5))
+  }
+
+  @Test
+  fun `each name is deleted by one call, also behind one that does not exist`() {
+    deliveredWith(mapOf("a" to 1, "c" to 1))
+
+    delete("a", "b", "c", "a").within()
+
+    assertThat(row).isEmpty()
+    verify(client, times(3)).deleteVariable(any(), any())
+  }
+
+  @Test
+  fun `nothing is asked and nothing is sent for a change without content`() {
+    deliveredWith(emptyMap())
+    engine.requests.clear()
+
+    set().within()
+    delete().within()
+
+    assertThat(engine.requests).isEmpty()
+    verify(client, never()).setVariables(any(), any())
+  }
+
+  @Test
+  fun `what a command supplies is asked for once, not on the thread of the caller, and before anything is sent`() {
+    deliveredWith(emptyMap())
+    engine.requests.clear()
+    val threads = mutableListOf<Thread>()
+
+    update(UpdatePayloadTaskCmd("1", PayloadSupplier { threads += Thread.currentThread(); assertThat(engine.requests).isEmpty(); mapOf("a" to 1) })).within()
+
+    assertThat(threads.single()).isNotSameAs(Thread.currentThread())
+  }
+
+  @Test
+  fun `a change that is made while the handler runs is told by the next look`() {
+    var first = true
+    val tasks = deliveredWith(mapOf("a" to 1)) { if (first) { first = false; set("a" to 2).within() } }
+
+    application.look(2)
+
+    assertThat(tasks.all.map { it.information.reason to it.payload["a"] }).containsExactly("create" to 1, "update" to 2)
+  }
+
+  @Test
+  fun `an assignment and a change of the payload are told together`() {
+    val tasks = deliveredWith(mapOf("a" to 1))
+
+    set("a" to 2).within()
+    engine.pages = listOf(listOf(userTask(1, "kermit")))
+    application.look(2)
+
+    assertThat(tasks.all.map { Triple(it.information.reason, it.assignee, it.payload["a"]) }).containsExactly(Triple("create", null, 1), Triple("assign", "kermit", 2))
+  }
+
+  @Test
+  fun `a delivery of a change that failed is still owed`() {
+    var broken = false
+    val tasks = deliveredWith(mapOf("a" to 1)) { check(!broken) }
+
+    set("a" to 2).within()
+    broken = true
+    application.look()
+    broken = false
+    application.look(2)
+
+    assertThat(tasks.reasons).containsExactly("create", "update", "update")
+  }
+
+  // A node that lags behind
+
+  @Test
+  fun `a change that the next look does not see yet is told when it can be seen, and otherwise nothing is told twice`() {
+    val tasks = deliveredWith(mapOf("a" to 1))
+    val old = row
+
+    set("a" to 2).within()
+    val current = row
+    row = old
+    application.look()
+    row = current
+    application.look()
+    // Within two seconds nothing is read for it.
+    assertThat(tasks.all.map { it.payload["a"] }).containsExactly(1, 1)
+    application.ahead = Duration.ofSeconds(2)
+    application.look()
+    engine.requests.clear()
+    application.look(3)
+
+    assertThat(tasks.all.map { it.information.reason to it.payload["a"] }).containsExactly("create" to 1, "update" to 1, "update" to 2)
+    assertThat(engine.requests).containsOnly("list 1")
+  }
+
+  @Test
+  fun `a change that the next look has seen is read once more and not told again`() {
+    val tasks = deliveredWith(mapOf("a" to 1, "b" to listOf(1.5, mapOf("c" to null))))
+
+    set("a" to 2).within()
+    application.look()
+    application.ahead = Duration.ofSeconds(2)
+    engine.requests.clear()
+    application.look(3)
+
+    assertThat(tasks.reasons).containsExactly("create", "update")
+    assertThat(engine.requests.filter { it == "instance 1001" }).hasSize(1)
+  }
+
+  @Test
+  fun `a change that is told later than that needs no second look`() {
+    val tasks = deliveredWith(mapOf("a" to 1))
+
+    set("a" to 2).within()
+    application.ahead = Duration.ofSeconds(2)
+    engine.requests.clear()
+    application.look(3)
+
+    assertThat(tasks.reasons).containsExactly("create", "update")
+    assertThat(engine.requests.filter { it == "instance 1001" }).hasSize(1)
+  }
+
+  @Test
+  fun `a late correction that the handler refuses is still owed`() {
+    var broken = false
+    val tasks = deliveredWith(mapOf("a" to 1)) { check(!broken) }
+    val old = row
+    set("a" to 2).within()
+    val current = row
+    row = old
+    application.look()
+    row = current
+    application.ahead = Duration.ofSeconds(2)
+
+    broken = true
+    application.look()
+    broken = false
+    application.look(2)
+
+    assertThat(tasks.all.map { it.payload["a"] }).containsExactly(1, 1, 2, 2)
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = [true, false])
+  fun `a change whose answer never came is told if it was made`(made: Boolean) {
+    val tasks = deliveredWith(mapOf("a" to 1))
+    whenever(client.setVariables(any(), any())).doAnswer { if (made) row = mapOf("a" to 2); throw unavailable() }
+
+    assertThat(set("a" to 2).failure()).isInstanceOf(ZenBpmException.Unavailable::class.java)
+    application.ahead = Duration.ofSeconds(2)
+    application.look(2)
+
+    assertThat(tasks.reasons).isEqualTo(listOf("create") + if (made) listOf("update") else emptyList())
+  }
+
+  @Test
+  fun `a change the engine refused is not told`() {
+    val tasks = deliveredWith(mapOf("a" to 1))
+    whenever(client.setVariables(any(), any())).doThrow(refused(400))
+
+    assertThat(set("a" to 2).failure()).isInstanceOf(ZenBpmException.Permanent::class.java)
+    application.ahead = Duration.ofSeconds(2)
+    engine.requests.clear()
+    application.look()
+
+    assertThat(tasks.reasons).containsExactly("create")
+    assertThat(engine.requests).containsExactly("list 1")
+  }
+
+  @Test
+  fun `a row or a variable that a node does not know yet is asked for again, and any other missing variable is not`() {
+    deliveredWith(mapOf("a" to 1))
+    var unknown = 3
+    whenever(client.setVariables(any(), any())).doAnswer { if (unknown-- > 0) throw refused(404) }
+    set("a" to 2).within()
+    verify(client, times(4)).setVariables(any(), any())
+    // Another change in between takes nothing away from that.
+    set("c" to 1).within()
+
+    unknown = 3
+    whenever(client.deleteVariable(any(), any())).doAnswer { unknown-- <= 0 }
+    delete("b").within()
+    verify(client).deleteVariable(1001, "b")
+    unknown = 3
+    delete("a").within()
+    verify(client, times(4)).deleteVariable(1001, "a")
+  }
+
+  @Test
+  fun `a row the engine really does not have fails the change`() {
+    deliveredWith(mapOf("a" to 1))
+    whenever(client.setVariables(any(), any())).doThrow(refused(404))
+
+    assertThat(set("a" to 2).failure()).isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(404) }
+  }
+
+  // A multi-instance element
+
+  @Test
+  fun `what belongs to one iteration is not changed, and what all of them share is`() {
+    deliveredWith(mapOf("item" to 1, "mapped" to 1), ProcessType.MULTI_INSTANCE)
+
+    listOf(set("shared" to 1, "item" to 2), delete("mapped")).zip(listOf("'item'", "'mapped'")).forEach { (future, name) ->
+      assertThat(future.failure()).isInstanceOf(UnsupportedOperationException::class.java).hasMessageContaining(name).hasMessageNotContaining("shared")
+    }
+    verify(client, never()).setVariables(any(), any())
+    verify(client, never()).deleteVariable(any(), any())
+
+    set("shared" to 1).within()
+    delete("shared").within()
+    verify(client).setVariables(1001, mapOf("shared" to 1))
+    verify(client).deleteVariable(1001, "shared")
+  }
+
+  // Without a delivery of the adapter
+
+  @Test
+  fun `without looks a task is changed all the same, and nothing is remembered`() {
+    engine.pages = listOf((1L..50L).map { userTask(it, variables = mapOf("a" to 1)) })
+
+    (1L..50L).forEach {
+      update(AssignTaskCmd("$it", "kermit")).within()
+      update(UpdatePayloadTaskCmd("$it", mapOf("b" to 1))).within()
+      update(DeletePayloadTaskCmd("$it", listOf("a"))).within()
+    }
+
+    verify(client, times(50)).setVariables(any(), any())
+    verify(client, times(50)).deleteVariable(any(), any())
+    assertThat(application.openTasks.isEmpty).isTrue()
+  }
+
+  @Test
+  fun `a variable that was deleted before the first delivery is not in it`() {
+    engine.pages = listOf(listOf(userTask(1, variables = mapOf("a" to 1))))
+    // The delivery looks because of somebody else's subscription.
+    application.subscribe(Tasks(), "another-element")
+    application.look()
+
+    delete("a").within()
+    application.look()
+    val tasks = Tasks().also { application.subscribe(it) }
+    application.look(2)
+
+    assertThat(tasks.all.single().let { it.information.reason to it.payload }).isEqualTo("create" to emptyMap<String, Any?>())
   }
 }

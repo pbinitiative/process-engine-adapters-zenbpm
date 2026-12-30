@@ -172,7 +172,7 @@ expression gives none, has none in its meta"). 8 mutants, all killed.
 
 ### S6.3.2 Payload
 
-- [ ] **Depends on:** S6.3.1.
+- [x] **Depends on:** S6.3.1.
 
 **Instructions**
 
@@ -190,6 +190,18 @@ expression gives none, has none in its meta"). 8 mutants, all killed.
 **Note from the reviews of E02, 2026-12-29.** Both calls make the engine read the instance first, in a cluster from a node that may lag
 behind (gap 23). A `404` is therefore not final right behind the write that made the instance or the variable: a deletion that answers
 `false` for a name this adapter set a moment ago has not deleted it. Decide here whether to read until the change is visible.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The question of the note above*: the deletion is repeated for two seconds, and only for a name this application instance set less than two seconds before. For every other name a `404` is done. The look after a change may read an old payload as well, so it is read once more two seconds after the change and
+  delivered again only if it differs from what the handler was given.
+- *"Forget one that is set again"* (item 2) is not needed: the names hide only the copy in the job, never the row. A variable that is set again is in the row.
+- *What belongs to one iteration of a multi-instance element* is refused before anything is sent: the `PATCH` would succeed, and the next delivery would not contain the updated variable, against the first test of the story.
+- *"The process instance has the same change"* is true for a task directly in the instance. In a sub-process or at a multi-instance element it is the row of that. Gap 11 has the four limits, and the text in architecture 03 is corrected.
+- *A change whose answer never came* fails the future and is told if the second read finds it.
+
+**Evidence.** `ZenBpmUserTaskModificationApiImplTest` (20 more), `UserTaskModificationIT` (6 more, on the engine). Gap 11 is measured, gap 23 extended. 25 mutants, 24 killed at once, and one after a better test (a second change must not
+make the adapter forget what it set just before).
 
 ### S6.3.3 Unsupported modifications
 

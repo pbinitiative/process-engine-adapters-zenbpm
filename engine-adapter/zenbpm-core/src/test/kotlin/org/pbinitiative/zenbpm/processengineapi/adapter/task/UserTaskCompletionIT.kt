@@ -112,6 +112,7 @@ internal class UserTaskCompletionIT {
     val process = deployed("user-task-beside-call")
     val instance = engine.client.startInstance(process.id).key
     eventually { engine.client.instance(instance)?.state == ProcessInstanceState.FAILED }
+    engine.awaitJobs(process)
     application(process) {
       val tasks = Tasks().also { subscribe(it) }
       look()
@@ -196,6 +197,7 @@ internal class UserTaskCompletionIT {
     val process = deployed("user-task-beside-call")
     val instance = engine.client.startInstance(process.id).key
     eventually { engine.client.instance(instance)?.state == ProcessInstanceState.FAILED }
+    engine.awaitJobs(process)
     application(process) {
       val tasks = Tasks().also { subscribe(it) }
       look()

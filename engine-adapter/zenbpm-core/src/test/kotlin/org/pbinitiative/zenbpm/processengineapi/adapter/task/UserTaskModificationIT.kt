@@ -6,6 +6,9 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AssignTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -14,7 +17,9 @@ import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import java.time.Duration
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
@@ -75,6 +80,139 @@ internal class UserTaskModificationIT {
     }
   }
 
+  // Payload
+
+  @Test
+  fun `the next delivery has the updated variable and lacks the deleted ones, and so has the instance`() {
+    val process = deployed("user-task")
+    val instance = engine.client.startInstance(process.id, mapOf("amount" to 7, "note" to "old", "remark" to "old")).key
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      update(UpdatePayloadTaskCmd(task, mapOf("amount" to 8, "added" to listOf(1, null))))
+      look(2)
+      // The second one does not exist.
+      update(DeletePayloadTaskCmd(task, listOf("note", "nothing", "remark")))
+      look(2)
+
+      val changed = mapOf("amount" to 8, "added" to listOf(1, null))
+      assertThat(tasks.reasons).containsExactly("create", "update", "update")
+      assertThat(tasks.all[1].payload).isEqualTo(changed + mapOf("note" to "old", "remark" to "old", "tenfold" to 70))
+      assertThat(tasks.all[2].payload).isEqualTo(changed + mapOf("tenfold" to 70))
+      // The job still has them, and the instance has not: the payload is not the task's own.
+      assertThat(engine.client.job(task.toLong())?.inputVariables).containsEntry("note", "old").containsEntry("amount", 7)
+      assertThat(engine.client.instance(instance)?.variables).isEqualTo(changed)
+      // The second look at the payload finds nothing new.
+      ahead = Duration.ofSeconds(2)
+      look(2)
+      assertThat(tasks.all).hasSize(3)
+    }
+  }
+
+  @Test
+  fun `an input mapping onto the name of a process variable is hidden by it`() {
+    val process = deployed(TestModel.bpmn("user-task").with("target=\"tenfold\"", "target=\"amount\""))
+    engine.client.startInstance(process.id, mapOf("amount" to 7))
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+
+      look()
+
+      assertThat(tasks.all.single().payload).isEqualTo(mapOf("amount" to 7))
+      assertThat(engine.client.job(tasks.all.single().taskId.toLong())?.inputVariables).containsEntry("amount", 70)
+    }
+  }
+
+  @Test
+  fun `an output mapping reads the value from before the change, unless the completion has the name`() {
+    val process = deployed("user-task")
+    listOf(emptyMap(), mapOf("result" to "new")).map { payload ->
+      val instance = engine.client.startInstance(process.id, mapOf("result" to "old")).key
+      application(process) {
+        val tasks = Tasks().also { subscribe(it, restrictions = mapOf("processInstanceId" to "$instance")) }
+        look()
+        val task = tasks.all.single().taskId
+
+        update(UpdatePayloadTaskCmd(task, mapOf("result" to "new")))
+        assertThat(engine.client.instance(instance)?.variables).containsEntry("result", "new")
+        completion.completeTask(CompleteTaskCmd(task, payload)).get(30, TimeUnit.SECONDS)
+      }
+      engine.client.instance(instance)?.variables?.get("result")
+    }.let { assertThat(it).containsExactly("old", "new") }
+  }
+
+  @Test
+  fun `a change in a sub-process stays there, unless the sub-process maps it`() {
+    val process = deployed("user-task-in-sub-process")
+    val instance = engine.client.startInstance(process.id, mapOf("handedOn" to 1, "kept" to 1)).key
+    engine.awaitJobs(process)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      update(UpdatePayloadTaskCmd(task, mapOf("handedOn" to 2, "kept" to 2)))
+      look()
+      assertThat(tasks.all.last().payload).containsEntry("handedOn", 2).containsEntry("kept", 2)
+      assertThat(engine.client.instance(instance)?.variables).containsEntry("handedOn", 1).containsEntry("kept", 1)
+      completion.completeTask(CompleteTaskCmd(task)).get(30, TimeUnit.SECONDS)
+
+      eventually { engine.client.instance(instance)?.state == ProcessInstanceState.COMPLETED }
+      assertThat(engine.client.instance(instance)?.variables).containsEntry("handedOn", 2).containsEntry("kept", 1)
+    }
+  }
+
+  @Test
+  fun `at a multi-instance element a change is seen by all iterations and lost at the end, and what is an iteration's own is refused`() {
+    val process = deployed("user-task-per-item")
+    val instance = engine.client.startInstance(process.id, mapOf("items" to listOf("a", "b"), "customer" to "x")).key
+    engine.awaitJobs(process, 2)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val ids = tasks.all.map { it.taskId }
+
+      listOf(UpdatePayloadTaskCmd(ids[0], mapOf("item" to "c")), DeletePayloadTaskCmd(ids[0], listOf("mapped"))).forEach {
+        assertThat(failureOf(it)).isInstanceOf(UnsupportedOperationException::class.java)
+      }
+      update(UpdatePayloadTaskCmd(ids[0], mapOf("customer" to "y", "noted" to 1)))
+      // The other task is not told, and has it all the same: a new subscription gets it.
+      look()
+      assertThat(tasks.all.drop(2).map { it.taskId to it.information.reason }).containsExactly(ids[0] to "update")
+      val later = Tasks()
+      UserTaskApplication(engine.commands, process.id).use { it.subscribe(later); it.look() }
+      assertThat(later.all).hasSize(2).allSatisfy { assertThat(it.payload).containsEntry("customer", "y").containsEntry("noted", 1).containsEntry("mapped", "x") }
+      assertThat(later.all.map { it.payload["item"] }).containsExactlyInAnyOrder("a", "b")
+
+      ids.forEach { completion.completeTask(CompleteTaskCmd(it, mapOf("result" to 1))).get(30, TimeUnit.SECONDS) }
+      eventually { engine.client.instance(instance)?.state == ProcessInstanceState.COMPLETED }
+      assertThat(engine.client.instance(instance)?.variables).containsEntry("customer", "x").doesNotContainKey("noted")
+    }
+  }
+
+  @Test
+  fun `beside a branch that failed a variable is set and none is deleted`() {
+    val process = deployed("user-task-beside-call")
+    val instance = engine.client.startInstance(process.id, mapOf("a" to 1, "b" to 1)).key
+    eventually { engine.client.instance(instance)?.state == ProcessInstanceState.FAILED }
+    engine.awaitJobs(process)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      update(AssignTaskCmd(task, "piggy"))
+      update(UpdatePayloadTaskCmd(task, mapOf("a" to 2)))
+      assertThat(failureOf(DeletePayloadTaskCmd(task, listOf("b")))).isInstanceOfSatisfying(ZenBpmException::class.java) { assertThat(it.status).isEqualTo(409) }
+
+      look()
+      assertThat(tasks.all.last().payload).isEqualTo(mapOf("a" to 2, "b" to 1))
+      assertThat(tasks.ended).isEmpty()
+    }
+  }
+
   private fun UserTaskApplication.update(cmd: ModifyTaskCmd) = modification.update(cmd).get(30, TimeUnit.SECONDS)
 
   private fun UserTaskApplication.failureOf(cmd: ModifyTaskCmd): Throwable =
@@ -82,5 +220,7 @@ internal class UserTaskModificationIT {
 
   private fun application(process: TestModel, test: UserTaskApplication.() -> Unit) = UserTaskApplication(engine.commands, process.id).use(test)
 
-  private fun deployed(name: String) = TestModel.bpmn(name).also { engine.client.deployProcess(it.content) }
+  private fun deployed(name: String) = deployed(TestModel.bpmn(name))
+
+  private fun deployed(model: TestModel) = model.also { engine.client.deployProcess(it.content) }
 }

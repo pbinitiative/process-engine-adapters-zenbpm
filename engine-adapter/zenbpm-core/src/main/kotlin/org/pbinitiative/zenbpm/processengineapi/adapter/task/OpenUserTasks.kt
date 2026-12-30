@@ -9,6 +9,7 @@ import dev.bpmcrafters.processengineapi.task.TaskInformation
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import java.time.Clock
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 private val logger = KotlinLogging.logger {}
@@ -49,7 +50,7 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
   private fun newTask(jobKey: Long) = OpenUserTask(jobKey, subscriptionRepository, looks)
 
   /** What it means that a [look] lists this [task] as active. */
-  internal fun listed(task: OpenUserTask, look: Long): Listed = task.listed(look, clock.instant())
+  internal fun listed(task: OpenUserTask, look: Long): Listed = task.listed(look, now())
 
   /** The tasks a look did not list. One that could not be read at an earlier look comes late, so that it keeps no other one away. */
   internal fun notListed(jobs: Set<Long>): List<OpenUserTask> = tasks.values.filter { it.key !in jobs }.sortedBy { it.unreadAt }
@@ -73,6 +74,13 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
     }
   }
 
+  /** The time as the state of the tasks counts it. */
+  internal fun now(): Instant = clock.instant()
+
+  /** A command of the application changed the payload of a task, see [OpenUserTask.payloadChanged]. */
+  internal fun payloadChanged(task: OpenUserTask, removed: Set<String>, certain: Boolean) =
+    task.payloadChanged(removed, certain, now() + SETTLED)
+
   /**
    * Ends a task because of a command of the application, and tells the application on this thread. While the handler of the task runs, the look tells it when that has returned:
    * the handler may wait for this very command.
@@ -80,7 +88,7 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
    * @param final whether the job can never be active again
    */
   internal fun end(task: OpenUserTask, reason: String, final: Boolean) {
-    task.end(reason, final, looks, clock.instant())?.let { tell(task, it) }
+    task.end(reason, final, looks, now())?.let { tell(task, it) }
   }
 
   /** As the other, for a job that waits no more. Its [state] tells how it ended, or nothing does. */
@@ -90,7 +98,7 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
 
   /** As [end], for what a look found, unless a command is under way that may have ended the task and tells how. */
   internal fun endUnlessCommanded(task: OpenUserTask, reason: String, final: Boolean) {
-    task.endUnlessCommanded(reason, final, looks, clock.instant())?.let { tell(task, it) }
+    task.endUnlessCommanded(reason, final, looks, now())?.let { tell(task, it) }
   }
 
   /** The handler of a task runs no more. */
