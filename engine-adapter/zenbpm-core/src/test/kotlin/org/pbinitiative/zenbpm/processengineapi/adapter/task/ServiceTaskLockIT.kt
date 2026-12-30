@@ -106,24 +106,22 @@ internal class ServiceTaskLockIT {
     assertThat(jobs(process).map { it.state }).containsOnly(JobState.COMPLETED).hasSize(5)
   }
 
+  /** The maximum comes a second after an extension, so the engine keeps the locks for seven more. */
   @Test
-  fun `tasks that were given up do not keep others away`() = application(maxActiveJobs = 2, maxLockTime = Duration.ofSeconds(3)) {
+  fun `tasks that were given up do not keep others away`() = application(maxActiveJobs = 2, lockTime = Duration.ofSeconds(8), maxLockTime = Duration.ofSeconds(9)) {
     val process = deployed()
     val tasks = Tasks()
     subscribe(process.id, tasks)
     repeat(2) { engine.client.startInstance(process.id) }
     tasks.awaitEnd(2)
 
-    val started = Instant.now()
-    val instance = engine.client.startInstance(process.id).key
-
-    eventually { tasks.all.any { it.instance == "$instance" } }
-    // At once would be possible only with a slot for each that was given up.
-    assertThat(Duration.between(started, tasks.all.first { it.instance == "$instance" }.at)).isLessThan(Duration.ofSeconds(2))
+    val waited = nextTask(process, tasks)
+    println("MEASURED given up: the next task after ${waited.toMillis()} ms, with a cap of two and two tasks that were given up")
+    assertThat(waited).isLessThan(Duration.ofSeconds(3))
   }
 
   @Test
-  fun `a task whose instance is cancelled ends within half a lock time, and its slot does not keep others away`() = application(maxActiveJobs = 1) {
+  fun `a task whose instance is cancelled ends within half a lock time, and its slot does not keep others away`() = application(maxActiveJobs = 1, lockTime = Duration.ofSeconds(10)) {
     val process = deployed()
     val tasks = Tasks()
     subscribe(process.id, tasks)
@@ -136,11 +134,32 @@ internal class ServiceTaskLockIT {
     assertThat(tasks.awaitEnd().reason).isEqualTo(TaskInformation.DELETE)
     val noticed = Duration.between(cancelled, Instant.now())
     // A second on top for a slow machine.
-    assertThat(noticed).isLessThan(LOCK.dividedBy(2).plusSeconds(1))
-    val started = Instant.now()
+    assertThat(noticed).isLessThan(Duration.ofSeconds(6))
+    val waited = nextTask(process, tasks)
+    println("MEASURED cancelled: noticed after ${noticed.toMillis()} ms, the next task after ${waited.toMillis()} ms, with a lock of ten seconds and a cap of one")
+    // The engine keeps the lock for almost five.
+    assertThat(waited).isLessThan(Duration.ofSeconds(3))
+  }
+
+  /** The stop of an application rests on this: it unsubscribes first, and its handlers go on working. */
+  @Test
+  fun `an unsubscription alone keeps the lock of an open task`() = application {
+    val process = deployed()
+    val tasks = Tasks()
+    val subscription = subscribe(process.id, tasks)
     engine.client.startInstance(process.id)
-    val waited = Duration.between(started, tasks.await(2).at)
-    println("MEASURED cancelled: noticed after ${noticed.toMillis()} ms, the next task after ${waited.toMillis()} ms, with a lock of $LOCK and a cap of one")
+    val task = tasks.await().taskId
+
+    unsubscribe(subscription)
+
+    ApplicationUnderTest(engine, configuration()).use { other ->
+      val elsewhere = Tasks()
+      other.start().subscribe(process.id, elsewhere)
+      Thread.sleep(LOCK.multipliedBy(3).toMillis())
+      assertThat(elsewhere.all).isEmpty()
+      completion.completeTask(CompleteTaskCmd(task)).get()
+      assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+    }
   }
 
   @Test
@@ -184,6 +203,7 @@ internal class ServiceTaskLockIT {
           application.start().subscribe(process.id, tasks)
           repeat(40) { engine.client.startInstance(process.id) }
           tasks.await(40)
+          val deliveries = jobs(process).associate { it.key to it.deliveryToken }
 
           // Every first extension falls into this.
           Thread.sleep(3_000)
@@ -194,17 +214,31 @@ internal class ServiceTaskLockIT {
 
           assertThat(tasks.all.map { it.taskId }).doesNotHaveDuplicates().hasSize(40)
           assertThat(tasks.ended).isEmpty()
+          // A lock that lapsed would have been followed by another delivery, which the application takes for the same task.
+          assertThat(jobs(process).associate { it.key to it.deliveryToken }).isEqualTo(deliveries)
         }
       }
     }
+  }
+
+  /** How long the task of a new instance takes to arrive. */
+  private fun nextTask(process: TestModel, tasks: Tasks): Duration {
+    // The cap follows a moment later, and until then the engine has the higher one of the tasks that were open.
+    Thread.sleep(500)
+    val started = Instant.now()
+    val instance = "${engine.client.startInstance(process.id).key}"
+    eventually { tasks.all.any { it.instance == instance } }
+    return Duration.between(started, tasks.all.first { it.instance == instance }.at)
   }
 
   private fun configuration(
     lockTime: Duration = LOCK, maxLockTime: Duration = Duration.ofHours(1), handlerThreads: Int = 32, maxActiveJobs: Int = 32,
   ) = ServiceTaskDeliveryConfiguration(lockTime = lockTime, maxLockTime = maxLockTime, handlerThreads = handlerThreads, maxActiveJobs = maxActiveJobs, shutdownGrace = Duration.ZERO)
 
-  private fun application(maxLockTime: Duration = Duration.ofHours(1), handlerThreads: Int = 32, maxActiveJobs: Int = 32, test: ApplicationUnderTest.() -> Unit) =
-    ApplicationUnderTest(engine, configuration(maxLockTime = maxLockTime, handlerThreads = handlerThreads, maxActiveJobs = maxActiveJobs)).use { it.start().test() }
+  private fun application(
+    lockTime: Duration = LOCK, maxLockTime: Duration = Duration.ofHours(1), handlerThreads: Int = 32, maxActiveJobs: Int = 32, test: ApplicationUnderTest.() -> Unit,
+  ) =
+    ApplicationUnderTest(engine, configuration(lockTime = lockTime, maxLockTime = maxLockTime, handlerThreads = handlerThreads, maxActiveJobs = maxActiveJobs)).use { it.start().test() }
 
   private fun deployed() = TestModel.bpmn("service-task").also { engine.client.deployProcess(it.content) }
 

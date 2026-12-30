@@ -74,15 +74,45 @@ internal class OpenDeliveryTest {
 
   /** The engine may hand the next attempt out before it has answered the failure that led to it. */
   @Test
-  fun `a delivery that a successor ends was ended by the application only while a failure of it is under way`() {
-    assertThat(delivery().endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
-    assertThat(delivery().apply { commandBegins() }.endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
-    assertThat(delivery().apply { commandBegins(failsTheTask = true) }.endBySuccessor()?.reason).isEqualTo(TaskInformation.COMPLETE)
-    val refused = delivery().apply {
-      commandBegins(failsTheTask = true)
-      commandEnded()
-    }
-    assertThat(refused.endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
+  fun `the end of a delivery that is over waits for the last command, whose answer tells the reason`() {
+    val accepted = delivery().apply { begin(task) }
+    repeat(2) { accepted.commandBegins() }
+    assertThat(accepted.end(TaskInformation.DELETE)).isNull()
+    assertThat(accepted.isOpen).isFalse()
+    assertThat(accepted.commandEnded()).isNull()
+    assertThat(accepted.endByCommand(TaskInformation.COMPLETE)?.reason).isEqualTo(TaskInformation.COMPLETE)
+    assertThat(accepted.commandEnded()).isNull()
+
+    val refused = delivery().apply { begin(task) }
+    refused.commandBegins()
+    assertThat(refused.endUnlessRenewed(TaskInformation.DELETE, refused.named(JobFailure()), lockRemains = false)).isNull()
+    assertThat(refused.commandEnded()?.reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(refused.endByCommand(TaskInformation.COMPLETE)).isNull()
+  }
+
+  /** A later completion may name a job that waits here for a thread, and the job has to go back all the same. */
+  @Test
+  fun `a delivery whose handler was not called waits for no command`() {
+    val delivery = delivery().apply { commandBegins() }
+
+    assertThat(delivery.end(TaskInformation.DELETE)).isNotNull()
+    assertThat(delivery.commandEnded()).isNull()
+  }
+
+  @Test
+  fun `a forgotten delivery is not renewed, does not reach the handler and tells nobody of its end, and is still named`() {
+    val delivery = delivery().apply { begin(task) }
+
+    delivery.forget()
+
+    assertThat(repository.getActiveSubscriptionForTask("1")).isNull()
+    assertThat(delivery.adopt(job(1, token = 2), lock)).isFalse()
+    assertThat(delivery.named(JobFailure()).deliveryToken).isEqualTo(1)
+    // The next delivery of the task may have begun, perhaps by a delivery that was started anew.
+    delivery().begin(task)
+    assertThat(delivery.end(TaskInformation.DELETE)?.task).isNull()
+    assertThat(repository.getActiveSubscriptionForTask("1")).isNotNull()
+    assertThat(delivery().apply { forget() }.begin(task)).isFalse()
   }
 
   @Test

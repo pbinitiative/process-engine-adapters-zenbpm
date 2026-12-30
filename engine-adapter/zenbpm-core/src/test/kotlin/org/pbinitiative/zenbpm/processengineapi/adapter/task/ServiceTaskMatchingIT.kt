@@ -12,6 +12,7 @@ import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.everyPage
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import java.time.Duration
@@ -103,6 +104,19 @@ internal class ServiceTaskMatchingIT {
     assertThat(Duration.between(subscribed, task.at)).isLessThan(Duration.ofMinutes(1))
     assertThat(task.information.meta["retries"]).isEqualTo("3")
     assertThat(nobody.all).isEmpty()
+  }
+
+  /** The model allows it, and the first real failure is an incident then. */
+  @Test
+  fun `a task without retries that nobody accepts is no incident`() = application {
+    val process = deployed(TestModel.bpmn("service-task").with("retries=\"3\"", "retries=\"0\""))
+    subscribe(process.id, Tasks(), mapOf(CommonRestrictions.BUSINESS_KEY to "none"))
+    val instance = engine.client.startInstance(process.id).key
+
+    eventually { (jobs(process.id).single().attempts ?: 0) >= 2 }
+
+    assertThat(jobs(process.id).single().state).isEqualTo(JobState.ACTIVE)
+    assertThat(engine.client.incidents(instance).items).isEmpty()
   }
 
   @Test

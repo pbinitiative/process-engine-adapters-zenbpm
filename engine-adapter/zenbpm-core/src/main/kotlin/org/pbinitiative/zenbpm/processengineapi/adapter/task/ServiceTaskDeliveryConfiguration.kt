@@ -33,6 +33,10 @@ class ServiceTaskDeliveryConfiguration @JvmOverloads constructor(
   init {
     require(lockTime > Duration.ZERO) { "The lock time $lockTime is not positive." }
     require(maxLockTime > Duration.ZERO) { "The longest time a task may stay open is $maxLockTime, and is not positive." }
+    // No sum of a moment and one of these leaves the range of a date then.
+    listOf("lock time" to lockTime, "longest time a task may stay open" to maxLockTime, "wait of the shutdown" to shutdownGrace).forEach { (name, time) ->
+      require(time <= LONGEST_TIME) { "The $name is $time, and cannot be longer than ${LONGEST_TIME.toDays()} days." }
+    }
     require(handlerThreads > 0) { "Service tasks need at least one handler thread, and $handlerThreads were configured." }
     require(maxActiveJobs > 0) { "$maxActiveJobs active jobs were configured, so no service task would arrive." }
     require(retryTimeout == null || !retryTimeout.isNegative) { "A task cannot be tried again after $retryTimeout." }

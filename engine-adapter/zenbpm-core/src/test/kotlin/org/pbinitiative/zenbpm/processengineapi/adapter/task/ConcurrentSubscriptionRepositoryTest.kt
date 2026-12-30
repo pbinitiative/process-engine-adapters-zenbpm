@@ -61,6 +61,26 @@ internal class ConcurrentSubscriptionRepositoryTest {
     assertThat(repository.getTaskSubscriptions().map { it.taskDescriptionKey }).containsExactlyInAnyOrderElementsOf(expected)
   }
 
+  /** The copy of a list that has one element has to be one step as well. */
+  @Test
+  fun `the only subscription comes and goes while others read it`() {
+    val only = subscription("only")
+    val writing = AtomicBoolean(true)
+    Executors.newFixedThreadPool(2).use { threads ->
+      val reader = threads.submit(Callable {
+        while (writing.get()) check(repository.getTaskSubscriptions() in listOf(emptyList(), listOf(only)))
+      })
+
+      repeat(200_000) {
+        repository.createTaskSubscription(only)
+        repository.deleteTaskSubscription(only)
+      }
+      writing.set(false)
+
+      reader.get(1, TimeUnit.MINUTES)
+    }
+  }
+
   @Test
   fun `the same subscription made twice is ended twice`() {
     val subscription = subscription("type")

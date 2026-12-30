@@ -470,6 +470,9 @@ time to its own maximum.
 **An engine that does not answer** is asked again after 50 milliseconds, then after pauses that double up to an eighth of the lock time and five seconds at most, also after the end of the lock on this clock. That end is no proof
 that the lock is lost; only the answer `409` is (decision 40). An outage is one warning and not one for each task.
 
+**A lock should last several times the request timeout of the client,** which is ten seconds by default. The read of a round and its extension follow each other, and each can hang for as long as
+that. With the five minutes of the default lock it does no harm; a subscription that asks for a few seconds can lose its lock to one read without an answer.
+
 A delivery without a token comes only from an engine that is being upgraded. Its lock cannot be extended, so its task ends with the lock.
 
 When the delivery stops, the keeper stops after the handlers and before the stream (decision 30).
@@ -481,6 +484,9 @@ When the delivery stops, the keeper stops after the handlers and before the stre
 The engine filters by job type only. The adapter compares the other restrictions after it has the job, with the entry of the same name in the task's meta. The oldest
 subscription that accepts a job gets it. A job no subscription accepts goes back with `POST /jobs/{key}/fail`, the same number of retries and a pause, so that another worker can take it. The
 Camunda 8 adapter does the same.
+
+A model may give a job no retries, and such a job goes back with one: a failure that leaves none is an incident at once, and the job belongs to somebody else. Its first real
+failure is an incident with one as with none.
 
 The pause is at most two seconds up to the tenth attempt and then doubles up to `service-tasks.unmatched-max-backoff`, one minute by default. It comes from the job's `attempt`,
 which every failure raises, so it needs no memory.
@@ -514,7 +520,8 @@ The element instance key is only at the job itself, so `GET /jobs/{key}` costs o
 nothing.
 
 A node that lags behind may not have the instance yet (gap 23), so it is looked for again for two seconds. An engine that is away is asked for five seconds and not for the
-thirty of a command, because a thread of the handlers waits. After that the job goes back as in decision 10, its handler is not called, and a warning says why.
+thirty of a command, because a thread of the handlers waits. That is the time in which another attempt may begin: one that has begun lasts as long as the engine takes, up to the request timeout
+of ten seconds, and each row on the way to the owning instance is a read of its own. After that the job goes back as in decision 10, its handler is not called, and a warning says why.
 
 `JobEnricherTest`, `SubscribingServiceTaskDeliveryTest` and `ServiceTaskMatchingIT` hold this and the next entry.
 
@@ -556,6 +563,11 @@ A blank code is refused by the call: the engine would take the error for a failu
 **When the step after the error event fails, the engine answers `500`,** although the job has ended and the instance took the way of the error (gap 25). The adapter reads the job, ends the task, and
 fails the future with a text that says so.
 
+**That the job has ended does not prove that the error ended it.** The instance may have been cancelled at the same moment, and a payload above 4 MiB is answered `500` too, before the job hears
+of it (gap 21). So the failure is sent once more, in the name of the same delivery. The engine accepts it when it has recorded it before, and then the task ends with `complete`. It
+refuses it for a job that ended otherwise, and then the reason is `delete`, or `complete` for a job somebody else completed, and the text claims nothing. The second answer also frees
+the lock, which the engine keeps after a `500` (decision 42). A task that is not open here has no token to name, so its failure is not sent again.
+
 The job of an execution listener cannot end with an error. The engine answers `400`, and the task stays open.
 
 `ServiceTaskFailureIT` holds this.
@@ -572,14 +584,14 @@ same, and the job comes again when its lock lapsed.
 
 **A job whose variables cannot be read fails like that too,** once a subscription has accepted it. It would come again forever otherwise, and nobody would see it. So the
 variables are read on the thread of the handler, when a subscription is found, and not when the job arrives. The handler was never called, so neither is its
-termination handler.
+termination handler, and the log says that it was the variables. When nobody accepts the job any more by then, it goes back as in decision 10 and spends no retry.
 
 **`failTask` of the application** sends the retries and the pause of the command where it has them. `retryCount` replaces the number of retries that are left, and `0` is an
 incident at once. Without them the same holds as for a handler that throws. The engine takes whole seconds, so a fraction is rounded up. `errorDetails` is appended to the
 reason, since the engine has one message field. The task ends with `complete`, because it was failed as the application asked.
 
 A failure that is answered `409` says one of two things: the job has ended, or another delivery of it is the current one. The adapter reads the job. When it has ended, so does the task. When it is
-still active, the future fails and nothing ends.
+still active, the future fails and nothing ends, unless a repeat was adopted meanwhile: then the failure is sent again (decision 40).
 
 A task that is not open here has neither a token nor a client id. When the answer to such a failure is lost, the future fails with `ZenBpmException.OutcomeUnknown` and nothing is
 repeated, since a second failure would spend a second retry. A lock somebody else holds stands, so the job comes again only when that has lapsed.
@@ -595,6 +607,9 @@ The engine sends every variable of the scope with a job (gap 17). The adapter ke
 ones otherwise, as the API defines. A task of a multi-instance element has its item and its mapped inputs only (gap 30). The adapter does not add the other variables of the
 process, because the model decides what a task gets.
 
+`ServiceTaskDeliveryIT` holds this ("a handler receives a task with the whole payload, with a named part of it, and with none"; "a task of a multi-instance element has its item and the mapped
+input, and no other variable of the process").
+
 ### 30. The delivery stops in an order that keeps what still runs alive
 
 *Planned with the starter: Spring Boot is the first runtime, and its lifecycle starts and stops the delivery. This is what there is to stop.*
@@ -603,8 +618,15 @@ The engine drops the locks of a client the moment its stream ends and hands the 
 `SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits up to `shutdownGrace` for the handlers that run, and closes the stream last. A handler
 that is running can still complete its task.
 
-A job that waits for a thread is not started. A handler that throws after the stop began does not fail its task: the shutdown is the cause, and with one attempt it would be an
+A job that waits for a thread is not started, and neither is one whose variables were still being read. A handler that throws after the stop began does not fail its task: the shutdown is the cause, and with one attempt it would be an
 incident. The tasks that are open then are forgotten without a call of their termination handler, and the engine gives them to another instance of the application.
+`SubscriptionRepository` does not name them any more, and no later delivery is taken for a repeat of theirs. Only a command still finds them, from a handler that outlives the grace, and names their
+delivery: a failure without that name would spend a retry of whoever has the task by then.
+
+An unsubscription has the same effect on what was not started: a job whose handler was not called yet goes back.
+
+`SubscribingServiceTaskDeliveryTest`, `JobLockKeeperTest`, `ServiceTaskDeliveryIT` ("a task that was open when the application stopped goes to the next one at once") and `ServiceTaskLockIT` ("an
+unsubscription alone keeps the lock of an open task") hold this.
 
 ### 40. A delivery is identified by its token, and a repeat for the same application instance is adopted
 
@@ -617,19 +639,21 @@ with the same `attempt`, the adapter takes over the new token and lock and does 
 runs or the job waits for a thread. With another `attempt` it is a new delivery. The old one is terminated with `delete` first, and the new one is handed to its handler after that.
 
 An answer to a call of an old delivery never ends the current one. A failure that is refused because a repeat was adopted just then is sent again with the token of that repeat.
-The engine may hand the next attempt out before it has answered the failure. Then the old delivery ends with `complete` when the application failed it, and the late answer changes nothing.
+The engine may hand the next attempt out before it has answered the failure. Then the old delivery is over, and the answer tells how it ended: with `complete` when the engine took the failure of the
+application, with `delete` when somebody else had failed the job. The handler of the next attempt is called after that.
 
 The termination handler of the application runs on a thread of its own when the stream or the lock keeper ended the task. What it throws is logged and changes nothing.
 
 **The commands of the application** name a task by its id, so they find the delivery that is open when they are called.
 
-- When the engine has accepted a command, the termination handler is called with `complete`, and the future is completed after that. The reason `complete` means that the task ended
+- When the engine has accepted a command, the termination handler is called with `complete`, and the future is completed after that. Of two
+  commands that are sent at the same time and are both accepted, that holds for the one that was answered first. The reason `complete` means that the task ended
   as the application asked, as in the Camunda 8 adapter. Every other end is `delete`.
 - A termination handler that throws is logged and does not fail the future, because the task is complete.
 - An answer that says the job is gone ends the task with `delete` and fails the future.
 - Every other exception leaves the task open and its lock with this application instance, so that the application can try again. One answer needs a look: the
-  engine answers `500` also when it has carried the command out and a later step failed (gap 25). So the adapter reads the job after a `500`, for two seconds at most. Has it ended, then
-  so does the task, and the exception says so.
+  engine answers `500` also when it has carried the command out and a later step failed (gap 25). So the adapter reads the job after a `500`, and again for two seconds while it has not ended (a read that has begun lasts up to the request timeout). Has it ended, then
+  so does the task, and the exception says so. Whether an error ended it is asked as decision 14 says.
 - A command for a task that is not open here is sent all the same, and nobody is told of its end. Another application instance may have got the task, or this one before it was
   started again. The engine accepts a completion from anybody, also a late one of a delivery that is over. The adapter cannot prevent that across application instances, so handlers must be safe to
   repeat (gap 15).
@@ -637,11 +661,14 @@ The termination handler of the application runs on a thread of its own when the 
 **While a command is under way, it decides.** The engine may have carried it out already and only the answer is missing. A handler that throws after it sent a command without waiting for
 it does not fail its task at once: the task fails when the command did not end it. No thread waits for that. The lock keeper goes on extending the lock, since the repetitions of the command end with
 it, and ends nothing meanwhile: a job it finds completed, or a lock that was given back, is then the work of that command.
+The same holds when the failure of the handler was sent first, and when the next delivery arrives: the end is told with `complete` as soon as a command was accepted, and with `delete` when the
+last one was refused. So the future of a command waits for the termination handler in these cases too.
 
 **A lock that is lost** is an extension answered `409`, and it has two causes that look the same. Either somebody else has the job, or the stream broke: then the engine gave up every lock at once, and
 the job comes again when the stream is back, after a second at best and thirty or more at worst. The plan ended the task at the first `409`. That would end it just before the repeat arrives, and the handler would be
 called a second time while its first work is still in hand. So the keeper stops extending and leaves the delivery open for a repeat, for as long as the stream is not connected and five seconds after that.
-The repeat arrived within 0.1 seconds after the stream was back. When none comes, the job is read once more, and the task ends with `complete` when it was completed and with `delete` otherwise. The
+The repeat arrived within 0.1 seconds after the stream was back. When none comes, the job is read once more, and the task ends with `complete` when it was completed and with `delete` otherwise, unless the
+repeat arrives during that read. The
 maximum of decision 9 ends it earlier. A completion is accepted all that time, when the job is still active.
 
 A delivery that was given up at the maximum is over and is not adopted: the job calls the handler again.
@@ -659,10 +686,10 @@ task would stop its job type, and after the maximum of decision 9 the engine wou
 So the adapter subscribes the type again with `service-tasks.max-active-jobs` plus the number of its open tasks whose handler has returned, and lowers the number when they end. The configured number then limits
 the jobs that run or wait for a thread. The locks already held stay valid. Changes are collected for a tenth of a second, so that a burst of tasks does not send a subscription each.
 
-**A task may end here before its lock ends at the engine,** and holds its slot until then: one that was given up at the maximum, one whose job was terminated or failed by somebody else, and one whose failure
-or hand-back the engine did not take. The cap counts such a job until a second after the end of its lock, or new tasks would wait for it.
+**A task may end here before its lock ends at the engine,** and holds its slot until then: one that was given up at the maximum, one whose job was terminated or failed by somebody else, one whose failure
+or hand-back the engine did not take, and one whose command was answered `500` though its job has ended. The cap counts such a job until a second after the end of its lock, or new tasks would wait for it.
 
 The Camunda client frees a job's slot when its handler returns, so an application moved from Camunda 8 is used to this. The VanillaBP adapter does the same (its decision 37). The price is that one application
 instance can collect many open tasks. The engine lowers a cap above its own maximum, 1000 by default, without saying so; the adapter warns once when it asks for more.
 
-`JobLockKeeperTest` and `ServiceTaskLockIT` hold this.
+`JobLockKeeperTest`, `ServiceTaskLockIT` and `ServiceTaskFailureIT` hold this.

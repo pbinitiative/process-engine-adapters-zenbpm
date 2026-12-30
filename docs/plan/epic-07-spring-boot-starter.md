@@ -54,7 +54,8 @@ properties.
 
 **Note from E04, 2026-12-30.** What the service tasks consist of, and what has to be shared:
 
-- `ServiceTaskDeliveryConfiguration` holds the properties `service-tasks.*`, with the defaults of architecture 01, section 7, and refuses what cannot work.
+- `ServiceTaskDeliveryConfiguration` holds the properties `service-tasks.*`, with the defaults of architecture 01, section 7, and refuses what cannot work, also a time longer than a year. The lock time should be several times the
+  request timeout (decision 9).
 - One `OpenDeliveries` goes to both `SubscribingServiceTaskDelivery` and `ZenBpmServiceTaskCompletionApiImpl`. With two, no completion would end a task. The same `retry-timeout-in-seconds` goes to both as well.
 - `SubscribingServiceTaskDelivery` takes the stream unopened, the client id the stream was made with, `EngineCommands.calls`, and the repository. It is a `TaskSubscriptionListener`, and the list of those is what
   `ZenBpmTaskSubscriptionApiImpl` takes. It owns its handler pool and its timer.
@@ -86,7 +87,7 @@ properties.
 lost. So it comes last: after the handlers have finished and the commands in flight have been answered.
 
 **Note from E04, 2026-12-30.** `SubscribingServiceTaskDelivery.start()` and `close()` are what the binding calls; `close()` has the order of decision 30 and may be called twice. `start()` may be called once: the stream
-refuses a second `open`. The commands and the client end after `close()`.
+refuses a second `open`. The commands and the client end after `close()`. A delivery that is made anew with the same `OpenDeliveries` and repository gets every task that was open as a new one (decision 30).
 
 ### S7.2.2 Startup check and health
 

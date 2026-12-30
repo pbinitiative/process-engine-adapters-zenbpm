@@ -268,6 +268,33 @@ internal class JobLockKeeperTest {
     assertThat(tasks.all).hasSize(1)
   }
 
+  /** Later than expected, while the keeper reads the job for the last time. */
+  @Test
+  fun `a job that comes again during the last look at a lost lock is kept`() {
+    started()
+    val looking = CountDownLatch(1)
+    extended { if (it.token == 7L) throw lost() }
+    whenever(underTest.client.job(any())).doAnswer {
+      if (extensions.isNotEmpty() && underTest.openDeliveries[1]?.token == 7L) {
+        looking.countDown()
+        answer.await()
+      }
+      jobRef(1)
+    }
+    val tasks = open()
+    looking.await()
+
+    val log = logged {
+      underTest.push(job(1, token = 8))
+      answer.countDown()
+      eventually { extensions.count { it.token == 8L } == 3 }
+    }
+
+    assertThat(tasks.ended).isEmpty()
+    assertThat(tasks.all).hasSize(1)
+    assertThat(log).doesNotContain("PROCESS-ENGINE-ZENBPM-126")
+  }
+
   @Test
   fun `the maximum ends a task whose lock is lost as well, and a repeat after that is a new delivery`() {
     started(maxLockTime = Duration.ofSeconds(2))

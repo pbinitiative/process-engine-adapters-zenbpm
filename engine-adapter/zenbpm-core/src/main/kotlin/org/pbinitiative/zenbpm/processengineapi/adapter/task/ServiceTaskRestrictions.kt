@@ -34,7 +34,8 @@ internal fun workerLockDuration(restrictions: Map<String, String>): Duration? =
     requireNotNull(milliseconds) {
       "The restriction '${CommonRestrictions.WORKER_LOCK_DURATION_IN_MILLISECONDS}' has to be a positive number of milliseconds, and is '$value'."
     }
-    minOf(Duration.ofMillis(milliseconds), LONGEST_LOCK)
+    minOf(Duration.ofMillis(milliseconds), LONGEST_TIME)
   }
 
-private val LONGEST_LOCK = Duration.ofDays(365)
+/** No time that a delivery counts with is longer. */
+internal val LONGEST_TIME: Duration = Duration.ofDays(365)

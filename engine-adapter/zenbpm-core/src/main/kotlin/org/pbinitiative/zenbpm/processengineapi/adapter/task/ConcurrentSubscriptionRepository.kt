@@ -21,7 +21,8 @@ class ConcurrentSubscriptionRepository : SubscriptionRepository {
   private val active = ConcurrentHashMap<String, TaskSubscriptionHandle>()
 
   /** The subscriptions of this moment, the oldest first. What comes or goes later does not change the list. */
-  override fun getTaskSubscriptions(): List<TaskSubscriptionHandle> = subscriptions.toList()
+  // Copied in one step. The `toList` of Kotlin asks for the size first and for the only element after that, which may be gone by then.
+  override fun getTaskSubscriptions(): List<TaskSubscriptionHandle> = ArrayList(subscriptions)
 
   /** Adds a subscription, also when an equal one is there: each is ended on its own. */
   override fun createTaskSubscription(subscription: TaskSubscriptionHandle) {

@@ -278,7 +278,7 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | `404` on a read | none: `null` | |
 | `404` or `409` on setting variables, deploying or evaluating; `409` on deleting a variable | permanent | fail the future at once. A `404` on setting variables can come from a node that lags behind (G23): for an instance started a moment ago the caller asks again. |
 | every other status, a proxy's `401`, `403`, `429` or redirect among them | permanent | fail the future at once |
-| `500` on completing or failing a job | permanent, but the job may have ended (G25) | read the job. Ended: the task ends, and the text of the exception says so. Otherwise the task stays open. The future fails in both cases. |
+| `500` on completing or failing a job | permanent, but the job may have ended (G25) | read the job. Ended: the task ends, and the text of the exception says so. A failure is sent once more then: only when the engine accepts it did it end the job (D14). Otherwise the task stays open. The future fails in every case. |
 | `404` on a job; `409` on completing | the job is gone | call the termination handler with `delete`, fail the future. Completing a job that is already completed is answered `201`, not `409`. |
 | `409` on failing a job | the job is gone, or the delivery was superseded | read the job. Ended: as above. Still active: another delivery is the current one, and nothing ends. A failure that a repeat overtook is sent again with the token of the repeat (D40). |
 | `409` on extend-lock | the lock of this delivery is lost | stop extending, and wait for the job to come again while the stream is away and five seconds longer. Then terminate that delivery with `delete`. A later completion is still sent, since the engine accepts it (D40). |
@@ -288,7 +288,7 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success (D20) |
 | `201` on a message without an outcome | not consumed | D25, D38 |
 | stream broken | | reconnect after 1 s, doubling to 30 s, with jitter; re-send every subscription. The engine drops the locks at once and hands the open jobs out again, to this application instance or another. |
-| a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete` and deliver the second (D40). |
+| a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete`, or as the answer to a command says that is under way for it, and then deliver the second (D40). |
 
 A handler must expect to see a task more than once (G15).
 

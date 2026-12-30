@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.TaskInformation
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import java.util.concurrent.ConcurrentHashMap
@@ -32,7 +33,7 @@ class OpenDeliveries {
       adopted = current?.adopt(job, lock) == true
       if (adopted) current else create(current).also { before = current }
     }
-    before?.endBySuccessor()?.let { concludeInBackground(it) }
+    before?.end(TaskInformation.DELETE)?.let { concludeInBackground(it) }
     return Received(checkNotNull(delivery), adopted)
   }
 
@@ -44,11 +45,16 @@ class OpenDeliveries {
     } catch (e: Throwable) {
       logger.error(e) { "PROCESS-ENGINE-ZENBPM-104: The termination handler of the service task ${delivery.taskId} failed. The task has ended all the same." }
     } finally {
-      // Only now, so that a next delivery of the task finds this one, and waits for it.
-      deliveries.remove(delivery.key, delivery)
-      delivery.previous.thenRun { delivery.over.complete(Unit) }
+      // Only now, so that a next delivery of the task finds this one, and waits for it. One whose handler was never called may end before the one it waits for.
+      delivery.previous.thenRun {
+        deliveries.remove(delivery.key, delivery)
+        delivery.over.complete(Unit)
+      }
     }
   }
+
+  /** The delivery of tasks has stopped: nobody is told how the open tasks end, and the next delivery of each is a new one. */
+  internal fun forget() = deliveries.values.forEach { it.forget() }
 
   /** As [conclude], for a caller whose thread must not wait for the application. */
   internal fun concludeInBackground(ending: Ending) {

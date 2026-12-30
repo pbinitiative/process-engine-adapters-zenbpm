@@ -94,15 +94,17 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     stopping = true
     subscriptions.close()
     handlers.shutdown()
-    if (!handlers.finishWithin(configuration.shutdownGrace)) {
+    val running = if (handlers.finishWithin(configuration.shutdownGrace)) 0 else handlers.activeCount
+    if (running > 0) {
       logger.warn {
-        "PROCESS-ENGINE-ZENBPM-105: ${handlers.activeCount} handlers of service tasks still run ${configuration.shutdownGrace} after the delivery was stopped. " +
+        "PROCESS-ENGINE-ZENBPM-105: $running handlers of service tasks still run ${configuration.shutdownGrace} after the delivery was stopped. " +
           "Their tasks are delivered again, to another application instance or after the next start."
       }
     }
     // Before the stream, whose end makes the engine give up every lock.
     timer.stop()
     stream.close()
+    openDeliveries.forget()
   }
 
   // On the thread of the stream, which must not wait.
@@ -115,6 +117,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     }
     val delivery = received.delivery
     lockKeeper.keep(delivery)
+    // It arrived while the delivery was stopped, and may have missed that the open ones were forgotten.
+    if (stopping && !received.adopted) delivery.forget()
     if (!received.adopted) delivery.previous.thenRun { handlers.execute { handle(job, delivery) } }
   }
 
@@ -131,23 +135,20 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   private fun handle(job: WaitingJobRef, delivery: OpenDelivery) {
     if (stopping || !delivery.isOpen) return
-    val (subscription, information) = try {
-      match(job) ?: return unmatched(job, delivery)
-    } catch (e: Exception) {
-      logger.warn { "PROCESS-ENGINE-ZENBPM-115: The service task ${job.key} of type '${job.type}' cannot be delivered now, because its process instance could not be read: ${e.message}" }
+    // An Error is caught as well: it would leave a job behind that is kept locked and that nobody works on.
+    val (task, payload) = try {
+      prepare(job) ?: return unmatched(job, delivery)
+    } catch (e: UnreadableVariables) {
+      return unreadable(delivery, e.cause)
+    } catch (e: Throwable) {
+      logger.warn { "PROCESS-ENGINE-ZENBPM-115: The service task ${job.key} of type '${job.type}' cannot be delivered now, because its process instance could not be read: ${e.message ?: e}" }
       return handBack(job, delivery, "The application '$clientId' could not read the process instance of this job.")
     }
-    val payload = try {
-      job.inputVariables.filterBySubscription(subscription)
-    } catch (e: Exception) {
-      // Nobody could work on it, so it has to end as an incident somebody sees, and not to come back forever.
-      return threw(delivery, e)
-    }
-    val task = DeliveredTask(subscription, information)
-    if (!delivery.begin(task)) return
+    // The reads may have taken a while.
+    if (stopping || !delivery.begin(task)) return
     logger.debug { "PROCESS-ENGINE-ZENBPM-106: Delivering the service task ${delivery.taskId} of type '${delivery.type}'." }
     try {
-      subscription.action.accept(task.information.withReason(TaskInformation.CREATE), payload)
+      task.subscription.action.accept(task.information.withReason(TaskInformation.CREATE), payload)
     } catch (e: Throwable) {
       threw(delivery, e)
     } finally {
@@ -155,8 +156,27 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     }
   }
 
-  /** The oldest subscription that accepts the job, and what its handler learns of the task. */
-  private fun match(job: WaitingJobRef): Pair<TaskSubscriptionHandle, TaskInformation>? {
+  private class UnreadableVariables(override val cause: Throwable) : RuntimeException(cause)
+
+  /**
+   * What the oldest subscription that accepts the job gets, or `null` when there is none. That is asked again after every read, because somebody
+   * may have unsubscribed meanwhile: no handler is called after the end of its subscription, and no failure spends a retry then.
+   */
+  private fun prepare(job: WaitingJobRef): Pair<DeliveredTask, Map<String, Any?>>? {
+    val information = describe(job) ?: return null
+    subscriptionFor(job, information) ?: return null
+    val variables = try {
+      job.inputVariables
+    } catch (e: Throwable) {
+      subscriptionFor(job, information) ?: return null
+      throw UnreadableVariables(e)
+    }
+    val subscription = subscriptionFor(job, information) ?: return null
+    return DeliveredTask(subscription, information) to variables.filterBySubscription(subscription)
+  }
+
+  /** What a handler learns of the task, or `null` when its type and element tell already that nobody here wants it. */
+  private fun describe(job: WaitingJobRef): TaskInformation? {
     if (job.isUserTask) {
       if (userTaskTypes.add(job.type)) {
         logger.warn {
@@ -170,10 +190,10 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     val candidates = subscriptionsFor(job)
     if (candidates.isEmpty()) return null
     val elementInstanceKey = if (candidates.any { ELEMENT_INSTANCE.any(it.restrictions::containsKey) }) enricher.elementInstanceKey(job) else null
-    val information = job.toTaskInformation(enricher.owningInstance(job.processInstanceKey), elementInstanceKey)
-    // Asked again, because somebody may have unsubscribed during the reads.
-    return subscriptionsFor(job).firstOrNull { it.accepts(information) }?.let { it to information }
+    return job.toTaskInformation(enricher.owningInstance(job.processInstanceKey), elementInstanceKey)
   }
+
+  private fun subscriptionFor(job: WaitingJobRef, information: TaskInformation) = subscriptionsFor(job).firstOrNull { it.accepts(information) }
 
   private fun subscriptionsFor(job: WaitingJobRef) = subscriptionRepository.getTaskSubscriptions().filter {
     it.taskType == TaskType.EXTERNAL && it.taskDescriptionKey == job.type && it.restrictions[CommonRestrictions.ACTIVITY_ID] in setOf(null, job.elementId)
@@ -201,7 +221,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     if (stopping) return
     val pause = unmatchedPause(job.attempt, configuration.unmatchedMaxBackoff)
     logger.debug { "PROCESS-ENGINE-ZENBPM-108: The job ${job.key} of type '${job.type}' goes back to the engine for $pause: $reason" }
-    val failure = delivery.named(JobFailure(reason, retries = job.retries, retryBackoff = pause))
+    // A model may give none, and a failure that leaves none is an incident. With one left, the first real failure is one all the same.
+    val failure = delivery.named(JobFailure(reason, retries = maxOf(1, job.retries), retryBackoff = pause))
     inBackground("hand-back") {
       try {
         calls.call(delivery::lockEnd) { failJob(delivery.key, failure) }
@@ -211,6 +232,14 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
         delivery.lockRemained()
         logger.warn { "PROCESS-ENGINE-ZENBPM-111: The job ${job.key} of type '${job.type}' could not go back to the engine. Its lock lapses at ${delivery.lockEnd}: ${e.message}" }
       }
+    }
+  }
+
+  /** Nobody could work on the job, so it has to end as an incident somebody sees, and not to come back forever. */
+  private fun unreadable(delivery: OpenDelivery, cause: Throwable) {
+    if (stopping || delivery.handlerThrew(cause) == Consequence.NONE) return
+    logger.error(cause) {
+      "PROCESS-ENGINE-ZENBPM-131: The variables of the service task ${delivery.taskId} of type '${delivery.type}' cannot be read. No handler was called, and the task fails."
     }
   }
 

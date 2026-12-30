@@ -107,13 +107,14 @@ internal class JobLockKeeper(
     if (delivery.token != token) return keep(delivery)
     if (untilMaximumOf(delivery) <= Duration.ZERO && givenUp(delivery)) return
     val since = if (streamIsConnected()) connectedSince ?: Instant.now() else null
-    if (since != null && since + REPEAT_COMES < Instant.now() && lostForGood(delivery)) return
+    if (since != null && since + REPEAT_COMES < Instant.now() && lostForGood(delivery, token)) return
     delivery.nextRound(timer.later(REPEAT_PAUSE) { inBackground("lock") { lost(delivery, token, since) } })
   }
 
-  private fun lostForGood(delivery: OpenDelivery): Boolean {
+  /** `false` when a command decides, or when the job came again while it was read. */
+  private fun lostForGood(delivery: OpenDelivery, token: Long): Boolean {
     val completed = state(delivery) == JobState.COMPLETED
-    val ending = delivery.endUnlessCommanded(if (completed) TaskInformation.COMPLETE else TaskInformation.DELETE) ?: return false
+    val ending = delivery.endUnlessCommandedOrRenewed(if (completed) TaskInformation.COMPLETE else TaskInformation.DELETE, token) ?: return false
     logger.warn { "PROCESS-ENGINE-ZENBPM-126: The lock of the service task ${delivery.taskId} of type '${delivery.type}' is lost, and the job did not come again. Somebody else has it." }
     openDeliveries.conclude(ending)
     return true

@@ -15,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
@@ -143,6 +144,21 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     }
   }
 
+  /** The engine releases the lock only when it has accepted or refused a command. */
+  @Test
+  fun `a task that ended behind an answer 500 holds its slot`() {
+    whenever(client.completeJob(any(), any())).doThrow(ZenBpmException.Permanent("the next step failed", "POST", "/", 500))
+    whenever(client.job(1)).doReturn(jobRef(1, JobState.COMPLETED))
+    val tasks = delivered()
+    eventually { underTest.told.last().endsWith(" 33") }
+
+    api.completeTask(CompleteTaskCmd("1")).failure()
+
+    assertThat(tasks.ended).hasSize(1)
+    Thread.sleep(500)
+    assertThat(underTest.told.last()).endsWith(" 33")
+  }
+
   @Test
   fun `after an answer 500 a job that cannot be read leaves the task open`() {
     whenever(client.completeJob(any(), any())).doThrow(ZenBpmException.Permanent("no", "POST", "/", 500))
@@ -222,20 +238,52 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     assertThat(underTest.failures.single().second.message).isEqualTo("Unknown error")
   }
 
+  /** The engine answers the repeat of a failure it has recorded for this delivery as accepted. */
   @ParameterizedTest
   @EnumSource(JobState::class)
-  fun `an error answered 500 has ended the task when its job has ended`(state: JobState) {
-    whenever(client.failJob(any(), any())).doThrow(ZenBpmException.Permanent("the next step failed", "POST", "/", 500))
+  fun `an error answered 500 has ended the task when its job has ended and the engine knows the error`(state: JobState) {
+    doThrow(ZenBpmException.Permanent("the next step failed", "POST", "/", 500)).doNothing().whenever(client).failJob(any(), any())
     whenever(client.job(1)).doReturn(jobRef(1, state))
     val tasks = delivered()
 
     val failure = api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).failure()
 
-    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java)
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("the next step failed")
     when (state) {
-      JobState.ACTIVE, JobState.UNKNOWN -> assertThat(tasks.ended).isEmpty()
+      JobState.ACTIVE, JobState.UNKNOWN -> assertThat(tasks.ended).isEmpty().also { verify(client, times(1)).failJob(any(), any()) }
       else -> assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE).also { assertThat(failure).hasMessageContaining("as it was asked for") }
     }
+  }
+
+  /** The instance was cancelled meanwhile, and the error never reached the job. */
+  @ParameterizedTest
+  @CsvSource("TERMINATED, 409, delete", "TERMINATED, 500, delete", "FAILED, 409, delete", "COMPLETED, 409, complete")
+  fun `an error answered 500 that the engine does not know did not end the task`(state: JobState, repeated: Int, reason: String) {
+    doThrow(ZenBpmException.Permanent("too large", "POST", "/", 500))
+      .doThrow(if (repeated == 409) gone() else ZenBpmException.Permanent("too large", "POST", "/", 500))
+      .whenever(client).failJob(any(), any())
+    whenever(client.job(1)).doReturn(jobRef(1, state))
+    val tasks = delivered()
+    eventually { underTest.told.last().endsWith(" 33") }
+
+    val failure = api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).failure()
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("too large").message().doesNotContain("as it was asked for")
+    assertThat(tasks.ended.single().reason).isEqualTo(reason)
+    // A refusal frees the lock of a job that has ended, and nothing else does.
+    Thread.sleep(500)
+    assertThat(underTest.told.last()).endsWith(if (repeated == 409) " 32" else " 33")
+  }
+
+  /** Without the name of a delivery the engine cannot tell a repeat from a second failure. */
+  @Test
+  fun `an error answered 500 is not sent again for a task that is not open here`() {
+    whenever(client.failJob(any(), any())).doThrow(ZenBpmException.Permanent("the next step failed", "POST", "/", 500))
+    whenever(client.job(1)).doReturn(jobRef(1, JobState.TERMINATED))
+
+    assertThat(api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)).failure()).hasMessageContaining("The task has ended")
+
+    verify(client, times(1)).failJob(any(), any())
   }
 
   @Test
@@ -338,25 +386,92 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
   }
 
-  /** Without a pause the engine may push the next attempt before it has answered the failure. */
+  /** The stream is back a moment later than the answer. */
   @Test
-  fun `the next attempt overtakes the answer to a failure, and is left alone by it`() {
+  fun `a failure is sent again as well when the task is renewed only after the refusal`() {
     whenever(client.failJob(any(), any())).doAnswer {
-      underTest.push(job(1, attempt = 2, retries = 2, token = 2))
-      answer.await()
+      val failure = it.getArgument<JobFailure>(1)
+      if (failure.deliveryToken == 1L) throw gone()
+      underTest.failures += 1L to failure
+    }
+    val reads = AtomicInteger()
+    whenever(client.job(1)).doAnswer {
+      if (reads.incrementAndGet() == 1) underTest.push(job(1, token = 2))
+      jobRef(1)
     }
     val tasks = delivered()
 
-    val future = api.failTask(FailTaskCmd("1", "a", null))
-    val next = tasks.await(2)
+    api.failTask(FailTaskCmd("1", "a", null)).within()
 
-    assertThat(next.information.meta["retries"]).isEqualTo("2")
+    assertThat(underTest.failures.single().second.deliveryToken).isEqualTo(2)
+    // Nothing is waited for once the repeat is there.
+    assertThat(reads.get()).isEqualTo(1)
+    assertThat(tasks.all).hasSize(1)
     assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+  }
+
+  @Test
+  fun `a refused failure whose job cannot be read says so, and leaves the task open`() {
+    whenever(client.failJob(any(), any())).doThrow(gone())
+    whenever(client.job(1)).doThrow(unavailable())
+    val tasks = delivered()
+
+    assertThat(api.failTask(FailTaskCmd("1", "a", null)).failure()).isInstanceOf(ZenBpmException.Gone::class.java).message().doesNotContain("still active")
+
+    assertThat(tasks.ended).isEmpty()
+  }
+
+  /** Without a pause the engine may push the next attempt before it has answered the failure. */
+  @ParameterizedTest
+  @CsvSource("true, complete", "false, delete")
+  fun `the next attempt overtakes the answer to a failure, and that answer decides how the attempt before it ended`(accepted: Boolean, reason: String) {
+    val pushed = CountDownLatch(1)
+    whenever(client.failJob(any(), any())).doAnswer {
+      underTest.push(job(1, attempt = 2, retries = 2, token = 2))
+      pushed.countDown()
+      answer.await()
+      // Somebody else failed the job.
+      if (!accepted) throw gone()
+    }
+    whenever(client.job(1)).doReturn(jobRef(1))
+    val tasks = delivered()
+
+    val future = api.failTask(FailTaskCmd("1", "a", null))
+    pushed.await()
+    Thread.sleep(200)
+    assertThat(tasks.ended).isEmpty()
+    assertThat(tasks.all).hasSize(1)
     answer.countDown()
-    future.within()
+
+    if (accepted) future.within() else assertThat(future.failure()).isInstanceOf(ZenBpmException.Gone::class.java)
+    assertThat(tasks.ended.single().reason).isEqualTo(reason)
+    assertThat(tasks.await(2).information.meta["retries"]).isEqualTo("2")
     assertThat(tasks.ended).hasSize(1)
     assertThat(underTest.openDeliveries[1]).isNotNull()
     assertThat(underTest.repository.getActiveSubscriptionForTask("1")).isNotNull()
+    verify(client, times(1)).failJob(any(), any())
+  }
+
+  @Test
+  fun `the future of a failure waits for the termination handler also when the next attempt came first`() {
+    whenever(client.failJob(any(), any())).doAnswer { underTest.push(job(1, attempt = 2, token = 2)) }
+    val terminating = CountDownLatch(1)
+    val handle = underTest.subscribe(Tasks()) as TaskSubscriptionHandle
+    underTest.repository.deleteTaskSubscription(handle)
+    underTest.repository.createTaskSubscription(handle.copy(termination = {
+      terminating.countDown()
+      answer.await()
+    }))
+    underTest.push(job(1))
+    eventually { underTest.repository.getActiveSubscriptionForTask("1") != null }
+
+    val future = api.failTask(FailTaskCmd("1", "a", null))
+    terminating.await()
+    Thread.sleep(200)
+
+    assertThat(future).isNotDone()
+    answer.countDown()
+    future.within()
   }
 
   // A handler and its own command
@@ -433,6 +548,34 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     Thread.sleep(200)
     assertThat(underTest.failures).hasSize(1)
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-117")
+  }
+
+  /** The failure of the handler is on its way first, and is refused because the completion was faster at the engine. */
+  @ParameterizedTest
+  @CsvSource("true, complete", "false, delete")
+  fun `a completion that is sent while the handler's failure is under way decides`(accepted: Boolean, reason: String) {
+    val (failing, refused) = List(2) { CountDownLatch(1) }
+    whenever(client.failJob(any(), any())).doAnswer {
+      failing.countDown()
+      refused.await()
+      throw gone()
+    }
+    whenever(client.completeJob(any(), any())).doAnswer {
+      answer.await()
+      if (!accepted) throw gone()
+    }
+    val tasks = delivered(Tasks { error("no") })
+    failing.await()
+
+    val future = api.completeTask(CompleteTaskCmd("1"))
+    refused.countDown()
+    Thread.sleep(200)
+    assertThat(tasks.ended).isEmpty()
+    answer.countDown()
+
+    if (accepted) future.within() else future.failure()
+    assertThat(tasks.ended.single().reason).isEqualTo(reason)
+    assertThat(underTest.openDeliveries[1]).isNull()
   }
 
   @Test

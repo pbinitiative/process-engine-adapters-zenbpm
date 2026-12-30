@@ -54,10 +54,13 @@ internal class OpenDelivery(
   private var holdsSlot = false
   private var task: DeliveredTask? = null
   private var ended = false
+  private var forgotten = false
 
   // Commands of the application whose answer has not come.
   private var commands = 0
-  private var failed = false
+
+  // The end of a delivery that was over while such a command was under way. The command tells the reason.
+  private var undecided: Ending? = null
 
   // What the handler threw, for as long as such a command may still end the task.
   private var thrown: Throwable? = null
@@ -80,7 +83,7 @@ internal class OpenDelivery(
    * work is still in hand. `false` when this delivery has ended or the engine counted a failure, so that the job has to be delivered anew.
    */
   fun adopt(repeat: WaitingJobRef, lock: JobLock): Boolean = state.withLock {
-    if (ended || repeat.attempt != attempt) return false
+    if (ended || forgotten || repeat.attempt != attempt) return false
     token = repeat.deliveryToken
     this.lock = lock
     true
@@ -88,7 +91,7 @@ internal class OpenDelivery(
 
   /** The handler is about to be called with [task]. `false` when the delivery ended before, and then it must not be. */
   fun begin(task: DeliveredTask): Boolean = state.withLock {
-    if (ended) return false
+    if (ended || forgotten) return false
     this.task = task
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true
@@ -117,23 +120,23 @@ internal class OpenDelivery(
   /**
    * The application sent a command for this task. Until [commandEnded] the command decides what becomes of the task: the engine may have carried it
    * out already.
-   *
-   * @param failsTheTask the engine may deliver the job again before the command is answered
    */
-  fun commandBegins(failsTheTask: Boolean = false) = state.withLock {
-    commands++
-    if (failsTheTask) failed = true
-  }
+  fun commandBegins(): Unit = state.withLock { commands++ }
 
-  /** The command was answered, or never ran. If it ended the task, that is done already. */
-  fun commandEnded() {
+  /**
+   * The command was answered, or never ran. If it ended the task, that is done already.
+   *
+   * @return the end of a delivery that was over before, when this was the last command that could have told another reason
+   */
+  fun commandEnded(): Ending? {
     val cause = state.withLock {
       commands--
-      if (ended || commands > 0) return
-      failed = false
+      if (commands > 0) return null
+      if (ended) return undecided.also { undecided = null }
       thrown.also { thrown = null }
     }
     cause?.let { fail(this, it) }
+    return null
   }
 
   /** The handler threw. The task fails now, or when a command that is under way did not end it, or not at all. */
@@ -153,29 +156,48 @@ internal class OpenDelivery(
   fun named(failure: JobFailure): JobFailure = state.withLock { failure.copy(clientId = clientId, deliveryToken = token) }
 
   /**
-   * Ends the delivery for the application.
+   * Ends the delivery for the application. While a command of the application is under way, its answer tells the reason, so the rest is left to
+   * [endByCommand] and [commandEnded].
    *
    * @param reason of the termination, as in [TaskInformation]
    * @param lockRemains whether the engine keeps the job locked until its lock lapses, and counts it for as long
    * @return what is left to do, for exactly one caller, and `null` for every other
    */
-  fun end(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { endNow(reason, lockRemains) }
+  fun end(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { endNow(reason, lockRemains)?.unlessCommanded() }
 
-  /** As [end], unless a command of the application is under way. Then that decides. */
+  /** As [end], for a command of the application, whose answer told how the task ended. */
+  fun endByCommand(reason: String, lockRemains: Boolean = false): Ending? = state.withLock {
+    val before = undecided
+    undecided = null
+    if (before != null) Ending(this, before.task, reason) else endNow(reason, lockRemains)
+  }
+
+  /** As [end], unless a command of the application is under way. Then the delivery goes on until that is answered. */
   fun endUnlessCommanded(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { if (commands > 0) null else endNow(reason, lockRemains) }
+
+  /** As [endUnlessCommanded], and also not when a repeat with another token than the [lost] one was adopted meanwhile. */
+  fun endUnlessCommandedOrRenewed(reason: String, lost: Long): Ending? = state.withLock { if (commands > 0 || lost != token) null else endNow(reason) }
 
   /** As [end], unless a repeat with another token than that of [failure] was adopted meanwhile. */
   fun endUnlessRenewed(reason: String, failure: JobFailure, lockRemains: Boolean): Ending? =
-    state.withLock { if (failure.deliveryToken == token) endNow(reason, lockRemains) else null }
+    state.withLock { if (failure.deliveryToken == token) endNow(reason, lockRemains)?.unlessCommanded() else null }
 
   /** Whether a repeat was adopted after [failure] was named. */
   fun wasRenewedSince(failure: JobFailure): Boolean = state.withLock { !ended && failure.deliveryToken != token }
 
+  /** Whether the delivery that [failure] names is over, or was renewed by a repeat. */
+  fun isPast(failure: JobFailure): Boolean = state.withLock { ended || failure.deliveryToken != token }
+
   /**
-   * Ends the delivery because the engine handed the job out anew. While the application fails the task that is what it asked for, and only the
-   * answer is still on its way.
+   * From now on nobody is told what becomes of the task, and no repeat renews it. A command of the application still finds the delivery, and
+   * names it: a failure without a name would count against whoever has the task by then.
    */
-  fun endBySuccessor(): Ending? = state.withLock { endNow(if (failed) TaskInformation.COMPLETE else TaskInformation.DELETE) }
+  fun forget(): Unit = state.withLock {
+    if (ended || forgotten) return
+    forgotten = true
+    round?.cancel(false)
+    task?.let { repository.deactivateSubscriptionForTask(taskId) }
+  }
 
   /** The engine kept the job of a delivery that ended here, because it did not take the call that was to give it back. */
   fun lockRemained() = slots.takeUntil(type, lockEnd)
@@ -186,9 +208,14 @@ internal class OpenDelivery(
     round?.cancel(false)
     if (holdsSlot) slots.release(type)
     if (lockRemains) slots.takeUntil(type, lock.end)
+    // Another delivery of the task may be the active one by now.
+    if (forgotten) return Ending(this, null, reason)
     task?.let { repository.deactivateSubscriptionForTask(taskId) }
     return Ending(this, task, reason)
   }
+
+  /** Nobody is told of a task whose handler was not called, so its end needs no reason. */
+  private fun Ending.unlessCommanded(): Ending? = if (commands > 0 && task != null) null.also { undecided = this } else this
 }
 
 /** What becomes of a task whose handler threw. */

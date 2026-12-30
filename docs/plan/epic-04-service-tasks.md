@@ -122,8 +122,8 @@ mutants: 30 killed at once; the guard of the shift in the pause was killed after
 
 **Notes of 2026-12-29** (decided by the Implementor)
 
-- *When the instance cannot be read or is not there,* the job goes back like an unmatched one, with a warning of its own (`PROCESS-ENGINE-ZENBPM-115`). The handler's thread waits for five seconds at
-  most and not for the thirty of a command. Decision 11.
+- *When the instance cannot be read or is not there,* the job goes back like an unmatched one, with a warning of its own (`PROCESS-ENGINE-ZENBPM-115`). No attempt begins later than five
+  seconds after the first, and not thirty as for a command. Decision 11.
 - *An unknown type of a row ends the walk.* Decision 12.
 - *The element is compared before anything is read,* so a job of somebody else's element costs no read.
 - *The subscriptions are looked up again after the reads,* since one may have ended meanwhile.
@@ -193,7 +193,7 @@ commands under way, after a test was added for it.
 - *The variables of an error* reach the process through the output mapping of the event, or all of them when it has none. The opposite of a completion; decision 14, and a note for the
   reference page in S11.1.1.
 - *A blank error code is refused by the call.* The engine would take it for a failure without a code.
-- *After an answer `500`* the job tells whether the error was taken (gap 25). The future fails, and the task ends with `complete`.
+- *After an answer `500`* the job tells whether the error was taken (gap 25). The future fails, and the task ends with `complete`. (Changed with the reviews: the job alone does not tell it.)
 - *The demo of milestone M2* is `ServiceTaskProcessIT`. It uses the interfaces of the API alone.
 
 **Evidence.** `ServiceTaskFailureIT` (5 tests, on the engine), `ServiceTaskProcessIT` (1), `ZenBpmServiceTaskCompletionApiImplTest` (8 more). Gap 25 is measured for the BPMN error. 6 mutants, all killed.
@@ -293,3 +293,45 @@ else ended.
 **Evidence.** `ServiceTaskRepeatIT` (3 tests, on the engine; one restarts an engine of its own behind two relays, and gives the commands their engine back before the stream, so that an extension is refused before the
 repeat), `JobLockKeeperTest` (4 more), and from the stories before `ZenBpmServiceTaskCompletionApiImplTest` ("the next attempt overtakes the answer to a failure, and is left alone by it") for the late
 answer. Gap 15 is measured for the adapter. 12 mutants, all killed.
+
+## Answers to the reviews of E04, 2026-12-30
+
+Three reviews of the head `bf481c8`, no Blocker. Twenty findings, all valid; one is answered with a limit in the decisions, and one in part.
+
+Around the end of a task:
+
+- *A repeat that arrived while the lock keeper read the job for the last time was ended with `delete`.* The keeper ends a lost delivery only while its token is still the lost one (`JobLockKeeperTest`).
+- *A failure refused a moment before its repeat arrived was not sent again,* as decision 40 promises. It is, as soon as the repeat is there.
+- *When the next attempt overtook the answer to a failure, the reason was a guess,* and the future could be done before the termination handler. Now the answer decides, for every command that is under
+  way, and the next handler waits for it. The same holds for a completion that is sent while the failure of the handler is under way; that task ended with `delete` although the completion was accepted.
+- *A delivery that ended before its handler was called let the next one overtake the end of the one before.* It is kept until that end is over.
+- *A `500` and a job that has ended do not prove that the error ended it.* With the instance cancelled and a payload of 5 MiB the task ended with `complete`. The failure is sent once more, and the
+  engine tells by its token whether it knows it. Decision 14.
+- *After such a `500` the engine kept the lock, and the cap did not count it.* That second call frees it; where it does not, and for a completion, the cap counts the lock. Decision 42. With a cap of one and a lock of twenty
+  seconds the next task arrived after 0.2 seconds; a reviewer had measured 20.
+
+Around the start of a handler and the stop:
+
+- *Reading the only subscription could fail while it was removed.* Kotlin's `toList` copies a list of one in two steps. The repository copies in one.
+- *A handler could be called after its subscription or the delivery had ended,* when its variables took long to read. Both are looked at again after that. Decision 30.
+- *An `Error` before the handler was called left the job locked for an hour.* It is caught like an exception.
+- *A job without retries became an incident when nobody accepted it.* It goes back with one. Decision 10.
+- *The end of the delivery did not forget the open tasks,* as decision 30 says. It does, except that a late command still names its delivery.
+- *A lock time or a grace beyond the range of a date* made every job fail. More than a year is refused.
+
+Texts and tests:
+
+- *Messages:* unreadable variables have one of their own (`131`), the stop warns only of handlers that run, and a refused failure does not claim that the job is active when nobody could read it.
+- *Two engine tests did not fail without the counted slots, and the one of the outage not without an extension.* They measure the time with longer locks now, and compare the delivery tokens.
+- *An unsubscription alone keeps the locks* has an engine test, and decisions 16 and 30 name theirs. Gap 33 named the wrong function.
+- *"Five seconds at most"* is the time in which another attempt may begin. Decisions 11 and 40 say so. A budget over all reads of a job was not built: only an engine that takes the call and does not answer
+  makes the difference, and the wait is limited by the request timeout.
+- *A read of the job that hangs delays the extension of its lock.* Left as it is: decision 9 says that a lock should last several times the request timeout.
+
+Not followed: that a handler be admitted in one step with the end of its subscription. The look is made right before the call, and a thread that pauses between the two cannot be told from one that pauses at the first line of the
+handler.
+
+29 mutants of the fixes: 28 killed, two of them after tests were added. The last one showed a check that changed nothing, and it was removed.
+
+`TZ=Etc/UTC ./mvnw clean verify` on JDK 21 (eight projects): green, 268 unit tests and 81 engine tests in `zenbpm-core`, 221 and 64 in
+`zenbpm-client`, 28 and 8 in `zenbpm-test-container`, 77 in `adapter-testing`, none skipped.

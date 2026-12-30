@@ -6,6 +6,8 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
+import dev.bpmcrafters.processengineapi.task.FailTaskCmd
 import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import dev.bpmcrafters.processengineapi.task.TaskTerminationHandler
@@ -20,6 +22,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
@@ -322,13 +325,62 @@ internal class SubscribingServiceTaskDeliveryTest {
 
     underTest.push(job(1, elementId = "other", variables = unreadable))
     assertThat(underTest.awaitFailure().retries).isEqualTo(3)
-    underTest.push(job(2, variables = unreadable))
+    val log = logged {
+      underTest.push(job(2, variables = unreadable))
+      underTest.awaitFailure(2)
+    }
 
+    // Nobody shall look for the fault in the handler.
+    assertThat(log).contains("PROCESS-ENGINE-ZENBPM-131").doesNotContain("PROCESS-ENGINE-ZENBPM-113")
     assertThat(underTest.awaitFailure(2).retries).isNull()
     assertThat(underTest.failures[1].second.message).contains("The variables cannot be read.")
     eventually { underTest.openDeliveries[2] == null }
     assertThat(tasks.all).isEmpty()
     assertThat(tasks.ended).isEmpty()
+  }
+
+  /** Nobody would work on the job otherwise, while its lock is kept for an hour. */
+  @Test
+  fun `an Error before the handler is called leaves no job behind`() {
+    whenever(underTest.client.instance(2)).doAnswer { throw StackOverflowError() }
+    val tasks = Tasks()
+    underTest.start().subscribe(tasks)
+
+    underTest.push(job(1) { throw NoClassDefFoundError("missing") })
+    assertThat(underTest.awaitFailure()).isEqualTo(JobFailure("java.lang.NoClassDefFoundError: missing", clientId = CLIENT_ID, deliveryToken = 1))
+    underTest.push(job(2, instance = 2))
+
+    assertThat(underTest.awaitFailure(2).retries).isEqualTo(3)
+    eventually { underTest.openDeliveries[1] == null && underTest.openDeliveries[2] == null }
+    assertThat(tasks.all).isEmpty()
+  }
+
+  /** The caller of the end may believe that no handler is called after it. */
+  @ParameterizedTest
+  @CsvSource("true, true", "true, false", "false, true", "false, false")
+  fun `a handler is not called when its subscription or the delivery ended while the variables were read`(readable: Boolean, unsubscribed: Boolean) {
+    configured(shutdownGrace = Duration.ZERO).start()
+    val tasks = Tasks()
+    val subscription = underTest.subscribe(tasks)
+    val reading = CountDownLatch(1)
+    underTest.push(job(1) {
+      reading.countDown()
+      release.await()
+      if (readable) emptyMap() else error("unreadable")
+    })
+    reading.await()
+
+    if (unsubscribed) underTest.unsubscribe(subscription) else underTest.delivery.close()
+    release.countDown()
+
+    if (unsubscribed) {
+      // It goes back, and spends no retry.
+      assertThat(underTest.awaitFailure().retries).isEqualTo(3)
+    } else {
+      Thread.sleep(200)
+      assertThat(underTest.failures).isEmpty()
+    }
+    assertThat(tasks.all).isEmpty()
   }
 
   @Test
@@ -400,6 +452,32 @@ internal class SubscribingServiceTaskDeliveryTest {
   }
 
   @Test
+  fun `a handler waits for the end of an earlier delivery also when one between them ended before its handler was called`() {
+    val terminating = CountDownLatch(1)
+    val tasks = Tasks()
+    // The keeper gives the second delivery up while it waits for the end of the first.
+    underTest = DeliveryUnderTest(ServiceTaskDeliveryConfiguration(lockTime = Duration.ofSeconds(1), maxLockTime = Duration.ofSeconds(1))).start()
+    val handle = underTest.subscribe(tasks) as TaskSubscriptionHandle
+    underTest.repository.deleteTaskSubscription(handle)
+    underTest.repository.createTaskSubscription(handle.copy(termination = {
+      terminating.countDown()
+      release.await()
+    }))
+    underTest.push(job(1, attempt = 1))
+    tasks.await()
+    underTest.push(job(1, attempt = 2, retries = 2, token = 2))
+    terminating.await()
+    eventually { underTest.openDeliveries[1] == null }
+
+    underTest.push(job(1, attempt = 2, retries = 1, token = 3))
+    Thread.sleep(300)
+
+    assertThat(tasks.all).hasSize(1)
+    release.countDown()
+    assertThat(tasks.await(2).information.meta["retries"]).isEqualTo("1")
+  }
+
+  @Test
   fun `a delivery that was superseded while it waited for a thread does not reach the handler`() {
     configured(handlerThreads = 1).start()
     val tasks = Tasks { if (it.taskId == "1") release.await() }
@@ -456,6 +534,16 @@ internal class SubscribingServiceTaskDeliveryTest {
 
     tasks.await()
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-111").contains("PROCESS-ENGINE-ZENBPM-109")
+  }
+
+  /** A failure that leaves none is an incident, and the job belongs to somebody else. */
+  @Test
+  fun `a job that has no retries goes back with one`() {
+    underTest.start().subscribe(Tasks(), mapOf(CommonRestrictions.ACTIVITY_ID to "other"))
+
+    underTest.push(job(1, retries = 0))
+
+    assertThat(underTest.awaitFailure().retries).isEqualTo(1)
   }
 
   /** The same pause for all would let the engine give each of them to the same wrong application again. */
@@ -532,6 +620,69 @@ internal class SubscribingServiceTaskDeliveryTest {
   }
 
   @Test
+  fun `the end forgets the tasks that are open, and a command for one still names its delivery`() {
+    val tasks = Tasks()
+    underTest.start().subscribe(tasks)
+    (1L..2L).forEach { underTest.push(job(it, token = 7)) }
+    tasks.await(2)
+
+    val log = logged { underTest.delivery.close() }
+
+    assertThat(underTest.repository.getDeliveredTaskIds(TaskType.EXTERNAL)).isEmpty()
+    underTest.completion.completeTask(CompleteTaskCmd("1")).get()
+    // Without the token it would count against whoever has the task now.
+    underTest.completion.failTask(FailTaskCmd("2", "late", null)).get()
+    assertThat(underTest.failures.single().second.deliveryToken).isEqualTo(7)
+    assertThat(tasks.ended).isEmpty()
+    assertThat(log).doesNotContain("PROCESS-ENGINE-ZENBPM-105")
+  }
+
+  @Test
+  fun `a handler is not called when the end began while the variables were read, also within the grace`() {
+    configured(handlerThreads = 1).start()
+    val tasks = Tasks()
+    underTest.subscribe(tasks)
+    val reading = CountDownLatch(1)
+    underTest.push(job(1) {
+      reading.countDown()
+      release.await()
+      emptyMap()
+    })
+    reading.await()
+
+    val closing = thread { underTest.delivery.close() }
+    eventually { "unsubscribe charge" in underTest.told }
+    release.countDown()
+    closing.join()
+
+    assertThat(tasks.all).isEmpty()
+    assertThat(underTest.failures).isEmpty()
+  }
+
+  /** It passed the first look at the end, and the open tasks were forgotten before it was one of them. */
+  @Test
+  fun `a job that arrives just when the delivery ends is forgotten as well`() {
+    underTest.start().subscribe(Tasks())
+    val job = spy(job(1))
+    doAnswer {
+      underTest.delivery.close()
+      Instant.now().plusSeconds(300)
+    }.whenever(job).lockUntil
+
+    underTest.push(job)
+
+    assertThat(underTest.told.last()).isEqualTo("close")
+    assertThat(underTest.openDeliveries[1]?.adopt(job(1, token = 2), JobLock(Instant.now(), Duration.ofMinutes(5)))).isFalse()
+  }
+
+  @Test
+  fun `the end without a grace warns only of handlers that run`() {
+    configured(shutdownGrace = Duration.ZERO).start().subscribe(Tasks())
+
+    assertThat(logged { underTest.delivery.close() }).doesNotContain("PROCESS-ENGINE-ZENBPM-105")
+  }
+
+  @Test
   fun `a configuration that cannot work is refused`() {
     listOf(
       { ServiceTaskDeliveryConfiguration(lockTime = Duration.ZERO) },
@@ -541,6 +692,9 @@ internal class SubscribingServiceTaskDeliveryTest {
       { ServiceTaskDeliveryConfiguration(retryTimeout = Duration.ofSeconds(-1)) },
       { ServiceTaskDeliveryConfiguration(unmatchedMaxBackoff = Duration.ofMillis(1_999)) },
       { ServiceTaskDeliveryConfiguration(shutdownGrace = Duration.ofSeconds(-1)) },
+      { ServiceTaskDeliveryConfiguration(lockTime = Duration.ofDays(366)) },
+      { ServiceTaskDeliveryConfiguration(maxLockTime = Duration.ofSeconds(Long.MAX_VALUE)) },
+      { ServiceTaskDeliveryConfiguration(shutdownGrace = Duration.ofSeconds(Long.MAX_VALUE)) },
     ).forEach { assertThatIllegalArgumentException().isThrownBy { it() } }
   }
 }

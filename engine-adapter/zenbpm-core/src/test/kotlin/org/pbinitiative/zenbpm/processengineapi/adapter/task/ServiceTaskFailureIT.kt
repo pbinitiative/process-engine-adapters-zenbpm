@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.FailTaskCmd
@@ -20,6 +21,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import java.time.Duration
+import java.time.Instant
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class ServiceTaskFailureIT {
@@ -78,6 +80,41 @@ internal class ServiceTaskFailureIT {
     assertThat(engine.client.job(task.toLong())?.state).isEqualTo(JobState.TERMINATED)
     assertThat(engine.client.instance(instance)?.state).isEqualTo(ProcessInstanceState.FAILED)
     assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+  }
+
+  @Test
+  fun `the slot of an error whose next step fails is free at once`(): Unit =
+    ApplicationUnderTest(engine, ServiceTaskDeliveryConfiguration(lockTime = Duration.ofSeconds(20), maxActiveJobs = 1, shutdownGrace = Duration.ZERO)).use {
+      with(it.start()) {
+        val (instance, tasks) = shipping()
+        runCatching { completion.completeTaskByError(CompleteTaskByErrorCmd(tasks.await().taskId, "stuck", null)).get() }
+        assertThat(tasks.ended).hasSize(1)
+        // The cap follows a moment later.
+        Thread.sleep(500)
+        val begun = Instant.now()
+
+        engine.client.startInstance(checkNotNull(engine.client.instance(instance)?.bpmnProcessId))
+
+        val waited = Duration.between(begun, tasks.await(2).at)
+        println("MEASURED error answered 500: the next task after ${waited.toMillis()} ms, with a lock of twenty seconds and a cap of one")
+        assertThat(waited).isLessThan(Duration.ofSeconds(5))
+      }
+    }
+
+  /** The payload is above the limit of the engine's own connections, so the error never reaches the job. */
+  @Test
+  fun `an error that is answered 500 for a cancelled instance did not end the task`() = application {
+    val (instance, tasks) = shipping()
+    val task = tasks.await().taskId
+
+    val future = completion.completeTaskByError(CompleteTaskByErrorCmd(task, "mapped", null, PayloadSupplier {
+      engine.requests.cancel(instance)
+      mapOf("missing" to "x".repeat(5 * 1024 * 1024))
+    }))
+
+    assertThatThrownBy { future.get() }.cause().isInstanceOf(ZenBpmException.Permanent::class.java).message().contains("500").doesNotContain("as it was asked for")
+    assertThat(engine.client.job(task.toLong())?.state).isEqualTo(JobState.TERMINATED)
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.DELETE)
   }
 
   @Test
