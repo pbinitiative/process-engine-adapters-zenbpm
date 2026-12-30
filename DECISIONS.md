@@ -86,13 +86,28 @@ test uses ids of its own. A test that stops the engine or cuts its connection ta
 
 The engine runs in its test mode (`CLUSTER_ENGINE_TEST_MODE=true`), in which `POST /system/v1/timers/advance` is allowed.
 
-*Planned with the testing module:* `timePasses(duration)` makes that call. It lives in the testing module only: neither the
-client's production classes nor the starter can reach it. It takes whole seconds, so the duration is rounded up; a zero
-duration makes no call and a negative one is refused. The call is never repeated. It moves the timers of every instance on
-the engine, so tests that use it must not run beside other tests with timers on the same engine. The contract suites run
-there too; a suite or scenario the engine cannot carry is excluded with a reference to its gap, never silently. A test
-context remembers the instances started through it, selects tasks among them only, and cancels those still active when it
-closes, because a contract scenario may leave its task open and the next one selects a task without naming an instance.
+**The testing module moves timers, and nothing else does.** `timePasses(duration)` of `zenbpm-testing` makes that call. Neither the client nor the starter can: a test that reaches the call by mistake is a nuisance, an application that does is a
+defect. The call takes whole seconds, so the duration is rounded up; a zero duration makes no call and a negative one is refused. It is never repeated, because it would move the timers twice, and when its answer is lost the text says that they may have
+moved. It has a minute, since it answers only when the engine has done the work that follows. It moves the timers of every instance on the engine and of every process that begins with one (gap 20), so it must not run beside other tests on
+the same engine: `timePasses` and JUnit's parallel execution do not go together. An engine the test did not start has to be declared to run in test mode (`zenbpm.test-mode`); otherwise `supportsTimeTravel()` is `false` and no call is made.
+
+*Considered and not taken:* the call can be limited to one instance, and could be made for each instance of the test. Timers that start a process would never fire then, and the timers of several instances would not fire in the order of their dates.
+
+**One engine for a test JVM, and a context for each test** (`ZenBpmProcessTestContext`). The first test starts the container, and all share it, one container per image. Each context is an application instance with a client id, a client and deliveries of
+its own. It remembers the instances started through it, and when it closes it cancels them, because a contract scenario may leave its task open, and the next one selects a task without naming an instance. The engine takes sub-processes and called instances
+along. They are cancelled last, after the handlers and commands have ended or were given up after five seconds each, so that an instance whose start was under way is known by then. A cancellation that fails is a warning and no failure of the test: it would hide
+why the test failed. **What stays:** an instance that a timer or a correlated message started, since nobody tells the context; one whose start failed although the engine has stored it (gap 25); and one whose start was given up. A process that begins with an endless
+cycle starts another instance each time the timers are moved, for as long as the engine runs.
+
+**The settings are those of the annotation** and of its property providers. A system property is none: a test would then run on another engine than the one it names, and nothing in it would tell. A setting that begins with `zenbpm.` and is unknown is refused; any other
+key is left alone, because a provider may hand over the properties of a whole application.
+
+The contract suites run on it as well. A suite or scenario the engine cannot carry is excluded with a reference to its gap, never silently.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less: the order at the end and its five seconds, the settings, and that an engine which already runs has to be declared to be in test mode.*
+
+`ZenBpmProcessTestContextIT`, `TestEngineCallsTest`, `RememberingStartProcessApiTest` and `ZenBpmProcessTestSettingsTest` hold this.
+
 
 ### 35. The decision log is binding, gaps carry evidence, and a claim about behaviour names its test
 
@@ -1066,3 +1081,12 @@ silently wrong for others is worse than an absent one. A form schema in the vari
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says nothing: `retries` and `topicName` are left out.*
 
 `UserTaskDeliveryIT` holds this ("a user task is delivered once over five looks, with its assignee, its payload and what its meta says"; "a task whose model names no assignee, or whose expression gives none, has none in its meta").
+
+## Testing
+
+### 49. In a process test nothing looks for user tasks but the test itself
+
+In an application a clock looks for user tasks (decision 47). The context of a process test has none: every query and every attempt of an assertion looks once, before it asks the engine anything. So a handler that a test subscribed is called while an assertion waits, whichever it is, also `processIsFinished`. It runs on the thread of the test, and what
+one attempt delivered is there for the next. A handler that hangs holds the test up with it.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place. The adapter for Camunda 8 looks only when a user task is asked for; a test whose handler has to complete a task before the process ends would wait there until its time is over.*

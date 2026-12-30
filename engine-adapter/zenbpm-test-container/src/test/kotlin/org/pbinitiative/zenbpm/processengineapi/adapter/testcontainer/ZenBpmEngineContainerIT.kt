@@ -7,6 +7,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.junit.jupiter.api.assertTimeoutPreemptively
@@ -47,6 +48,17 @@ internal class ZenBpmEngineContainerIT {
   @Test
   fun `every test of a JVM gets the same engine`() {
     assertThat(ZenBpmEngineContainer.shared()).isSameAs(engine)
+    assertThat(ZenBpmEngineContainer.shared(DockerImageName.parse(fromTheRootPom("zenbpm.image")))).isSameAs(engine)
+  }
+
+  @Test
+  fun `another image has a shared engine of its own, and one that does not start is not tried again`() {
+    val missing = DockerImageName.parse("zenbpm:never-built-and-shared")
+
+    val first = catchThrowable { ZenBpmEngineContainer.shared(missing) }
+
+    assertThat(first).hasMessageContaining("zenbpm:never-built-and-shared")
+    assertThat(catchThrowable { ZenBpmEngineContainer.shared(missing) }).isSameAs(first)
   }
 
   @Test

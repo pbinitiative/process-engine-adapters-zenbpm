@@ -15,7 +15,7 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 
 ### S8.1.1 Test initializer
 
-- [ ] **Depends on:** S1.2.1, S4.3.1, S5.2.2, S6.1.1. The user-task completion and modification APIs join as S6.2.1 and S6.3.2 are done.
+- [x] **Depends on:** S1.2.1, S4.3.1, S5.2.2, S6.1.1. The user-task completion and modification APIs join as S6.2.1 and S6.3.2 are done.
 
 **Instructions**
 
@@ -35,6 +35,19 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 **Note from E07, 2026-12-30.** The testing module depends on the core and not on the starter, so what is in the starter is not there for it: `ZenBpmEngineConnection`, which owns the executor of the commands, and `ScheduledUserTaskDelivery`, the clock of the looks. The first is ten lines to build again:
 `EngineCommands(client, ZenBpmCommandRetry(...), executor)` with one virtual thread per command. Instead of the second, call `PullUserTaskDelivery.refresh()`. The order at the end is that of decision 30 and 47: `PullUserTaskDelivery.close()`, `SubscribingServiceTaskDelivery.close()`, which waits for handlers and commands, then the executor, then the client.
 `ZenBpmEngineWait` of the client waits for an engine that already runs, and warns when it is not the tested one. Two streams with one client id are refused, so each context needs an id of its own.
+
+**Done, 2026-12-30.** Held by `ZenBpmProcessScenarioIT` (1), `ZenBpmProcessTestContextIT` (15), `TestEngineCallsTest` (14), `ZenBpmProcessTestSettingsTest` (14), `EventuallyTest` (7), `RememberingStartProcessApiTest` (4) and two new tests in `ZenBpmEngineContainerIT`.
+Mutants, each seen to fail: the caller gets the future of the start itself; nothing is cancelled; cancelled first; an interrupt kept between the steps of the end; a context that could not be opened is not closed; a duration rounded down; timers moved without asking for the test mode; the last attempt made too early; a zero duration
+sent; the failure of an image forgotten. Gap 20 is measured: the pause of a failed job stays where it was when the timers move, and a cycle at the start leaves an instance behind.
+
+**Decided by the Implementor, 2026-12-30**, where the story leaves it open; the reasons are in decisions 33 and 49.
+
+- The settings are `zenbpm.image`, `rest-address`, `grpc-address`, `test-mode`, `timeout`, `poll-interval` and `user-task-job-types`. The timeout and the job types are not in the story. A system property is no setting, although it is one in the Camunda 8 module.
+- The engine is waited for when it already runs and also when the image is named, since then it may be another than the tested one.
+- To cancel the future of a start gives up the wait and not the start, so that the instance is remembered.
+- At the end: user-task delivery, service-task delivery, commands, cancellation, wait for the engine, client. Five seconds for a handler that hangs.
+- The timers are moved for the whole engine and not for each instance of the test, although the engine can do the latter: timers that start a process would never fire.
+- Every query and every attempt of an assertion looks for user tasks; there is no clock.
 
 ### S8.1.2 Query and assert APIs
 

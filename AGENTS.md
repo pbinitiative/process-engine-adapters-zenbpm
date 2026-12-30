@@ -23,7 +23,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `zenbpm-spring-boot-starter`: what Spring Boot adds. `ZenBpmAdapterProperties` are the properties, `ZenBpmClientAutoConfiguration` and `ZenBpmAdapterAutoConfiguration` the beans,
     `ZenBpmStartupCheck` waits for the engine, `ZenBpmDeliveryLifecycle` starts and stops the deliveries, and `ZenBpmHealthIndicator` is the health. The metadata an IDE reads,
     `spring-configuration-metadata.json`, is written by hand: a property goes into it and into the class, and `ZenBpmAdapterPropertiesTest` compares them.
-  - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
+  - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. `ZenBpmProcessTestInitializer` is found under the qualifier
+    `zenbpm`; `ZenBpmProcessTestContext` is an application instance for one test, on the engine all tests of the JVM share, and cancels what the test started.
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
     published. `logged` returns what the client or the core logged meanwhile; `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
@@ -65,7 +66,8 @@ newer Java than 21, whatever JDK it runs on.
 - `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
-  the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
+  the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`. Only the tests of `zenbpm-testing` move the timers of the shared engine: their JVM has an
+  engine for itself and runs one test at a time. Do not switch on JUnit's parallel execution there.
 - In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only. For service tasks,
   `ApplicationUnderTest` is one application instance on that engine, and `DeliveryUnderTest` the delivery with a mocked client and stream, for what an engine does not do
   when a test wants it to. For user tasks these are `UserTaskApplication`, whose test says when it looks, with `LaggingEngine` in front of the engine for old and missing
