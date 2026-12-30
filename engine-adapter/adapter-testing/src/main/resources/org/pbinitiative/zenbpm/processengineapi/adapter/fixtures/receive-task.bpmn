@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="message" name="receive-task">
+    <bpmn:extensionElements>
+      <zenbpm:subscription correlationKey="=order"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="receive-task" name="Receives a message" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-receive</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-receive" sourceRef="start" targetRef="receive"/>
+    <bpmn:receiveTask id="receive" name="Receive" messageRef="message">
+      <bpmn:incoming>to-receive</bpmn:incoming>
+      <bpmn:outgoing>to-after</bpmn:outgoing>
+    </bpmn:receiveTask>
+    <bpmn:sequenceFlow id="to-after" sourceRef="receive" targetRef="after"/>
+    <bpmn:serviceTask id="after" name="After the message">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="receive-task-after"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-after</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="to-end" sourceRef="after" targetRef="end"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="receive-task">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="receive_di" bpmnElement="receive">
+        <dc:Bounds x="256" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="after_di" bpmnElement="after">
+        <dc:Bounds x="416" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="576" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-receive_di" bpmnElement="to-receive">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="120" />
+        <di:waypoint x="256" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-after_di" bpmnElement="to-after">
+        <di:waypoint x="356" y="120" />
+        <di:waypoint x="416" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="516" y="120" />
+        <di:waypoint x="546" y="120" />
+        <di:waypoint x="546" y="98" />
+        <di:waypoint x="576" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -38,6 +38,9 @@ of a BPMN error behave the other way round: an error event without an output map
 own, since a job another one hands back loses pauses of its `retryBackoff` list (decision 10, gap 33). A task may be delivered twice, so a handler has to be safe to repeat (gap 15). The reason of a termination is `complete`
 for everything the application asked for, a failure and a BPMN error included, and `delete` for the rest (decision 40).
 
+**Note from E05, 2026-12-30.** For the section on messages: the payload of a message reaches the instance without an output mapping at the event, and with one only what it names. That is the opposite of a completion. A correlation
+key has to be a string, and `=string(order)` makes one of a number (gap 34).
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.

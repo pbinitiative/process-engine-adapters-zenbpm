@@ -15,7 +15,7 @@ instance.
 
 ### S5.1.1 Correlate
 
-- [ ] **Depends on:** S3.2.1.
+- [x] **Depends on:** S3.2.1.
 
 **Instructions**
 
@@ -31,6 +31,17 @@ instance.
 **Note from E03, 2026-12-29.** Commands run through `EngineCommands.execute`. A restriction that is not supported is thrown by the call and does not
 fail the future (decision 41); the same holds for S5.2.1 and S5.3.1. Whatever the command reads out of a map of the caller, as the restrictions, is read in `prepare`: the
 caller may change the map afterwards.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *An empty key is passed on.* `Correlation.withKey` always wants one, and a key that matches nothing is the only way through this API to an instance that waits by name alone.
+  `Correlation.correlationVariable` is not used, as in the Camunda 8 adapter.
+- *The key is in no log line,* since it is the application's data. The Camunda 8 adapter logs it. The engine quotes it in some of its errors, so it can be in the text of an exception.
+- *A message reaches an event in a sub-process* a moment after the start was answered, and its payload stays in the sub-process unless that maps it (gap 4).
+- *New gap 34:* the correlation key has to be a string.
+
+**Evidence.** `CorrelationApiIT` (8 tests, on the engine) and `CorrelationApiImplTest` (12). Gap 34 is measured, and gap 2 for a message. 8 mutants, all killed: the key not sent; an empty key left out; the payload not
+sent; the suppliers asked in each attempt; no repetition of a message that could not be sent; the restrictions unchecked; a tenant refused; `messageTTL` accepted.
 
 ### S5.1.2 Nothing waits
 
