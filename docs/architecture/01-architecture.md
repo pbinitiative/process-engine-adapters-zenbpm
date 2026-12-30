@@ -81,14 +81,15 @@ is spread over two jars.
 | `ZenBpmTaskSubscriptionApiImpl` | `TaskSubscriptionApi`, extends `AbstractTaskSubscriptionApiImpl` | tells its `TaskSubscriptionListener`s, the deliveries, about new and removed subscriptions |
 | `SubscribingServiceTaskDelivery` | `TaskSubscriptionListener` | receives the jobs, matches them, calls the handlers; `POST /jobs/{key}/fail` for a job nobody accepts and a handler that throws |
 | `JobTypeSubscriptions`, `HeldSlots` | | the subscriptions of the stream, one per job type, and the slots its cap is raised by (D8, D42) |
-| `PullUserTaskDelivery` | `RefreshableDelivery` | `GET /jobs` |
+| `PullUserTaskDelivery` | `RefreshableDelivery` | `GET /jobs`, `GET /jobs/{key}`, `GET /process-instances/{key}` |
+| `OpenUserTasks`, `OpenUserTask` | | none; the user tasks known here by task id, and the state of each: subscription, assignee told, what is owed, how it ended (D17) |
 | `JobEnricher` | | `GET /process-instances/{key}`, `GET /jobs/{key}`; cache (D11, D12) |
 | `JobLockKeeper` | | `POST /jobs/{key}/extend-lock`, `GET /jobs/{key}` (D9) |
 | `OpenDeliveries`, `OpenDelivery` | | none; the open deliveries by task id, and the state of each: token, lock, commands under way. It ends once (D40) |
 | `ConcurrentSubscriptionRepository` | `SubscriptionRepository` | none; safe while subscriptions come and go (D8) |
 | `ZenBpmServiceTaskCompletionApiImpl` | `ServiceTaskCompletionApi` | `POST /jobs/{key}/complete`, `POST /jobs/{key}/fail` |
-| `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls |
-| `ZenBpmUserTaskModificationApiImpl` | `UserTaskModificationApi` | `POST /jobs/{key}/assign`, `PATCH` and `DELETE` of instance variables |
+| `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls, and `GET /jobs/{key}` |
+| `ZenBpmUserTaskModificationApiImpl` | `UserTaskModificationApi` | `GET /jobs/{key}`, `POST /jobs/{key}/assign`, `PATCH` and `DELETE` of instance variables |
 | `TaskInformationExtensions` | | maps a job to `TaskInformation` ([analysis 02, section 8](../analysis/02-api-requirements-mapping.md)) |
 
 ### zenbpm-spring-boot-starter

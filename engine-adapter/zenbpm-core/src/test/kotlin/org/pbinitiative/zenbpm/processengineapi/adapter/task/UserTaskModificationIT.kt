@@ -6,11 +6,14 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AssignTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.SetDueDateTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompositeModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -20,6 +23,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import java.time.Duration
+import java.time.OffsetDateTime
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
@@ -210,6 +214,36 @@ internal class UserTaskModificationIT {
       look()
       assertThat(tasks.all.last().payload).isEqualTo(mapOf("a" to 2, "b" to 1))
       assertThat(tasks.ended).isEmpty()
+    }
+  }
+
+  // Several changes at once
+
+  @Test
+  fun `a composite with a part that is not supported leaves the task as it was`() {
+    val process = deployed("user-task")
+    engine.client.startInstance(process.id, mapOf("clerk" to "kermit"))
+    val job = engine.client.jobs(JobFilter(process.id)).items.single()
+    application(process) {
+      assertThatThrownBy { modification.update(CompositeModifyTaskCmd("${job.key}", listOf(AssignTaskCmd("${job.key}", "piggy"), SetDueDateTaskCmd("${job.key}", OffsetDateTime.now())))) }
+        .isInstanceOf(UnsupportedOperationException::class.java)
+    }
+    assertThat(engine.client.job(job.key)).isEqualTo(job)
+  }
+
+  @Test
+  fun `a composite of an assignment and a change of the payload is told once`() {
+    val process = deployed("user-task")
+    engine.client.startInstance(process.id, mapOf("amount" to 7))
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      update(CompositeModifyTaskCmd(task, listOf(AssignTaskCmd(task, "piggy"), UpdatePayloadTaskCmd(task, mapOf("amount" to 8)))))
+      look(2)
+
+      assertThat(tasks.all.drop(1).map { Triple(it.information.reason, it.assignee, it.payload["amount"]) }).containsExactly(Triple("assign", "piggy", 8))
     }
   }
 

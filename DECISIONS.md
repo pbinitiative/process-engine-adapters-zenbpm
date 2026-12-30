@@ -422,7 +422,7 @@ sent to the engine, a `DeployBundleCommand` with a tenant is deployed for everyb
 for it, and no error or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and
 `CorrelationApiIT` hold this ("a tenant changes nothing").
 
-A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`). One
+A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`, `UserTaskDeliveryIT`). One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that
 (`ZenBpmTaskSubscriptionApiImplTest`).
 
@@ -928,6 +928,12 @@ assignee changed as well. What the command supplies is asked for once, and an em
   after the change, and delivered with `update` if it differs from what the handler was given. That is one more read for each change that a look tells within two seconds.
 - *A change whose answer never came* is told only if that second read finds it.
 
+**What ZenBPM does not have is refused by the call,** with `UnsupportedOperationException` and before anything is sent: every command for candidate users and groups, every one for a due or a follow-up date (gap 10), and a kind of command this version does not know. `ClearPayloadTaskCmd` is refused too: it would delete
+the variables other tasks need.
+
+**A `CompositeModifyTaskCmd` is checked as a whole first,** with every command nested in it, so one part that is not supported means that nothing was done. The job is read once. The parts are then carried out in their order, each with a call of its own, because the engine has no call for all of them. When one fails, the parts before
+it stay done. The future fails, and the text says what was done, with the names of the variables and without values or persons. An empty composite does nothing and succeeds.
+
 **Four limits an application has to know,** all measured (gap 11). An input mapping whose target has the name of a process variable is hidden by that variable. An output mapping of the task reads the job's copy, so it hands on the value from before the change unless the payload of the completion has the name. A change in a
 sub-process stays in the sub-process, unless that maps the variable. A change at a multi-instance element is seen by all its iterations and is lost at its end.
 
@@ -938,7 +944,7 @@ sub-process stays in the sub-process, unless that maps the variable. A change at
 ### 21. A user task's meta holds what the engine exposes and nothing derived from the model
 
 The meta carries `assignee`, the task headers as `header.<name>`, `creationDate`, the element id and the key of the element instance, and the process data of decision 11. The engine lists a task without an assignee in two forms, an absent field and an empty string; for both the meta has no
-assignee. It does not carry candidate users or groups, dates, priority, a form key or a task name (gap 10 of the draft). The adapter does not parse the BPMN to fill them in: most are expressions it could not evaluate, and a value that is right for some models and
+assignee. It does not carry candidate users or groups, dates, priority, a form key or a task name (gap 10). The adapter does not parse the BPMN to fill them in: most are expressions it could not evaluate, and a value that is right for some models and
 silently wrong for others is worse than an absent one. A form schema in the variable `ZEN_FORM` reaches the application as part of the payload.
 
 `retries` and `topicName`, which a service task has, are left out: they say something about the job and nothing to a person.

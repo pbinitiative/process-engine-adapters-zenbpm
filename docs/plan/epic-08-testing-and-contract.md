@@ -69,6 +69,9 @@ of the test engine neither was seen.
 
 - `ExternalTaskCompatibilitySuite`, `UserTaskProcessCompatibilitySuite` and `UserTaskAssignmentCompatibilitySuite` pass, with their scenarios in either order, and twice in a row on one engine.
 
+**Note from E06, 2026-12-30.** `UserTaskAssignmentCompatibilitySuite` changes the payload of the task and reads it back. That works through `UserTaskModificationApi` and the next look: `refresh()` delivers the task with `update` or `assign`, and a `UserTaskSupport` then has the new payload. A payload that is changed at the
+process instance, past the modification API, is not told (gap 9): read it from the instance, or have the testing module call the modification API. An output mapping of the task reads the value from before the change unless the completion has the name (gap 11).
+
 ### S8.2.2 Contract: alternate starts, message and signal, timer
 
 - [ ] **Depends on:** S8.2.1, S3.2.2, S5.2.2. The answer to question 13 decided that the contract may split.

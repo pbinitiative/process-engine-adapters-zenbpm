@@ -205,7 +205,7 @@ make the adapter forget what it set just before).
 
 ### S6.3.3 Unsupported modifications
 
-- [ ] **Depends on:** S6.3.1.
+- [x] **Depends on:** S6.3.1.
 
 **Instructions**
 
@@ -216,3 +216,12 @@ make the adapter forget what it set just before).
 
 - Unit: each unsupported command throws.
 - A composite of an assignment and a due date throws and leaves the assignee unchanged.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *"Naming gap 10 or 11"* (item 1): the texts say in words what ZenBPM does not have. A source file must not cite a gap (`CitationConventionTest`), and an application could not look the number up.
+- *A kind of command this version does not know* is refused as well: the API leaves room for more.
+- *A composite that fails in the middle* says what was done before, with the names of the variables and without values or persons. Nothing is taken back.
+
+**Evidence.** `ZenBpmUserTaskModificationApiImplTest` (15 kinds of command, each alone, in a composite and nested; 5 more for composites), `UserTaskModificationIT` (2 more, on the engine). Gap 10 is measured, gap 2 extended. 15 mutants,
+14 killed at once, and one after a better assertion (the text must not count the part that failed among those done).

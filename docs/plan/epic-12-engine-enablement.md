@@ -32,6 +32,7 @@ G*n* points to [../architecture/03-deviations-and-gaps.md](../architecture/03-de
 | E12.14 | A number is taken as a correlation key by its text. Measured by E05; not filed | G34 | models moved from Camunda 8 run unchanged | none looked up |
 | E12.15 | A file whose start message another process holds is refused and not stored, or the message starts an instance of each process. Measured by E05; not filed | G35 | a deployment that fails leaves nothing behind | none looked up |
 | E12.16 | A message reaches an event that waits, whatever happened in another branch of the instance. Measured by E05; not filed | G36 | a correlation does not depend on incidents elsewhere | none looked up |
+| E12.17 | A user task can be completed whatever happened in another branch of the instance. Measured by E06; not filed | G37 | a person's work is not refused because of a failure elsewhere | none looked up |
 
 ## Done, in a branch
 
@@ -48,7 +49,7 @@ pull requests to `main`, so the engine's full checks see the five changes there 
    neither is filed until that changes; the adapter polls meanwhile.
 2. **E12.4.** Saves one read per process instance.
 3. **E12.7.** Brings the correlation of messages closer to Camunda 8.
-4. **E12.12, E12.11.** Small corrections, found by the review of 2026-12-28. **E12.14 to E12.16.** The same, found by E05 on 2026-12-30.
+4. **E12.12, E12.11.** Small corrections, found by the review of 2026-12-28. **E12.14 to E12.16.** The same, found by E05 on 2026-12-30. **E12.17.** The same, found by E06 on 2026-12-30.
 5. **E12.9, E12.10.** Larger engine features with reasons beyond this adapter.
 
 E12.5 is not in this order. The maintainers hold the rule on purpose, and the adapter follows it (question 5,
@@ -76,6 +77,7 @@ E12.6 is not in this order either: signals are not planned in ZenBPM (question 7
 | E12.14 | none | none |
 | E12.15 | none, or a better text when the deployment is refused | D28 |
 | E12.16 | none | D25 |
+| E12.17 | none | D19 |
 
 ## Shape of a proposal
 

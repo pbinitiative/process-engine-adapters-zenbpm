@@ -6,15 +6,34 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
 import dev.bpmcrafters.processengineapi.PayloadSupplier
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AddCandidateGroupTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AddCandidateUserTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AssignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.ClearCandidateGroupsTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.ClearCandidateUsersTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.RemoveCandidateGroupTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.RemoveCandidateUserTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.SetCandidateGroupsTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.SetCandidateUsersTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.ClearDueDateTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.ClearFollowUpDateTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.SetDueDateTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.SetFollowUpDateTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.ClearPayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompositeModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -23,6 +42,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -34,6 +54,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Compani
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.unavailable
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
 import java.time.Duration
+import java.time.OffsetDateTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -404,6 +425,104 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     delete("shared").within()
     verify(client).setVariables(1001, mapOf("shared" to 1))
     verify(client).deleteVariable(1001, "shared")
+  }
+
+  // What is not supported, and several changes at once
+
+  /** A command of the application's own, for which the API leaves room. */
+  private class ChangeTheWeather(override val taskId: String) : ModifyTaskCmd
+
+  private class ChangeTheOffice(taskId: String) : ChangeAssignmentModifyTaskCmd(taskId)
+
+  private fun composite(vararg commands: ModifyTaskCmd) = CompositeModifyTaskCmd("1", listOf(*commands))
+
+  @TestFactory
+  fun `what ZenBPM does not have is refused by the call, alone and within a composite`(): List<DynamicTest> {
+    val now = OffsetDateTime.now()
+    return listOf(
+      AddCandidateGroupTaskCmd("1", "a"), RemoveCandidateGroupTaskCmd("1", "a"), SetCandidateGroupsTaskCmd("1", listOf("a")), ClearCandidateGroupsTaskCmd("1"),
+      AddCandidateUserTaskCmd("1", "a"), RemoveCandidateUserTaskCmd("1", "a"), SetCandidateUsersTaskCmd("1", listOf("a")), ClearCandidateUsersTaskCmd("1"),
+      ChangeTheOffice("1"), SetDueDateTaskCmd("1", now), ClearDueDateTaskCmd("1"), SetFollowUpDateTaskCmd("1", now), ClearFollowUpDateTaskCmd("1"), ClearPayloadTaskCmd("1"),
+      ChangeTheWeather("1"),
+    ).map { command ->
+      val reason = when (command) {
+        is ChangeAssignmentModifyTaskCmd -> "neither candidate users nor candidate groups"
+        is ChangeDatesModifyTaskCmd -> "no due date and no follow-up date"
+        is ClearPayloadTaskCmd -> "by their names"
+        else -> "nothing else"
+      }
+      DynamicTest.dynamicTest("${command::class.simpleName}") {
+        listOf(command, composite(AssignTaskCmd("1", "kermit"), command), composite(AssignTaskCmd("1", "kermit"), composite(composite(command)))).forEach {
+          assertThatThrownBy { update(it) }.isInstanceOf(UnsupportedOperationException::class.java).hasMessageContainingAll("${command::class.simpleName} ", reason)
+        }
+        assertThat(engine.requests).isEmpty()
+        verify(client, never()).assignJob(any(), anyOrNull())
+      }
+    }
+  }
+
+  @Test
+  fun `a composite is carried out in its order after one look at the job, and told once`() {
+    val tasks = deliveredWith(mapOf("a" to 1, "b" to 1))
+    engine.requests.clear()
+
+    update(composite(UpdatePayloadTaskCmd("1", mapOf("a" to 2)), composite(DeletePayloadTaskCmd("1", listOf("b", "a"))), UnassignTaskCmd("1"), AssignTaskCmd("1", "kermit"))).within()
+
+    assertThat(engine.requests.filter { it.startsWith("job") }).hasSize(1)
+    inOrder(client) {
+      verify(client).setVariables(1001, mapOf("a" to 2))
+      verify(client).deleteVariable(1001, "b")
+      verify(client).deleteVariable(1001, "a")
+      verify(client).assignJob(1, null)
+      verify(client).assignJob(1, "kermit")
+    }
+    application.look(2)
+    assertThat(tasks.all.map { it.information.reason to it.payload }).containsExactly("create" to mapOf("a" to 1, "b" to 1), "update" to emptyMap())
+  }
+
+  @Test
+  fun `a composite without a part does nothing`() {
+    delivered()
+    engine.requests.clear()
+
+    update(composite()).within()
+    update(composite(composite(), UpdatePayloadTaskCmd("1", emptyMap()))).within()
+
+    assertThat(engine.requests).isEmpty()
+  }
+
+  @Test
+  fun `a composite that fails in the middle says what was done before, without a value or a person`() {
+    val tasks = deliveredWith(mapOf("a" to 1, "b" to 1))
+    whenever(client.deleteVariable(1001, "b")).doThrow(refused(400))
+
+    val failure = update(
+      composite(AssignTaskCmd("1", "kermit"), UpdatePayloadTaskCmd("1", mapOf("c" to "secret")), DeletePayloadTaskCmd("1", listOf("a", "b")), UnassignTaskCmd("1"))
+    ).failure()
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java)
+      .hasMessageContainingAll("400", "Done before that and not undone: the assignee was changed, 'c' set, 'a' deleted")
+      .hasMessageNotContainingAny("kermit", "secret", "'b' deleted")
+    verify(client, never()).assignJob(1, null)
+    application.look()
+    assertThat(tasks.all.last().payload).isEqualTo(mapOf("b" to 1, "c" to "secret"))
+  }
+
+  @Test
+  fun `a composite whose first part fails says nothing of a part before it`() {
+    delivered()
+    whenever(client.assignJob(any(), anyOrNull())).doThrow(refused(400))
+
+    assertThat(update(composite(AssignTaskCmd("1", "kermit"), UnassignTaskCmd("1"))).failure()).hasMessageNotContaining("before that")
+  }
+
+  @Test
+  fun `a composite with a variable of a single iteration does nothing`() {
+    deliveredWith(mapOf("item" to 1), ProcessType.MULTI_INSTANCE)
+
+    assertThat(update(composite(AssignTaskCmd("1", "kermit"), DeletePayloadTaskCmd("1", listOf("item")))).failure()).isInstanceOf(UnsupportedOperationException::class.java)
+
+    verify(client, never()).assignJob(any(), anyOrNull())
   }
 
   // Without a delivery of the adapter

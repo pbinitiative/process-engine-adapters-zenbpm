@@ -7,10 +7,14 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
+import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.AssignTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd
+import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.ClearPayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompositeModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.UserTaskModificationApi
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -43,17 +47,26 @@ private val logger = KotlinLogging.logger {}
  */
 class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, private val openUserTasks: OpenUserTasks) : UserTaskModificationApi {
 
+  /** One call to the engine. */
   private sealed interface Change {
     class Assignee(val name: String?) : Change
     class Set(val variables: Map<String, Any?>) : Change
-    class Delete(val names: List<String>) : Change
+    class Delete(val name: String) : Change
 
     /** The variables it changes. */
     val touched: Collection<String>
       get() = when (this) {
         is Assignee -> emptyList()
         is Set -> variables.keys
-        is Delete -> names
+        is Delete -> listOf(name)
+      }
+
+    /** What was done, for an exception. A value or a person does not belong there. */
+    val done: String
+      get() = when (this) {
+        is Assignee -> if (name == null) "the assignee was taken away" else "the assignee was changed"
+        is Set -> "${variables.keys.joinToString { "'$it'" }} set"
+        is Delete -> "'$name' deleted"
       }
   }
 
@@ -63,7 +76,10 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
   private val freshlySet = ConcurrentHashMap<Variable, Instant>()
 
   /**
-   * Carries out [cmd]. What it supplies is asked for once, on the thread of the command, and before anything is sent.
+   * Carries out [cmd]. A [CompositeModifyTaskCmd] is checked as a whole before anything is sent, and is then carried out part by part: ZenBPM has no call for all of them. When one part fails, the
+   * parts before it stay done, and the exception names them.
+   *
+   * What it supplies is asked for once, on the thread of the command, and before anything is sent.
    *
    * The future fails with [IllegalArgumentException] when the id is that of another kind of task, and with [UnsupportedOperationException] when a variable belongs to one iteration of a
    * multi-instance element.
@@ -72,30 +88,38 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
    * @throws IllegalArgumentException for an assignee without a name
    */
   override fun update(cmd: ModifyTaskCmd): CompletableFuture<Empty> =
-    commands.execute(cmd, prepare = { jobKeyOf(cmd.taskId) to changeOf(cmd) }) { (key, asked) ->
-      val change = asked()
-      if (change is Change.Assignee || change.touched.isNotEmpty()) {
+    commands.execute(cmd, prepare = { jobKeyOf(cmd.taskId) to changesOf(cmd) }) { (key, asked) ->
+      val changes = asked.flatMap { it() }
+      if (changes.isNotEmpty()) {
         openUserTasks.during(key) { task ->
           val job = jobOfWaitingUserTask(task, openUserTasks)
-          requireShared(job, change.touched)
-          carryOut(change, task, job)
+          requireShared(job, changes.flatMap { it.touched }.distinct())
+          carryOut(changes, task, job)
         }
       }
       Empty
     }
 
-  private fun changeOf(cmd: ModifyTaskCmd): () -> Change = when (cmd) {
+  /** What the [cmd] asks for, one supplier for each of its parts. */
+  private fun changesOf(cmd: ModifyTaskCmd): List<() -> List<Change>> = when (cmd) {
+    is CompositeModifyTaskCmd -> cmd.commands.flatMap { changesOf(it) }
     is AssignTaskCmd -> {
       // The engine takes the empty name for nobody.
       require(cmd.assignee.isNotBlank()) { "The assignee of the task '${cmd.taskId}' has no name. ${UnassignTaskCmd::class.simpleName} takes its assignee away." }
-      fun(): Change = Change.Assignee(cmd.assignee)
+      listOf { listOf(Change.Assignee(cmd.assignee)) }
     }
 
-    is UnassignTaskCmd -> { { Change.Assignee(null) } }
-    is UpdatePayloadTaskCmd -> { { Change.Set(cmd.get().toMap()) } }
-    is DeletePayloadTaskCmd -> { { Change.Delete(cmd.get().distinct()) } }
-    else -> throw UnsupportedOperationException("The command ${cmd::class.simpleName} is not supported for a user task.")
+    is UnassignTaskCmd -> listOf { listOf(Change.Assignee(null)) }
+    is UpdatePayloadTaskCmd -> listOf { listOfNotNull(cmd.get().toMap().takeIf { it.isNotEmpty() }?.let { Change.Set(it) }) }
+    is DeletePayloadTaskCmd -> listOf { cmd.get().distinct().map { Change.Delete(it) } }
+    is ClearPayloadTaskCmd -> refuse(cmd, "ZenBPM has no variables of a task: what a user task shows are those of its process instance, which other tasks need. Delete variables by their names instead.")
+    is ChangeAssignmentModifyTaskCmd -> refuse(cmd, "ZenBPM knows the assignee of a user task, and neither candidate users nor candidate groups.")
+    is ChangeDatesModifyTaskCmd -> refuse(cmd, "ZenBPM knows no due date and no follow-up date of a user task.")
+    else -> refuse(cmd, "ZenBPM can change the assignee and the variables of a user task, and nothing else.")
   }
+
+  private fun refuse(cmd: ModifyTaskCmd, reason: String): Nothing =
+    throw UnsupportedOperationException("${cmd::class.simpleName} is not supported for the task '${cmd.taskId}'. $reason")
 
   /**
    * The job of a multi-instance element holds the item of its iteration and its mapped inputs. Nothing changes them there, and the task would go on showing the old value, and be completed
@@ -107,6 +131,16 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
     throw UnsupportedOperationException(
       "The user task ${job.key} is one iteration of a multi-instance element, and ZenBPM cannot change what belongs to a single iteration: ${held.joinToString { "'$it'" }}."
     )
+  }
+
+  private fun EngineCalls.carryOut(changes: List<Change>, task: OpenUserTask, job: JobRef) {
+    changes.forEachIndexed { index, change ->
+      try {
+        carryOut(change, task, job)
+      } catch (e: ZenBpmException) {
+        throw if (index == 0) e else e.explained("Done before that and not undone: ${changes.take(index).joinToString { it.done }}")
+      }
+    }
   }
 
   private fun EngineCalls.carryOut(change: Change, task: OpenUserTask, job: JobRef) {
@@ -121,9 +155,9 @@ class ZenBpmUserTaskModificationApiImpl(private val commands: EngineCommands, pr
         changing(task) { set(job.processInstanceKey, change.variables) }
       }
 
-      is Change.Delete -> change.names.forEach { name ->
-        logger.debug { "PROCESS-ENGINE-ZENBPM-150: Deleting '$name' for the user task ${job.key}." }
-        changing(task, removed = setOf(name)) { delete(Variable(job.processInstanceKey, name)) }
+      is Change.Delete -> {
+        logger.debug { "PROCESS-ENGINE-ZENBPM-150: Deleting '${change.name}' for the user task ${job.key}." }
+        changing(task, removed = setOf(change.name)) { delete(Variable(job.processInstanceKey, change.name)) }
       }
     }
   }
