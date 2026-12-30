@@ -22,7 +22,7 @@ import java.util.concurrent.RejectedExecutionException
  *   command wait for another: what the application adds to a future may run on its threads, and may wait for a command of its own. One
  *   virtual thread per command does. Whoever creates it ends it.
  */
-class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, private val executor: Executor) {
+class EngineCommands(private val client: ZenBpmRestClient, private val retry: ZenBpmCommandRetry, private val executor: Executor) {
 
   /** The same calls, for the parts of the adapter that act without a command, such as the delivery of tasks. */
   val calls = EngineCalls(client, retry)
@@ -33,7 +33,8 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
    * What [prepare] throws is thrown by this call, and what [work] throws fails the future, as the same exception in every mode. So
    * [prepare] checks the command, and reads what the caller may take away once it has its future back.
    *
-   * A command that is cancelled before it begins does nothing. Once it has begun, cancelling its future does not end it.
+   * A command that is cancelled before it begins does nothing. Once it has begun, cancelling its future does not end it, but no further
+   * message is published for it, see [EngineCalls.callUntilSomethingWaits].
    *
    * @param prepare runs on the caller's thread and calls no engine
    * @param notBegun is told of what was prepared when [work] will never run, because the command was cancelled in time or the executor refused it
@@ -52,7 +53,7 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
       if (future.isDone) return@Runnable notBegun(prepared)
       // Everything, an Error too: nobody else would hear of it, and the caller would wait forever.
       try {
-        future.complete(calls.work(prepared))
+        future.complete(EngineCalls(client, retry, future::isDone).work(prepared))
       } catch (e: Throwable) {
         future.completeExceptionally(e)
       }
@@ -70,8 +71,16 @@ class EngineCommands(client: ZenBpmRestClient, retry: ZenBpmCommandRetry, privat
   }
 }
 
-/** The engine, as the adapter may call it. Every call blocks its thread. */
-class EngineCalls internal constructor(private val client: ZenBpmRestClient, private val retry: ZenBpmCommandRetry) {
+/**
+ * The engine, as the adapter may call it. Every call blocks its thread.
+ *
+ * @param givenUp whether nobody waits for the command any more that these calls belong to
+ */
+class EngineCalls internal constructor(
+  private val client: ZenBpmRestClient,
+  private val retry: ZenBpmCommandRetry,
+  private val givenUp: () -> Boolean = { false },
+) {
 
   /**
    * Makes a call, and repeats it while the engine cannot be asked and a repetition does no harm.
@@ -81,8 +90,12 @@ class EngineCalls internal constructor(private val client: ZenBpmRestClient, pri
    */
   fun <T> call(lockEnd: () -> Instant? = { null }, call: ZenBpmRestClient.() -> T): T = retry.call(lockEnd) { client.call() }
 
-  /** Publishes a message, and again while nothing waits for it, see [ZenBpmCommandRetry.untilSomethingWaits]. Each attempt is made with [call]. */
-  fun <T> callUntilSomethingWaits(window: Duration, publish: ZenBpmRestClient.() -> T): T = retry.untilSomethingWaits(window) { call(call = publish) }
+  /**
+   * Publishes a message, and again while nothing waits for it and the future of the command is not done, see [ZenBpmCommandRetry.untilSomethingWaits].
+   * Each attempt is made with [call].
+   */
+  fun <T> callUntilSomethingWaits(window: Duration, publish: ZenBpmRestClient.() -> T): T =
+    retry.untilSomethingWaits(window, givenUp) { call(call = publish) }
 
   /** Makes a call once, for a caller who repeats at a pace of its own. */
   fun <T> once(call: ZenBpmRestClient.() -> T): T = client.call()

@@ -65,7 +65,8 @@ properties.
 
 **Note from E05, 2026-12-30.** `correlation.retry-window` goes into the parameter `retryWindow` of `CorrelationApiImpl`, which refuses a negative one and one of more than
 a year. The documentation comment of the property has to say what a window can do: each repetition is one message more, and can start an instance or leave one more failed
-instance behind (decision 25). The new beans are `CorrelationApiImpl` and `SignalApiImpl`; the second takes nothing at all, not even the engine. There are no properties
+instance behind (decision 25). An open window ends with an interrupt or when the future is done, so the executor of the commands has to be ended with `shutdownNow()`;
+`close()` would wait for the window. The new beans are `CorrelationApiImpl` and `SignalApiImpl`; the second takes nothing at all, not even the engine. There are no properties
 `start-by-message.*` (decision 38).
 
 ## F7.2 Lifecycle and operation

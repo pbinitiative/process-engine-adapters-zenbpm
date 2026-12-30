@@ -403,6 +403,9 @@ of one name one after another is dropped when the pin carries that fix.
 
 ### 38. A start by message returns the instance the engine's answer names
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30. An answer without an outcome is `ZenBpmException.OutcomeUnknown` there and a `404` is
+`ZenBpmException.NotWaiting`, not the permanent errors this draft names.*
+
 `StartProcessByMessageCmd` is sent as `POST /messages` without a correlation key. The answer carries
 `processInstanceKey` and `outcome` (#1006), and the key becomes `instanceId`. The adapter adds no variable to the
 payload, makes no second call and sends publications of one name in parallel, because the engine starts an

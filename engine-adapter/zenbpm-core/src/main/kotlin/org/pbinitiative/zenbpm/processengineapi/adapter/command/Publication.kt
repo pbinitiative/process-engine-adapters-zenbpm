@@ -11,11 +11,17 @@ import java.time.Duration
 /**
  * Publishes a message, once more while nothing waits for it and the [window] is open. Any message can do two things, whoever sends it: start an
  * instance, or reach one that waits. So a failure is in doubt about both, see decision 25 in the repository's DECISIONS.md.
+ *
+ * @return an answer that names an outcome. One that does not is a failure, and like every other it says when there were messages before it.
  */
 internal fun EngineCalls.publish(name: String, correlationKey: String?, payload: Map<String, Any?>, window: Duration = Duration.ZERO): MessageResult {
   val doubt = "The message '$name' may have had an effect all the same: the engine answers like this also when it started an instance, or reached one " +
     "that waited, and a step after that failed. Look for that instance before you repeat this."
-  return inDoubtAt(404, 500, doubt = doubt) { callUntilSomethingWaits(window) { publishMessage(name, correlationKey, payload) } }
+  return inDoubtAt(404, 500, doubt = doubt) {
+    callUntilSomethingWaits(window) {
+      publishMessage(name, correlationKey, payload).also { if (it.outcome == null) throw unknownEffect(name) }
+    }
+  }
 }
 
 /** The engine took the message [name] and does not say what became of it. */

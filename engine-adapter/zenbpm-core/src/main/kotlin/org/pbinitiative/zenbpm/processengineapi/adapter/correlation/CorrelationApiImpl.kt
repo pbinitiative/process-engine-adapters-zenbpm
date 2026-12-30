@@ -19,7 +19,6 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.LONGEST_TIME
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.publish
-import org.pbinitiative.zenbpm.processengineapi.adapter.command.unknownEffect
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
@@ -30,11 +29,11 @@ private val logger = KotlinLogging.logger {}
  * repository's DECISIONS.md.
  *
  * The message goes to the instance that waits for its name and its correlation key. **When there is none, it goes to whatever waits for the name
- * alone.** So a key that belongs to nobody, or an empty one, is no mistake here: it is the only way through this API to an instance that waits
- * without a key. When what waits is a process that begins with this message, an instance of it is started, and a warning names it.
+ * alone,** and an instance whose key is an empty string is one of those. So a key that belongs to nobody, or an empty one, is no mistake here: it
+ * is the only way through this API to an instance that waits without a key. When what waits is a process that begins with this message, an instance of it is started, and a warning names it.
  *
- * That the future completes says that something took the message, and not that it was the instance with this key: the engine does not tell the
- * two apart, see decision 25 in the repository's DECISIONS.md. When nothing waits, the future fails with [ZenBpmException.NotWaiting]. The engine
+ * That the future completes says that something took the message, and not that it was the instance with this key, nor that this instance has the
+ * payload and went on: the engine does not tell these apart, see decision 25 in the repository's DECISIONS.md. When nothing waits, the future fails with [ZenBpmException.NotWaiting]. The engine
  * keeps no message for later.
  *
  * A message whose answer is lost fails with [ZenBpmException.OutcomeUnknown] and is not repeated, see decision 7 in the repository's
@@ -42,7 +41,8 @@ private val logger = KotlinLogging.logger {}
  *
  * @param retryWindow how long a message nothing waits for is published again, for an application that may be faster than its process. **It can do harm:**
  *   the engine gives the same answer when an instance took the message and a step after that failed, and then every repetition is one message more.
- *   It can start an instance, or leave one more failed instance behind.
+ *   It can start an instance, or leave one more failed instance behind. The window ends early when the future is done, as after `cancel` or
+ *   `orTimeout`; a message that is under way then is not taken back. Waiting with `get` and a time limit does not end it.
  */
 class CorrelationApiImpl @JvmOverloads constructor(
   private val commands: EngineCommands,
@@ -62,13 +62,9 @@ class CorrelationApiImpl @JvmOverloads constructor(
     val correlationKey = cmd.correlation.get().correlationKey
     val payload = cmd.payloadSupplier.get()
     val result = publish(cmd.messageName, correlationKey, payload, retryWindow)
-    when (result.outcome) {
-      null -> throw unknownEffect(cmd.messageName)
-      // Not a failure: the instance runs, and a caller who repeats the command would start another one.
-      MessageOutcome.STARTED -> logger.warn {
-        "PROCESS-ENGINE-ZENBPM-133: No instance waited for the message '${cmd.messageName}' with its correlation key, so it started the new instance ${result.processInstanceKey}."
-      }
-      MessageOutcome.CORRELATED, MessageOutcome.UNKNOWN -> Unit
+    // Not a failure: the instance runs, and a caller who repeats the command would start another one.
+    if (result.outcome == MessageOutcome.STARTED) logger.warn {
+      "PROCESS-ENGINE-ZENBPM-133: No instance waited for the message '${cmd.messageName}' with its correlation key, so it started the new instance ${result.processInstanceKey}."
     }
     Empty
   }

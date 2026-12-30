@@ -349,7 +349,7 @@ internal class StartProcessApiImplTest {
 
     assertThat(api.startProcess(StartProcessByMessageCmd("ordered", mapOf("a" to "secret"))).exceptionNow())
       .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(201) }
-      .hasMessageContainingAll("The message 'ordered' started no instance", "The instance 7", "took it with its payload")
+      .hasMessageContainingAll("The message 'ordered' started no instance", "The instance 7", "without a correlation key, or with an empty one", "does not say that it has the payload")
       .hasMessageNotContaining("secret")
 
     verify(client, times(1)).publishMessage(any(), anyOrNull(), any())

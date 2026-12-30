@@ -84,7 +84,7 @@ a tenant refused; `messageTTL` accepted.
   window and is the last one then. An interrupt ends the window with the failure of the last attempt.
 - *The harm a window can do* is more than "a second message": where the step behind a start event fails, each repetition leaves one more failed instance. Decision 25, and
   a test for each case.
-- *A `201` without an outcome* needs a race at the engine, so a unit test holds it. Tried by hand on 2026-12-30: of thirty messages, ten at once to each of three
+- *A `201` without an outcome* needs a race at the engine, so a unit test holds it. (Corrected with the reviews: it can be had without one.) Tried by hand on 2026-12-30: of thirty messages, ten at once to each of three
   instances with an interrupting event sub-process, 21 were answered like that, three `correlated` and six `404`.
 
 **Evidence.** `CorrelationApiIT` (12 more tests, on the engine), `CorrelationApiImplTest` (8 more), `ZenBpmCommandRetryTest` (6 more), `ZenBpmExceptionTest` (one more).
@@ -187,3 +187,32 @@ payload; the newest instance returned instead of the one that is named.
 
 **Evidence.** `SignalApiImplTest` (2 tests) and `SignalModelsIT` (4, on the engine). Gap 1 is measured. Mutants, all killed: the refusal thrown instead of in the future;
 a future that succeeds; the restrictions looked at; a tenant in the supported set; the payload asked for.
+
+## Answers to the reviews of E05, 2026-12-30
+
+Three independent reviews, all complete, no blocker: thirteen findings, all valid, all followed.
+
+**Changed in the code**
+
+- *A caller who gave up went on publishing.* A correlation whose future was cancelled or timed out sent messages until its window closed, and each of them can start an instance. The window now ends when
+  the future is done. A call under way is still not taken back, its repetitions while the engine is away included (decisions 25 and 41). `CorrelationApiImplTest` ("a caller who gives up ends the window, and
+  no further message is sent"), `ZenBpmCommandRetryTest` ("no message is published for a sender who gave up").
+- *A last answer without an outcome hid the messages before it.* Every other failure says that there were several; this one now does too. `CorrelationApiImplTest` ("an answer that names no outcome does not
+  hide the messages that were sent before it").
+- *`correlated` was said to prove that the payload arrived.* It does not: at the limit of nested instances the message is used up and there is an incident instead, and a step that fails behind a sub-process is
+  not in the answer (both tried by hand on 2026-12-30). The text of a start by message, the KDoc and decisions 25 and 38 claim less now.
+
+**Changed in what the documents say about the engine,** each with a test on the engine
+
+- *Deploying the second process of a message name again does help,* as soon as the name is free, and is needed then. Gap 35 and decision 28 said the opposite. `DeploymentApiIT`.
+- *An instance with an incident takes no message,* also not in a branch that still waits: `500`, and the message is lost. New gap 36. `CorrelationApiIT`.
+- *A key expression that gives an empty string* makes an instance wait as if it had no key, so it takes whatever matches nothing. Gaps 7 and 34. `CorrelationApiIT`.
+- *A `201` without an outcome needs no race:* an instance that is through and only waits for its event sub-process to end answers like that every time. `CorrelationApiIT`.
+- *A receive task that starts instances* as a cause of `404` had no test. `StartProcessApiIT`.
+
+**Smaller:** a signal is tested in every execution mode; two tests no longer need an answer within a fraction of a second; decision 7, two class comments, the draft of decision 38 and the draft of the reference
+page know the retry window; the comment of `LONGEST_TIME` promises what is checked.
+
+Four more mutants, all killed: the window that ignores giving up; the future not handed on; the missing outcome let through; a signal that looks at the mode.
+
+**Build** with the fixes, on four cores: `./mvnw clean verify` green, 637 unit tests and 194 engine tests, none skipped.

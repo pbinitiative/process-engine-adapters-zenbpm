@@ -5,10 +5,15 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.correlation
 
 import dev.bpmcrafters.processengineapi.CommonRestrictions
+import dev.bpmcrafters.processengineapi.ExecutionMode
 import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.correlation.SendSignalCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.spy
 
 internal class SignalApiImplTest {
 
@@ -24,6 +29,14 @@ internal class SignalApiImplTest {
     assertThat(failures).allSatisfy {
       assertThat(it).isInstanceOf(UnsupportedOperationException::class.java).hasMessageContainingAll("'closing'", "ZenBPM has no signals").hasMessageNotContaining("secret")
     }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ExecutionMode::class)
+  fun `the execution mode changes nothing`(mode: ExecutionMode) {
+    val command = spy(SendSignalCmd("closing", UNREAD)) { on { executionMode() } doReturn mode }
+
+    assertThat(api.sendSignal(command).exceptionNow()).isInstanceOf(UnsupportedOperationException::class.java).hasMessageContaining("ZenBPM has no signals")
   }
 
   @Test

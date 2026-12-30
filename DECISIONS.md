@@ -198,6 +198,8 @@ all the same" (`callFailure` in `zenbpm/internal/cluster/node.go`). Repeating on
 attempt. It fails with an exception that says the outcome is unknown, and the application decides. The one exception is a connection that
 could not be opened: nothing was sent, so the call is repeated.
 
+An application can ask for one repetition that may do harm: the window in which a correlation that nothing waits for is published again (decision 25).
+
 A `500` is never repeated. The engine answers it for faults that come back, for example an unknown element id at a start. Repetition
 ends after a time the application configures, 30 seconds unless it says otherwise, and for a call about a job before its lock lapses.
 Both are looked at again when a pause is over. The end of the lock is counted from the receipt of the job, because the time the engine
@@ -312,7 +314,8 @@ future, and an unknown command is thrown.
   wraps it in an `ExecutionException` and `join()` in a `CompletionException`, and a callback added to the future sees it as it is.
 
 **A command that is cancelled before it begins does nothing,** as with `supplyAsync` in the Camunda 8 adapter. Once it has begun, cancelling its future
-does not end it: a call that was sent cannot be taken back, and its repetitions go on.
+does not end it: a call that was sent cannot be taken back, and its repetitions go on. The window of a correlation is no repetition of that kind, since
+each attempt is a new message, so it ends when the future is done (decision 25).
 
 `EngineCommandsTest` holds this section.
 
@@ -344,7 +347,8 @@ whose answer is lost is repeated, and there is one version"). Only when somebody
 the older one on top again, and only without a version tag. A shorter time would make that rarer and give up on elections, so there is none.
 
 A `500` can leave a definition behind too: a second process that begins with a message somebody else holds is stored and can be started by definition,
-but its message never reaches it (gap 35). The text "may be deployed all the same" is right for it, and deploying it again changes nothing.
+but its message does not reach it (gap 35). The text "may be deployed all the same" is right for it. Deploying it again helps as soon as nobody holds the
+message any more, and is needed then: the engine does not make up for it by itself.
 
 ### 46. A file with more than one process is refused
 
@@ -435,8 +439,9 @@ connection can be opened (decision 7).
 
 **Two answers with `201` started nothing the adapter could return,** and both fail the future:
 
-- `correlated`: an instance that waits for this message without a correlation key took it, with its payload. That is known and a repetition would not help, so it is
-  `ZenBpmException.Permanent` with the status 201. The text names the instance, which may be the row of a sub-process (gap 13).
+- `correlated`: an instance that waits for this message without a correlation key, or with an empty one, used it up. That is known and a repetition would not help, so it
+  is `ZenBpmException.Permanent` with the status 201. The text names the instance, which may be the row of a sub-process (gap 13), and does not claim that it has the
+  payload or went on (decision 25).
 - The key or the outcome is missing, or the outcome is one this adapter does not know. A message for an event sub-process may not have reached its instance, or the engine
   is not the pinned one. Nobody knows then what the message did, so it is `ZenBpmException.OutcomeUnknown` with the status 201, and a caller does not simply repeat it and
   start a second instance.
@@ -459,11 +464,11 @@ An instance that was started and has failed is not returned here: its failure is
 
 | Answer | What it says | The future |
 |---|---|---|
-| `201`, `correlated` | an instance that waited took the message | completes |
+| `201`, `correlated` | an instance waited, and the message used that up | completes |
 | `201`, `started` | no instance waited for this name and key, and the message started a new one | completes, with a warning that names the message and the instance |
-| `201` without an outcome | a message for an event sub-process did not reach its instance; or the engine is older than the pin and says so to every message | fails with `ZenBpmException.OutcomeUnknown`, status 201 |
+| `201` without an outcome | a message for an event sub-process did not reach its instance, for example because that is through and only waits for an event sub-process to end; or the engine is older than the pin and says so to every message | fails with `ZenBpmException.OutcomeUnknown`, status 201 |
 | `404` | nothing waits; **or** something took the message and a later step failed (gap 25) | fails with `ZenBpmException.NotWaiting` |
-| `500` | a later step failed; or the message was too large and nothing happened (gap 21) | fails with `ZenBpmException.Permanent` |
+| `500` | a later step failed; or nothing happened, because the message was too large (gap 21) or the instance has an incident, also one in another branch (gap 36) | fails with `ZenBpmException.Permanent` |
 
 *The plan named two exceptions of the adapter's own, `NoMatchingSubscriptionException` and `MessageNotConsumedException`. Decided by the pipeline on 2026-12-30 in the
 owners' place: there are none.* The classes of decision 7 say the same, and `ZenBpmException` is sealed in the client. A second family of exceptions would be missed by an
@@ -473,9 +478,13 @@ application that catches the first.
 the cases, and is no part of its contract (decision 7), so the adapter does not go by it.
 
 **`correlated` does not say that the instance with this key took the message.** A key that matches nothing goes to whatever waits for the name alone: a process that
-begins with the message, or an instance whose event has no key (gap 7). The first is answered with `started`. The second is answered like a match, and neither the adapter
-nor the application can notice it. On the other hand this is the only way through the API to an instance that waits without a key, since `Correlation` always wants one.
-So a key that belongs to nobody is passed on, and so is an empty one.
+begins with the message, or an instance whose event has no key or whose key is an empty string (gap 7). The first is answered with `started`. The second is answered
+like a match, and neither the adapter nor the application can notice it. On the other hand this is the only way through the API to an instance that waits without a key,
+since `Correlation` always wants one. So a key that belongs to nobody is passed on, and so is an empty one.
+
+**Nor does it say that the instance has the payload and went on.** When the event is in a sub-process and the step behind that fails, the answer is `correlated` all the
+same. So it is when a message for an event sub-process would exceed the engine's limit of nested instances: the message is used up, its payload is nowhere, and there is an
+incident (both tried on 2026-12-30).
 
 `started` does not fail the future, because the instance runs already and a caller that repeats the command would start another one. An outcome this version of the
 adapter does not know completes the future as well, without a word about it: something happened, and a repetition would do it again.
@@ -488,8 +497,10 @@ message more, and the `404` before it may have had an effect:**
 - where the first step behind a start event of that name fails, every repetition leaves one more failed instance;
 - where an instance took the message and failed, the repetition can start another process that begins with the message.
 
-Only a `404` is repeated. Every other answer ends the window at once, and the failure then says how many messages there were. An engine that cannot be reached is waited
-for as with every command (decision 7), so an attempt can end after the window, and is then the last one.
+Only a `404` is repeated. Every other answer ends the window at once, and a failure then says how many messages there were, also when the last answer named no outcome.
+The window also ends when the future is done, as after `cancel` or `orTimeout`: the next message was not sent yet, and whoever gave up may have turned to something
+else. Waiting with `get` and a time limit does not end it. A message under way is not taken back, also not while it waits for an engine that is away. An engine that
+cannot be reached is waited for as with every command (decision 7), so an attempt can end after the window, and is then the last one.
 
 `CorrelationApiIT` holds this on the engine, `CorrelationApiImplTest` and `ZenBpmCommandRetryTest` hold what an engine does not do when a test wants it to: an answer
 without an outcome, and the times of the window.

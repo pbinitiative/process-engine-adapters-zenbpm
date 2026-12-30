@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
@@ -34,6 +35,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 
 internal class CorrelationApiImplTest {
 
@@ -152,6 +154,35 @@ internal class CorrelationApiImplTest {
     verify(client, times(2)).publishMessage(any(), anyOrNull(), any())
   }
 
+  /** The messages before it were answered 404, and each of them may have had an effect. */
+  @Test
+  fun `an answer that names no outcome does not hide the messages that were sent before it`() {
+    doThrow(NOT_WAITING).doThrow(NOT_WAITING).doReturn(MessageResult()).whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    assertThat(patient(Duration.ofSeconds(30)).correlateMessage(COMMAND).exceptionNow())
+      .isInstanceOfSatisfying(ZenBpmException.OutcomeUnknown::class.java) { assertThat(it.status).isEqualTo(201) }
+      .hasMessageContainingAll("does not say what it did", "This was attempt 3.")
+
+    verify(client, times(3)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  @Test
+  fun `a caller who gives up ends the window, and no further message is sent`() {
+    val queued = mutableListOf<Runnable>()
+    lateinit var future: CompletableFuture<Empty>
+    var sent = 0
+    doAnswer {
+      if (++sent == 3) future.cancel(false)
+      throw NOT_WAITING
+    }.whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    future = CorrelationApiImpl(EngineCommands(client, ZenBpmCommandRetry(), queued::add), Duration.ofSeconds(10)).correlateMessage(COMMAND)
+    queued.single().run()
+
+    assertThat(sent).isEqualTo(3)
+    assertThat(future).isCancelled()
+  }
+
   @Test
   fun `a message nothing waits for fails the future after one attempt, and the text says what the answer can hide`() {
     doThrow(NOT_WAITING).whenever(client).publishMessage(any(), anyOrNull(), any())
@@ -195,7 +226,7 @@ internal class CorrelationApiImplTest {
   fun `a failure at the end of the window says that there were several messages`() {
     doThrow(NOT_WAITING).whenever(client).publishMessage(any(), anyOrNull(), any())
 
-    assertThat(patient(Duration.ofMillis(100)).correlateMessage(COMMAND).exceptionNow())
+    assertThat(patient(Duration.ofSeconds(1)).correlateMessage(COMMAND).exceptionNow())
       .isInstanceOf(ZenBpmException.NotWaiting::class.java)
       .hasMessageContainingAll("This was attempt", IN_DOUBT)
   }

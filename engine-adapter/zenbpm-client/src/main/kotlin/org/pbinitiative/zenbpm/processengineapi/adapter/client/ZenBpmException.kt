@@ -61,7 +61,7 @@ sealed class ZenBpmException(
   class Permanent(message: String, method: String, path: String, status: Int, cause: Throwable? = null) :
     ZenBpmException(message, cause, method, path, status)
 
-  /** The engine could not be asked, and asking again does no harm. This is the only class a call is repeated for. */
+  /** The engine could not be asked, and asking again does no harm. This is the only class a call is repeated for by itself. */
   class Unavailable(message: String, method: String, path: String, status: Int?, cause: Throwable? = null) :
     ZenBpmException(message, cause, method, path, status)
 

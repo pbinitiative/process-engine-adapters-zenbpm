@@ -295,6 +295,20 @@ internal class StartProcessApiIT {
     assertThat(engine.instances(another)).isEmpty()
   }
 
+  @Test
+  fun `a process that begins with a receive task has one instance at a time, and further messages fail the future until it has ended`() {
+    val process = deployed("begins-with-receive-task")
+    val command = StartProcessByMessageCmd(process.id)
+
+    val first = api.startProcess(command).get(1, TimeUnit.MINUTES)
+    val failure = messageFailure(command)
+    engine.requests.cancel(first.instanceId.toLong())
+    val second = api.startProcess(command).get(1, TimeUnit.MINUTES)
+
+    assertThat(failure).isInstanceOf(ZenBpmException.NotWaiting::class.java)
+    assertThat(engine.instances(process).map { "${it.key}" }).containsExactlyInAnyOrder(first.instanceId, second.instanceId)
+  }
+
   @ParameterizedTest
   @CsvSource("call,404", "nowhere,500")
   fun `an instance a message starts and whose first step fails fails the future, though it exists`(way: String, status: Int) {

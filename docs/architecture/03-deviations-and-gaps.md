@@ -71,7 +71,7 @@ plain start or end event. (Gap 1)
 
 **An error does not always mean that nothing happened.** When a start or a message is answered with an error
 because the next step of the process failed, the instance may exist and the message may be used up. When the answer
-is lost, the exception says that the outcome is unknown. The adapter repeats neither. Check the engine before you
+is lost, the exception says that the outcome is unknown. The adapter repeats neither, except that a correlation is published again while `correlation.retry-window` is open. Check the engine before you
 repeat such a call. (Gap 25)
 
 **A collected decision result keeps its output names.** For a `COLLECT` or `RULE ORDER` table with one named output

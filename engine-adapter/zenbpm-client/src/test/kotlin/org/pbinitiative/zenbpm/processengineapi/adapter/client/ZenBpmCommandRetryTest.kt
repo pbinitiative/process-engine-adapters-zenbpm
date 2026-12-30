@@ -209,6 +209,15 @@ internal class ZenBpmCommandRetryTest {
     assertThat(attempts).isEqualTo(1)
   }
 
+  /** Asked behind the pause, which is when the next message would go out. */
+  @Test
+  fun `no message is published for a sender who gave up`() {
+    assertThatThrownBy { retry.untilSomethingWaits(Duration.ofSeconds(9), givenUp = { pauses.size == 2 }) { attempts++; throw NOT_WAITING } }
+      .isInstanceOf(ZenBpmException.NotWaiting::class.java)
+
+    assertThat(attempts).isEqualTo(2)
+  }
+
   @Test
   fun `an interrupt closes the window and stays with the thread`() {
     try {

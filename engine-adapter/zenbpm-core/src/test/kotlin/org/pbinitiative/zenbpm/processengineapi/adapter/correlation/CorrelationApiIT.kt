@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
@@ -224,15 +225,59 @@ internal class CorrelationApiIT {
     assertThat(log).isEmpty()
   }
 
+  /** Its model has a key, which this instance made an empty string of. For the engine that is no key at all. */
+  @Test
+  fun `a key that matches nothing goes to an instance whose key is an empty string`() {
+    val process = deployed("waits-for-message")
+    val instance = waiting(process, "")
+
+    correlate(process, "nobody", mapOf("paid" to true))
+
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.COMPLETED)
+    assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "", "paid" to true))
+  }
+
+  /** The name and the key are right, and the event still waits. */
+  @Test
+  fun `an instance with an incident in another branch takes no message, and the message is lost`() {
+    val process = deployed("incident-beside-message")
+    val instance = waiting(process, "1")
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.FAILED)
+
+    val failure = failure(process, "1", mapOf("paid" to true))
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java)
+    assertThat(failure.status).isEqualTo(500)
+    assertThat(waitsAt(instance)).contains("wait")
+    assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "1"))
+  }
+
+  /** The instance has no element of its own left and only waits for the event sub-process to end. */
+  @Test
+  fun `a message for an event sub-process of an instance that is through is answered without an outcome, and fails the future as unknown`() {
+    val process = deployed("event-sub-process")
+    val instance = waiting(process, "1")
+    correlate(process, "1", mapOf("paid" to 1))
+    engine.client.completeJob(engine.client.jobs(JobFilter(type = process.id)).items.single().key)
+
+    val failure = failure(process, "1", mapOf("paid" to 2))
+
+    assertThat(failure).isInstanceOf(ZenBpmException.OutcomeUnknown::class.java).hasMessageContaining("does not say what it did")
+    assertThat(failure.status).isEqualTo(201)
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.ACTIVE)
+    assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "1", "paid" to 1))
+  }
+
   /** What the retry window can do, and why there is none unless somebody asks for it. */
   @Test
   fun `with a window every repetition leaves a failed instance where the step behind the start event fails`() {
     val process = deployed("fails-after-start")
 
-    val future = patient(Duration.ofMillis(300)).correlateMessage(CorrelateMessageCmd(process.id, mapOf("way" to "call"), Correlation.withKey("nobody")))
+    val future = patient(Duration.ofSeconds(2)).correlateMessage(CorrelateMessageCmd(process.id, mapOf("way" to "call"), Correlation.withKey("nobody")))
     assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException.NotWaiting::class.java)
 
-    val attempts = Regex("This was attempt (\\d+)").find(future.exceptionNow().message!!)!!.groupValues[1].toInt()
+    assertThat(future.exceptionNow()).hasMessageContaining("This was attempt ")
+    val attempts = future.exceptionNow().message!!.substringAfter("This was attempt ").substringBefore(".").toInt()
     assertThat(attempts).isGreaterThan(1)
     assertThat(engine.instances(process).map { it.state }).hasSize(attempts).containsOnly(ProcessInstanceState.FAILED)
   }

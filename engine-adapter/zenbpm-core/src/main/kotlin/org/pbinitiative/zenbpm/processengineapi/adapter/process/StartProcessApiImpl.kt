@@ -91,8 +91,8 @@ class StartProcessApiImpl @JvmOverloads constructor(
 
   // Permanent, though the engine did something: what it did is known, and a repetition would not help.
   private fun takenByAnother(messageName: String, instance: Long) = ZenBpmException.Permanent(
-    "The message '$messageName' started no instance. The instance $instance, which may be the row of a sub-process, waited for it without a correlation key and " +
-      "took it with its payload",
+    "The message '$messageName' started no instance. The instance $instance, which may be the row of a sub-process, waited for it without a correlation key, or " +
+      "with an empty one, and used it up. That does not say that it has the payload or went on",
     "POST", "/v1/messages", 201,
   )
 

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="message" name="incident-beside-message">
+    <bpmn:extensionElements>
+      <zenbpm:subscription correlationKey="=order"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="incident-beside-message" name="Waits for a message while its other branch has an incident" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-fork</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-fork" sourceRef="start" targetRef="fork"/>
+    <bpmn:parallelGateway id="fork" name="Both">
+      <bpmn:incoming>to-fork</bpmn:incoming>
+      <bpmn:outgoing>to-wait</bpmn:outgoing>
+      <bpmn:outgoing>to-gateway</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:sequenceFlow id="to-wait" sourceRef="fork" targetRef="wait"/>
+    <bpmn:sequenceFlow id="to-gateway" sourceRef="fork" targetRef="gateway"/>
+    <bpmn:intermediateCatchEvent id="wait" name="Wait">
+      <bpmn:incoming>to-wait</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="definition" messageRef="message"/>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:sequenceFlow id="to-end" sourceRef="wait" targetRef="end"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="gateway" name="Never">
+      <bpmn:incoming>to-gateway</bpmn:incoming>
+      <bpmn:outgoing>to-nowhere</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-nowhere" sourceRef="gateway" targetRef="nowhere">
+      <bpmn:conditionExpression>=false</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:endEvent id="nowhere">
+      <bpmn:incoming>to-nowhere</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="incident-beside-message">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fork_di" bpmnElement="fork">
+        <dc:Bounds x="256" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="wait_di" bpmnElement="wait">
+        <dc:Bounds x="373" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gateway_di" bpmnElement="gateway">
+        <dc:Bounds x="366" y="166" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="476" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="nowhere_di" bpmnElement="nowhere">
+        <dc:Bounds x="476" y="166" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-fork_di" bpmnElement="to-fork">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="105" />
+        <di:waypoint x="256" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-wait_di" bpmnElement="to-wait">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="339" y="105" />
+        <di:waypoint x="339" y="98" />
+        <di:waypoint x="373" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-gateway_di" bpmnElement="to-gateway">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="336" y="105" />
+        <di:waypoint x="336" y="191" />
+        <di:waypoint x="366" y="191" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="409" y="98" />
+        <di:waypoint x="476" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-nowhere_di" bpmnElement="to-nowhere">
+        <di:waypoint x="416" y="191" />
+        <di:waypoint x="446" y="191" />
+        <di:waypoint x="446" y="184" />
+        <di:waypoint x="476" y="184" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
