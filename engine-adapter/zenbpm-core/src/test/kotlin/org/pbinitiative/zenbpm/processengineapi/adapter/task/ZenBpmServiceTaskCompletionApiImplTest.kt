@@ -8,6 +8,7 @@ import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
 import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
+import dev.bpmcrafters.processengineapi.task.FailTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -35,6 +36,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.C
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.jobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.unavailable
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -245,6 +247,116 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
 
     assertThat(tasks.ended).isEmpty()
     assertThat(underTest.openDeliveries[1]).isNotNull()
+  }
+
+  // Fail
+
+  @Test
+  fun `a failure without a count and a pause leaves both to the engine, and has its details behind the reason`() {
+    val tasks = delivered()
+
+    api.failTask(FailTaskCmd("1", "no money", "account 4711")).within()
+
+    assertThat(underTest.failures.single()).isEqualTo(1L to JobFailure("no money: account 4711", clientId = CLIENT_ID, deliveryToken = 1))
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+  }
+
+  @Test
+  fun `what the command says wins over the configured pause`() {
+    val configured = ZenBpmServiceTaskCompletionApiImpl(underTest.commands, underTest.openDeliveries, Duration.ofSeconds(7))
+
+    configured.failTask(FailTaskCmd("1", "a", null)).within()
+    configured.failTask(FailTaskCmd("1", "b", null, 0, Duration.ZERO)).within()
+
+    assertThat(underTest.failures.map { it.second })
+      .containsExactly(JobFailure("a", retryBackoff = Duration.ofSeconds(7)), JobFailure("b", retries = 0, retryBackoff = Duration.ZERO))
+  }
+
+  @Test
+  fun `a negative number of retries or pause is refused by the call, and does not decide about the task`() {
+    val refused = CopyOnWriteArrayList<Throwable?>()
+    val tasks = Tasks {
+      listOf(FailTaskCmd(it.taskId, "a", null, -1, null), FailTaskCmd(it.taskId, "a", null, 1, Duration.ofSeconds(-1))).forEach { command ->
+        refused += runCatching { api.failTask(command) }.exceptionOrNull()
+      }
+      error("no money")
+    }
+
+    delivered(tasks)
+
+    // The handler's own failure does not wait for a command that never was.
+    assertThat(underTest.awaitFailure().message).contains("no money")
+    assertThat(tasks.awaitEnd().reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(refused).hasSize(2).allMatch { it is IllegalArgumentException }
+    assertThat(underTest.failures).hasSize(1)
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobState::class)
+  fun `a failure refused with 409 ends the task only when its job has ended`(state: JobState) {
+    whenever(client.failJob(any(), any())).doThrow(gone())
+    whenever(client.job(1)).doReturn(jobRef(1, state))
+    val tasks = delivered()
+
+    assertThat(api.failTask(FailTaskCmd("1", "a", null)).failure()).isInstanceOf(ZenBpmException.Gone::class.java)
+
+    when (state) {
+      JobState.ACTIVE, JobState.UNKNOWN -> assertThat(tasks.ended).isEmpty()
+      JobState.COMPLETED -> assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+      else -> assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.DELETE)
+    }
+  }
+
+  @Test
+  fun `a failure of a job the engine does not know ends the task`() {
+    whenever(client.failJob(any(), any())).doThrow(gone(404))
+    val tasks = delivered()
+
+    assertThat(api.failTask(FailTaskCmd("1", "a", null)).failure()).isInstanceOf(ZenBpmException.Gone::class.java)
+
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.DELETE)
+    verify(client, never()).job(any())
+  }
+
+  /** The stream broke and is back, and the engine hands the job out again just before the failure arrives. */
+  @Test
+  fun `a failure that is refused because the task was renewed is sent again in the name of the repeat`() {
+    whenever(client.failJob(any(), any())).doAnswer {
+      val failure = it.getArgument<JobFailure>(1)
+      if (failure.deliveryToken == 1L) {
+        underTest.push(job(1, token = 2))
+        throw gone()
+      }
+      underTest.failures += 1L to failure
+    }
+    val tasks = delivered()
+
+    api.failTask(FailTaskCmd("1", "a", null)).within()
+
+    assertThat(underTest.failures.single().second.deliveryToken).isEqualTo(2)
+    assertThat(tasks.all).hasSize(1)
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+  }
+
+  /** Without a pause the engine may push the next attempt before it has answered the failure. */
+  @Test
+  fun `the next attempt overtakes the answer to a failure, and is left alone by it`() {
+    whenever(client.failJob(any(), any())).doAnswer {
+      underTest.push(job(1, attempt = 2, retries = 2, token = 2))
+      answer.await()
+    }
+    val tasks = delivered()
+
+    val future = api.failTask(FailTaskCmd("1", "a", null))
+    val next = tasks.await(2)
+
+    assertThat(next.information.meta["retries"]).isEqualTo("2")
+    assertThat(tasks.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+    answer.countDown()
+    future.within()
+    assertThat(tasks.ended).hasSize(1)
+    assertThat(underTest.openDeliveries[1]).isNotNull()
+    assertThat(underTest.repository.getActiveSubscriptionForTask("1")).isNotNull()
   }
 
   // A handler and its own command

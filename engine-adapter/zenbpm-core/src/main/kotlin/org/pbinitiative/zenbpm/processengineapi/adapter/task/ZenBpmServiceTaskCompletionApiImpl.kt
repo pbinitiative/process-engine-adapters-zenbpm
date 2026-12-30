@@ -35,10 +35,12 @@ private val logger = KotlinLogging.logger {}
  * A future that failed leaves the task open, unless the engine says that it has ended. The application may try again.
  *
  * @param openDeliveries shared with the delivery of service tasks
+ * @param retryTimeout the pause after a failure that names none. Without it the `retryBackoff` of the model decides.
  */
-class ZenBpmServiceTaskCompletionApiImpl(
+class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
   private val commands: EngineCommands,
   private val openDeliveries: OpenDeliveries,
+  private val retryTimeout: Duration? = null,
 ) : ServiceTaskCompletionApi {
 
   /** The task of a command, and its delivery when this application instance holds one. */
@@ -78,26 +80,46 @@ class ZenBpmServiceTaskCompletionApiImpl(
     report(task, JobFailure(cmd.errorMessage ?: "Unknown error", errorCode = cmd.errorCode, variables = cmd.get()))
   }
 
+  /**
+   * Fails a task, so that it is delivered again while it has retries, and becomes an incident when it has none, see decision 15 in the
+   * repository's DECISIONS.md. Either way the task ends for the application.
+   *
+   * [FailTaskCmd.retryCount] replaces the number of retries the job has left, and `0` is an incident at once. Without it the engine takes one off.
+   *
+   * For a task that this application instance does not hold, the failure cannot name a delivery. When its answer is lost, the future fails with
+   * [ZenBpmException.OutcomeUnknown], because a second failure would spend a second retry. And a lock somebody else holds stands, so the job is
+   * delivered again only when that lapsed.
+   *
+   * @throws IllegalArgumentException for a negative number of retries, or a negative pause
+   */
+  override fun failTask(cmd: FailTaskCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, {
+    JobFailure(listOfNotNull(cmd.reason, cmd.errorDetails).joinToString(": "), retries = cmd.retryCount, retryBackoff = cmd.retryBackoff ?: retryTimeout)
+  }, failsTheTask = true) { task, failure ->
+    logger.debug { "PROCESS-ENGINE-ZENBPM-121: Failing the service task ${task.key}." }
+    report(task, failure)
+  }
+
   private fun EngineCalls.report(task: Task, failure: JobFailure) {
     val named = task.delivery?.named(failure) ?: failure
     try {
       call(task::lockEnd) { failJob(task.key, named) }
     } catch (e: ZenBpmException.Gone) {
-      task.end(TaskInformation.DELETE)
-      throw e
+      // A repeat was adopted just then, and the engine refused the failure of the delivery before it.
+      if (task.delivery?.wasRenewedSince(named) == true) return report(task, failure)
+      throw superseded(task, e)
     } catch (e: ZenBpmException.Permanent) {
       throw afterwards(task, e, "The task has ended as it was asked for: a later step failed", setOf(JobState.COMPLETED, JobState.TERMINATED, JobState.FAILED))
     }
   }
 
-  override fun failTask(cmd: FailTaskCmd): CompletableFuture<Empty> = throw UnsupportedOperationException("Failing a task is not supported yet.")
-
-  private fun <P> execute(cmd: ExecutionModeAware, taskId: String, prepare: () -> P, work: EngineCalls.(Task, P) -> Unit): CompletableFuture<Empty> = commands.execute(
+  private fun <P> execute(
+    cmd: ExecutionModeAware, taskId: String, prepare: () -> P, failsTheTask: Boolean = false, work: EngineCalls.(Task, P) -> Unit,
+  ): CompletableFuture<Empty> = commands.execute(
     cmd,
     prepare = {
       val key = requireNotNull(taskId.toLongOrNull()) { "The task id '$taskId' is none of ZenBPM, whose task ids are numbers." }
       val prepared = prepare()
-      Task(key, openDeliveries[key]?.also { it.commandBegins() }) to prepared
+      Task(key, openDeliveries[key]?.also { it.commandBegins(failsTheTask) }) to prepared
     },
     notBegun = { (task, _) -> task.delivery?.commandEnded() },
   ) { (task, prepared) ->
@@ -128,6 +150,16 @@ class ZenBpmServiceTaskCompletionApiImpl(
       in carriedOut -> e.explained(explanation).also { task.end(TaskInformation.COMPLETE) }
       else -> e.explained("The task has ended").also { task.end(TaskInformation.DELETE) }
     }
+  }
+
+  /** A `409` to a failure says that the job has ended, or that a later delivery has it. In the second case the task is not over yet. */
+  private fun EngineCalls.superseded(task: Task, e: ZenBpmException.Gone): ZenBpmException {
+    when (if (e.status == 404) JobState.TERMINATED else endedState(task.key)) {
+      null -> return e.explained("The job is still active, so another delivery of it is the current one")
+      JobState.COMPLETED -> task.end(TaskInformation.COMPLETE)
+      else -> task.end(TaskInformation.DELETE)
+    }
+    return e
   }
 
   /** The state of a job that has ended, or `null` when it has not or nobody can tell. */

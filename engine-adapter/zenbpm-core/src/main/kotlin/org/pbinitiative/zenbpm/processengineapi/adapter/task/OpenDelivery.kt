@@ -53,6 +53,7 @@ internal class OpenDelivery(
 
   // Commands of the application whose answer has not come.
   private var commands = 0
+  private var failed = false
 
   // What the handler threw, for as long as such a command may still end the task.
   private var thrown: Throwable? = null
@@ -85,14 +86,21 @@ internal class OpenDelivery(
   /**
    * The application sent a command for this task. Until [commandEnded] the command decides what becomes of the task: the engine may have carried it
    * out already.
+   *
+   * @param failsTheTask the engine may deliver the job again before the command is answered
    */
-  fun commandBegins() = state.withLock { commands++ }
+  fun commandBegins(failsTheTask: Boolean = false) = state.withLock {
+    commands++
+    if (failsTheTask) failed = true
+  }
 
   /** The command was answered, or never ran. If it ended the task, that is done already. */
   fun commandEnded() {
     val cause = state.withLock {
       commands--
-      if (ended || commands > 0) null else thrown.also { thrown = null }
+      if (ended || commands > 0) return
+      failed = false
+      thrown.also { thrown = null }
     }
     cause?.let { fail(this, it) }
   }
@@ -125,8 +133,14 @@ internal class OpenDelivery(
   fun endUnlessRenewed(reason: String, failure: JobFailure): Ending? =
     state.withLock { if (failure.deliveryToken == token) endNow(reason) else null }
 
-  /** Ends the delivery because the engine handed the job out anew. */
-  fun endBySuccessor(): Ending? = end(TaskInformation.DELETE)
+  /** Whether a repeat was adopted after [failure] was named. */
+  fun wasRenewedSince(failure: JobFailure): Boolean = state.withLock { !ended && failure.deliveryToken != token }
+
+  /**
+   * Ends the delivery because the engine handed the job out anew. While the application fails the task that is what it asked for, and only the
+   * answer is still on its way.
+   */
+  fun endBySuccessor(): Ending? = state.withLock { endNow(if (failed) TaskInformation.COMPLETE else TaskInformation.DELETE) }
 
   private fun endNow(reason: String): Ending? {
     if (ended) return null

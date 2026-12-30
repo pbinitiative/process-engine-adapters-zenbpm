@@ -190,7 +190,7 @@ commands under way, after a test was added for it.
 
 ### S4.2.3 Fail and retry
 
-- [ ] **Depends on:** S4.2.1.
+- [x] **Depends on:** S4.2.1.
 
 **Instructions**
 
@@ -203,6 +203,17 @@ commands under way, after a test was added for it.
 - `retryCount` and `retryBackoff` of the command override the defaults.
 - A failure of a superseded delivery fails its future and leaves the current delivery open (D40).
 - A model without `retries` raises an incident at the first failure. This measures G14.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The task ends with `complete`,* since it was failed as the application asked. A handler that throws ends it with `delete`, as before.
+- *A `409` is looked into:* only a job that has ended ends the task. Decision 15.
+- *A failure that a repeat overtakes* is sent again with the token of the repeat, as the delivery does it for a handler that throws.
+- *The pause of the property* reaches `failTask` through a constructor parameter of `ZenBpmServiceTaskCompletionApiImpl`. E07 has to hand it to both the delivery and the completion.
+- *Without an open delivery* a failure cannot be repeated when its answer is lost (`OutcomeUnknown`). It is in the KDoc.
+
+**Evidence.** `ServiceTaskFailureIT` (5 more tests, on the engine), `ZenBpmServiceTaskCompletionApiImplTest` (11 more), `OpenDeliveryTest` (one more). Gap 14 is measured. 13 mutants: 11 killed at once,
+and two after tests were added: a completion that is under way when the next attempt comes, and a command that is refused before it began.
 
 ## F4.3 Locks
 

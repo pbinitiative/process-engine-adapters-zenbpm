@@ -546,9 +546,20 @@ same, and the job comes again when its lock lapsed.
 variables are read on the thread of the handler, when a subscription is found, and not when the job arrives. The handler was never called, so neither is its
 termination handler.
 
-*Planned: `failTask` of the application.*
+**`failTask` of the application** sends the retries and the pause of the command where it has them. `retryCount` replaces the number of retries that are left, and `0` is an
+incident at once. Without them the same holds as for a handler that throws. The engine takes whole seconds, so a fraction is rounded up. `errorDetails` is appended to the
+reason, since the engine has one message field. The task ends with `complete`, because it was failed as the application asked.
 
-`SubscribingServiceTaskDeliveryTest` and `ServiceTaskDeliveryIT` hold this.
+A failure that is answered `409` says one of two things: the job has ended, or another delivery of it is the current one. The adapter reads the job. When it has ended, so does the task. When it is
+still active, the future fails and nothing ends.
+
+A task that is not open here has neither a token nor a client id. When the answer to such a failure is lost, the future fails with `ZenBpmException.OutcomeUnknown` and nothing is
+repeated, since a second failure would spend a second retry. A lock somebody else holds stands, so the job comes again only when that has lapsed.
+
+The engine's default of one retry means that a job without `retries` in the model becomes an incident at its first failure (gap 14). The reference page is to say so and to recommend `retries` in the
+model, or `JOBS_DEFAULT_RETRIES` on the engine.
+
+`SubscribingServiceTaskDeliveryTest`, `ZenBpmServiceTaskCompletionApiImplTest`, `ServiceTaskDeliveryIT` and `ServiceTaskFailureIT` hold this.
 
 ### 16. `payloadDescription` is applied in the adapter
 
@@ -578,6 +589,7 @@ with the same `attempt`, the adapter takes over the new token and lock and does 
 runs or the job waits for a thread. With another `attempt` it is a new delivery. The old one is terminated with `delete` first, and the new one is handed to its handler after that.
 
 An answer to a call of an old delivery never ends the current one. A failure that is refused because a repeat was adopted just then is sent again with the token of that repeat.
+The engine may hand the next attempt out before it has answered the failure. Then the old delivery ends with `complete` when the application failed it, and the late answer changes nothing.
 
 The termination handler of the application runs on a thread of its own when the stream ended the task. What it throws is logged and changes nothing.
 

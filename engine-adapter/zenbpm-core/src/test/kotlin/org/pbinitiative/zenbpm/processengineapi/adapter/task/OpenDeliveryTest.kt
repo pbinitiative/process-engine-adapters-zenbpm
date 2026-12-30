@@ -67,5 +67,18 @@ internal class OpenDeliveryTest {
     assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, delivery.named(JobFailure()))).isNotNull()
   }
 
+  /** The engine may hand the next attempt out before it has answered the failure that led to it. */
+  @Test
+  fun `a delivery that a successor ends was ended by the application only while a failure of it is under way`() {
+    assertThat(delivery().endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(delivery().apply { commandBegins() }.endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(delivery().apply { commandBegins(failsTheTask = true) }.endBySuccessor()?.reason).isEqualTo(TaskInformation.COMPLETE)
+    val refused = delivery().apply {
+      commandBegins(failsTheTask = true)
+      commandEnded()
+    }
+    assertThat(refused.endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
+  }
+
   private fun delivery() = OpenDelivery(job(1), lock, "client", repository) { _, _ -> }
 }

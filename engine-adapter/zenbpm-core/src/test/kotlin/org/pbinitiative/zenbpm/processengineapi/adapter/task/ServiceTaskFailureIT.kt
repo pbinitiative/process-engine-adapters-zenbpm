@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
+import dev.bpmcrafters.processengineapi.task.FailTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskInformation
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -14,9 +15,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import java.time.Duration
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class ServiceTaskFailureIT {
@@ -93,6 +96,89 @@ internal class ServiceTaskFailureIT {
     completion.completeTask(CompleteTaskCmd(task)).get()
 
     assertThat(ofTask.await().information.meta["activityId"]).isEqualTo("task")
+  }
+
+  // Failure
+
+  @Test
+  fun `a failed task comes again after its pause, with one retry less`() = application {
+    val process = deployed(TestModel.bpmn("service-task").with("retries=\"3\"", "retries=\"3\" retryBackoff=\"PT3S\""))
+    val tasks = Tasks { if (it.information.meta["retries"] == "3") completion.failTask(FailTaskCmd(it.taskId, "no money", "account 4711")) }
+    subscribe(process.id, tasks)
+    engine.client.startInstance(process.id)
+
+    val (first, second) = tasks.await(2).let { tasks.all }
+
+    assertThat(second.information.meta["retries"]).isEqualTo("2")
+    assertThat(Duration.between(first.at, second.at)).isBetween(Duration.ofMillis(2_500), Duration.ofSeconds(60))
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.COMPLETE)
+    assertThat(engine.client.job(first.taskId.toLong())?.lastFailureMessage).isEqualTo("no money: account 4711")
+  }
+
+  @Test
+  fun `the command overrides the retries and the pause of the model`() = application {
+    val process = deployed(TestModel.bpmn("service-task").with("retries=\"3\"", "retries=\"3\" retryBackoff=\"PT1H\""))
+    val tasks = Tasks { if (it.information.meta["retries"] == "3") completion.failTask(FailTaskCmd(it.taskId, "a", null, 7, Duration.ofMillis(100))) }
+    subscribe(process.id, tasks)
+    engine.client.startInstance(process.id)
+
+    val (first, second) = tasks.await(2).let { tasks.all }
+
+    assertThat(second.information.meta["retries"]).isEqualTo("7")
+    // A fraction of a second is rounded up.
+    assertThat(Duration.between(first.at, second.at)).isGreaterThan(Duration.ofMillis(900))
+  }
+
+  @Test
+  fun `a task without retries left becomes an incident, and so does one whose command says so`() = application {
+    listOf("retries=\"1\"" to null, "retries=\"3\"" to 0).forEach { (model, count) ->
+      val process = deployed(TestModel.bpmn("service-task").with("retries=\"3\"", model))
+      assertThat(failOnce(process, count)).isEqualTo(JobState.FAILED)
+    }
+  }
+
+  @Test
+  fun `a model that names no retries has one attempt, and its first failure is an incident`() = application {
+    val process = deployed(TestModel.bpmn("service-task").with(" retries=\"3\"", ""))
+
+    assertThat(failOnce(process, null)).isEqualTo(JobState.FAILED)
+  }
+
+  /** Fails the task of an instance, and returns what became of the job. There has to be an incident when it failed for good. */
+  private fun ApplicationUnderTest.failOnce(process: TestModel, retryCount: Int?): JobState? {
+    val tasks = Tasks()
+    subscribe(process.id, tasks)
+    val instance = engine.client.startInstance(process.id).key
+    val task = tasks.await().taskId
+    completion.failTask(FailTaskCmd(task, "no money", null, retryCount, null)).get()
+    assertThat(engine.client.incidents(instance).items).hasSize(1)
+    return engine.client.job(task.toLong())?.state
+  }
+
+  @Test
+  fun `the failure of a superseded delivery fails its future and leaves the current one alone`() = application {
+    val process = deployed(TestModel.bpmn("service-task"))
+    val (before, now) = Tasks() to Tasks()
+    val subscription = subscribe(process.id, before)
+    engine.client.startInstance(process.id)
+    val task = before.await().taskId
+    unsubscribe(subscription)
+    ApplicationUnderTest(engine).use { other ->
+      other.start().subscribe(process.id, now)
+      // Frees the lock of the first one, so that the other application gets the job.
+      engine.client.failJob(task.toLong(), JobFailure("somebody else", retries = 3, clientId = clientId))
+      now.await()
+
+      val future = completion.failTask(FailTaskCmd(task, "too late", null))
+
+      assertThatThrownBy { future.get() }.cause().isInstanceOf(ZenBpmException.Gone::class.java).hasMessageContaining("another delivery of it is the current one")
+      assertThat(now.ended).isEmpty()
+      val job = engine.client.job(task.toLong())
+      assertThat(job?.state).isEqualTo(JobState.ACTIVE)
+      assertThat(job?.lastFailureMessage).isEqualTo("somebody else")
+      other.completion.completeTask(CompleteTaskCmd(task)).get()
+      assertThat(now.ended.single().reason).isEqualTo(TaskInformation.COMPLETE)
+    }
   }
 
   private fun application(test: ApplicationUnderTest.() -> Unit) = ApplicationUnderTest(engine).use { it.start().test() }
