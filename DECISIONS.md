@@ -102,7 +102,8 @@ cycle starts another instance each time the timers are moved, for as long as the
 **The settings are those of the annotation** and of its property providers. A system property is none: a test would then run on another engine than the one it names, and nothing in it would tell. A setting that begins with `zenbpm.` and is unknown is refused; any other
 key is left alone, because a provider may hand over the properties of a whole application.
 
-The contract suites run on it as well. A suite or scenario the engine cannot carry is excluded with a reference to its gap, never silently.
+**The contract suites** run on the shared engine as well, and once more in `ContractRepetitionIT`, with their scenarios in either order. A scenario the engine cannot carry is skipped with its reason and never silently: `bin/list-skipped-tests.py` names every skipped test in the summary of the CI job, and fails for
+one it does not know. So does a test that begins to be skipped by itself. There is one exclusion, the scenario about signals (gap 1).
 
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less: the order at the end and its five seconds, the settings, and that an engine which already runs has to be declared to be in test mode.*
 

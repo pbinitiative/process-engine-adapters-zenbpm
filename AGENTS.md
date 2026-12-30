@@ -31,7 +31,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
-  files with the engine, `add-bpmn-diagram.py` gives a model a diagram.
+  files with the engine, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
 - `examples`: *planned: E10.*
 - `docs`: the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
@@ -61,6 +61,7 @@ newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
+- No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
 - `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process
@@ -74,6 +75,8 @@ newer Java than 21, whatever JDK it runs on.
   answers, and `ListedTasks`, the job list of a mocked client.
 - In the starter, `starterContext(...)` has the beans of an application without starting its lifecycle, and `ApplicationOfTheTest.start(...)` is an application on the shared engine as it is started in production. `ApplicationJvm` runs one in a JVM of its own, for what
   depends on all threads or on the class path. Close each application in the test that opened it. The starter logs through Logback, so its tests read the log with Spring Boot's `CapturedOutput`.
+- In `zenbpm-testing`, `processTest(...)` runs a test in the context a test class of an application gets, and closes it. `SharedEngine` sees the engine past the module. An assertion needs a test where it fails, with the text a person reads; give that test the setting `SOON`. The runners of the contract
+  suites are in the package `contract`, their models in `src/test/resources/contract/zenbpm`. A model there says what it leaves out and hides no gap.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`

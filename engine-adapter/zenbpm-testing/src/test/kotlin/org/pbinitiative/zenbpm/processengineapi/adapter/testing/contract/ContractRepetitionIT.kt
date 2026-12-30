@@ -67,9 +67,13 @@ internal class ContractRepetitionIT {
   private companion object {
     const val BACKWARDS = "org.pbinitiative.zenbpm.processengineapi.adapter.testing.contract.ContractRepetitionIT\$Backwards"
 
-    val SUITES: List<KClass<*>> = listOf(ExternalTaskCompatibilityIT::class, UserTaskProcessCompatibilityIT::class, UserTaskAssignmentCompatibilityIT::class)
+    val SUITES: List<KClass<*>> = listOf(
+      ExternalTaskCompatibilityIT::class, UserTaskProcessCompatibilityIT::class, UserTaskAssignmentCompatibilityIT::class,
+      AlternateStartCompatibilityIT::class, MessageAndSignalCompatibilityIT::class, TimerCompatibilityIT::class,
+    )
 
-    const val SCENARIOS = 6
-    val PROCESSES = listOf("contract-external-task", "contract-user-task")
+    /** Without the one that is skipped. */
+    const val SCENARIOS = 10
+    val PROCESSES = listOf("contract-external-task", "contract-user-task", "contract-alternate-starts", "contract-message-and-signal", "contract-timer")
   }
 }

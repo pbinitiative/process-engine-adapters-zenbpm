@@ -89,8 +89,8 @@ class ApprovalTest : ProcessScenarioTest<ApprovalActions, ApprovalAssertions>() 
 }
 ```
 
-The first test starts the engine in a container, which all tests of the JVM share, so Docker has to run. At its end a test cancels the instances it started. `timePasses` moves the timers of the whole engine: do not run such tests in parallel. The settings, for example for an engine that already runs, are described at
-`ZenBpmProcessTestInitializer`; what an assertion means stands in decisions 33 and 49 of [DECISIONS.md](DECISIONS.md).
+The first test starts the engine in a container, which all tests of the JVM share, so Docker has to run. At its end a test cancels the instances it started. `timePasses` moves the timers of the whole engine: do not run such tests in parallel. [docs/testing-zenbpm.md](docs/testing-zenbpm.md) has the settings, what a test has to know, and
+which scenario of the API's contract suites the adapter leaves out.
 
 ## Building
 

@@ -6,6 +6,12 @@ ZenBPM, and the proof that the adapter meets the contract suites.
 **Done when.** `@UseProcessTestInitializer(qualifier = "zenbpm")` runs a JGiven process test against a container,
 and the contract suites run in CI with every exclusion named and tied to a gap.
 
+*Met on 2026-12-30,* but for one thing only a pull request can show:
+
+- `@UseProcessTestInitializer(qualifier = "zenbpm")` runs a JGiven process test against a container: `ZenBpmProcessScenarioIT`
+- the contract suites run: the six runners in `testing/contract`, with `./mvnw clean verify`, which is what the check `build` runs. That they run in CI is seen on the pull request of this epic.
+- every exclusion is named and tied to a gap: there is one, the scenario about signals, gap 1. It is in the [testing page](../testing-zenbpm.md#the-contract), and `bin/list-skipped-tests.py` writes it into the summary of the job and fails for any other.
+
 **Contract references.** D33. G1, G10, G20. Questions 6 and 13.
 [Analysis 02, section 11](../analysis/02-api-requirements-mapping.md).
 
@@ -111,7 +117,7 @@ Instruction 3 finds nothing to declare: no suite of this story reads the payload
 
 ### S8.2.2 Contract: alternate starts, message and signal, timer
 
-- [ ] **Depends on:** S8.2.1, S3.2.2, S5.2.2. The answer to question 13 decided that the contract may split.
+- [x] **Depends on:** S8.2.1, S3.2.2, S5.2.2. The answer to question 13 decided that the contract may split.
 
 **Instructions**
 
@@ -131,3 +137,30 @@ Instruction 3 finds nothing to declare: no suite of this story reads the payload
 Orchestrator's trial); a cluster was not tried. While a *new version* of a deployed process is being deployed, the message can be answered `404` (decision 38). For
 instruction 2: the second wait state needs a message name of its own or the same key as a string, since a correlation key has to be a string (gap 34) and only one process
 can begin with a message (gap 35). A model with a signal catch event is refused with `400`, which `SignalModelsIT` of the core shows.
+
+**Done, 2026-12-30.** `AlternateStartCompatibilityIT` (2) and `TimerCompatibilityIT` (1) pass. Of `MessageAndSignalCompatibilityIT` (2) the message scenario passes and the signal scenario is skipped. `ContractRepetitionIT` (3) runs all six suites in either order. `WithoutSignalsTest` (3) holds that the skipped scenario is one of the suite under
+its whole name, that nothing else is skipped, and that the script knows the same one. Mutants, each seen to fail: the name compared by its beginning; a name the suite does not have; the condition taken away; nothing cancelled at the end of a test, where the message scenario itself fails at its second run, since the instance left behind holds the message (gap 28).
+
+*Instruction 1, measured:* a start message right behind the first deployment of its process was answered `201` with `started` fifty times out of fifty, each time for a new process and message, on one node. No wait and no new gap. A cluster was not tried.
+
+**Decided by the Implementor, 2026-12-30.**
+
+- *The reason of the skip does not give the number of the gap.* No source file may cite one (`CitationConventionTest`). It names decision 26 and the row about signals; the testing page gives the number.
+- *The report of CI.* Maven prints how many tests were skipped and no name. So a step of the job `build` runs `bin/list-skipped-tests.py`, which writes the names and reasons into the summary of the job and fails for a test that is no known exclusion. Tried by hand: with an unknown one it ends with 1, without any report with 2. The step names
+  its shell, because without that GitHub's bash ignores a failure in front of a pipe.
+
+**For the maintainer: a proposal to split the suite.** The answer to question 13 allows it; the pipeline sends nothing to other repositories. To be filed at `bpm-crafters/process-engine-api-testing` as it is:
+
+> **Split `MessageAndSignalCompatibilitySuite` into one suite for messages and one for signals**
+>
+> An engine without signals cannot run this suite as it is. ZenBPM is one: it correlates messages, and it refuses a model with a signal catch event. The scenario about the message expects the process to wait for a signal afterwards, so it cannot be deployed there although it never sends the signal.
+>
+> The adapter for ZenBPM runs the first scenario with a model in which a second message stands where the suite expects a signal, and skips the second scenario by its name with an `ExecutionCondition`, because the test methods of a suite are final. That works, but the fixture then says `signalCatchElementId()` and `signalName()` for something that is no signal, and the name of the method has to be kept in step.
+>
+> Proposal:
+>
+> - `MessageCompatibilitySuite` with the scenario "adapter correlates a message to the waiting process". Its fixture names the element the process waits at after the message, of whatever kind.
+> - `SignalCompatibilitySuite` with the scenario "adapter delivers a signal to the waiting process" and a model of its own, which waits for the signal right after the start.
+> - `MessageAndSignalCompatibilitySuite` stays for a release as deprecated, so that no adapter breaks.
+>
+> An adapter whose engine has no signals then leaves out one suite, and says so by not having a runner for it.
