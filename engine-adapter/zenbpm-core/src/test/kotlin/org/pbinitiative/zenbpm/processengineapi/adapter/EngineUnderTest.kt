@@ -9,6 +9,8 @@ import dev.bpmcrafters.processengineapi.deploy.NamedResource
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmClientConfiguration
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
@@ -37,6 +39,9 @@ internal class EngineUnderTest(
   /** The engine without the adapter, and without a relay. */
   val requests = EngineRequests(engine.restAddress)
 
+  /** The instances of a [process], in no order a test may count on. */
+  fun instances(process: TestModel): List<ProcessInstanceRef> = client.instances(InstanceFilter(bpmnProcessId = process.id)).items
+
   override fun close() {
     executor.shutdownNow()
     client.close()
@@ -46,3 +51,6 @@ internal class EngineUnderTest(
 internal fun TestModel.resource(name: String = "$id.bpmn") = NamedResource(name, content.inputStream())
 
 internal fun bundle(vararg models: TestModel) = DeployBundleCommand(models.map { it.resource() })
+
+/** A process whose instances wait for a message by its name alone. The message has the id of the model for its name. */
+internal fun waitsWithoutKey() = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")

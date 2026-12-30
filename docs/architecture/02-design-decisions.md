@@ -403,6 +403,9 @@ of one name one after another is dropped when the pin carries that fix.
 
 ### 38. A start by message returns the instance the engine's answer names
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30. An answer without an outcome is `ZenBpmException.OutcomeUnknown` there and a `404` is
+`ZenBpmException.NotWaiting`, not the permanent errors this draft names.*
+
 `StartProcessByMessageCmd` is sent as `POST /messages` without a correlation key. The answer carries
 `processInstanceKey` and `outcome` (#1006), and the key becomes `instanceId`. The adapter adds no variable to the
 payload, makes no second call and sends publications of one name in parallel, because the engine starts an
@@ -427,6 +430,9 @@ This replaces decision 24. The entry stands here, out of the order of numbers, b
 
 ### 25. A correlation that nothing waits for fails the future
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30 without the two exceptions this draft names: a `404` is `ZenBpmException.NotWaiting`, and a `201` without an outcome
+`ZenBpmException.OutcomeUnknown`.*
+
 `correlateMessage` publishes with the correlation key. `201` completes the future. `404` fails it with
 `NoMatchingSubscriptionException`, after repeating for `correlation.retry-window` when that is set; the default
 is no repetition. The adapter does not buffer messages. The restrictions `messageId` and `messageTTL` are not
@@ -447,6 +453,8 @@ Since #1006 the answer tells this case apart: when its `outcome` is
 does not fail it, because the instance runs already and a caller that repeats the command would start another.
 
 ### 26. The signal API exists and refuses every call
+
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30. The text of the exception says what is missing and does not name the gap.*
 
 The starter registers a `SignalApi` bean, because applications and the testing runtime inject one.
 `sendSignal` returns a future failed with `UnsupportedOperationException` that names gap 1. Emulating signals

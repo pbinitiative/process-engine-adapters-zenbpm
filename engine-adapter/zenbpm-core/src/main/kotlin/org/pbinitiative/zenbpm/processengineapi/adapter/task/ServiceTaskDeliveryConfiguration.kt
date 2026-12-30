@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.LONGEST_TIME
 import java.time.Duration
 
 /**

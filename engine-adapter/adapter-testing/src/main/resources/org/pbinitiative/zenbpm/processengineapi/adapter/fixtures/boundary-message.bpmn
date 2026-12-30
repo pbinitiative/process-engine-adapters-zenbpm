@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="message" name="boundary-message">
+    <bpmn:extensionElements>
+      <zenbpm:subscription correlationKey="=order"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="boundary-message" name="Takes a message while a task is open" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-task" sourceRef="start" targetRef="task"/>
+    <bpmn:serviceTask id="task" name="Task">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="boundary-message"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-task</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="boundary" name="Message" attachedToRef="task" cancelActivity="true">
+      <bpmn:outgoing>to-after</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="definition" messageRef="message"/>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="to-end" sourceRef="task" targetRef="end"/>
+    <bpmn:sequenceFlow id="to-after" sourceRef="boundary" targetRef="after"/>
+    <bpmn:serviceTask id="after" name="After the message">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="boundary-message-after"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-after</bpmn:incoming>
+      <bpmn:outgoing>from-after</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="from-after" sourceRef="after" targetRef="end-of-after"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="end-of-after">
+      <bpmn:incoming>from-after</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="boundary-message">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="192" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="after_di" bpmnElement="after">
+        <dc:Bounds x="160" y="166" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task_di" bpmnElement="task">
+        <dc:Bounds x="320" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end-of-after_di" bpmnElement="end-of-after">
+        <dc:Bounds x="352" y="210" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="480" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="boundary_di" bpmnElement="boundary">
+        <dc:Bounds x="394" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-task_di" bpmnElement="to-task">
+        <di:waypoint x="228" y="98" />
+        <di:waypoint x="274" y="98" />
+        <di:waypoint x="274" y="120" />
+        <di:waypoint x="320" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="420" y="120" />
+        <di:waypoint x="450" y="120" />
+        <di:waypoint x="450" y="98" />
+        <di:waypoint x="480" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-after_di" bpmnElement="to-after">
+        <di:waypoint x="412" y="178" />
+        <di:waypoint x="412" y="266" />
+        <di:waypoint x="210" y="266" />
+        <di:waypoint x="210" y="246" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="from-after_di" bpmnElement="from-after">
+        <di:waypoint x="260" y="206" />
+        <di:waypoint x="306" y="206" />
+        <di:waypoint x="306" y="228" />
+        <di:waypoint x="352" y="228" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

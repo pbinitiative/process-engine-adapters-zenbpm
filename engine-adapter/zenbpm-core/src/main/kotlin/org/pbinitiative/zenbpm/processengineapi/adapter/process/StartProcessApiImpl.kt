@@ -13,9 +13,11 @@ import dev.bpmcrafters.processengineapi.process.ProcessInformation
 import dev.bpmcrafters.processengineapi.process.StartProcessApi
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionAtElementCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd
+import dev.bpmcrafters.processengineapi.process.StartProcessByMessageCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessCommand
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
@@ -23,6 +25,8 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.inDoubtAt
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.publish
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.unknownEffect
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
@@ -30,6 +34,9 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * Starts process instances. A restriction to a tenant is accepted and has no effect, see decision 27 in the repository's DECISIONS.md.
+ *
+ * A start by message starts the process that holds the message, whatever the restriction `processDefinitionKey` says: it is accepted at every
+ * start and has no effect, see decision 22 in the repository's DECISIONS.md.
  *
  * A start whose answer is lost fails with [ZenBpmException.OutcomeUnknown] and is not repeated, see decision 7 in the repository's
  * DECISIONS.md.
@@ -46,6 +53,7 @@ class StartProcessApiImpl @JvmOverloads constructor(
   override fun startProcess(cmd: StartProcessCommand): CompletableFuture<ProcessInformation> = when (cmd) {
     is StartProcessByDefinitionCmd -> startByDefinition(cmd)
     is StartProcessByDefinitionAtElementCmd -> startAtElement(cmd)
+    is StartProcessByMessageCmd -> startByMessage(cmd)
     else -> throw IllegalArgumentException("Unsupported start command ${cmd.javaClass.simpleName}.")
   }
 
@@ -67,6 +75,27 @@ class StartProcessApiImpl @JvmOverloads constructor(
     inDoubtAt(404, 409, 500) { call { startInstanceAt(definition.key, listOf(cmd.elementId), payload) } }.toProcessInformation(cmd.definitionKey)
   }
 
+  // see decision 38 in the repository's DECISIONS.md
+  private fun startByMessage(cmd: StartProcessByMessageCmd) = commands.execute(cmd, { ensureNoBusinessKey(cmd.restrictions) }) {
+    logger.debug { "PROCESS-ENGINE-ZENBPM-134: Starting an instance with the message '${cmd.messageName}'." }
+    val result = publish(cmd.messageName, correlationKey = null, cmd.payloadSupplier.get())
+    val instance = result.processInstanceKey
+    when {
+      instance == null -> throw unknownEffect(cmd.messageName)
+      // The answer names no definition.
+      result.outcome == MessageOutcome.STARTED -> ProcessInformation("$instance", mapOf(CommonRestrictions.PROCESS_INSTANCE_ID to "$instance"))
+      result.outcome == MessageOutcome.CORRELATED -> throw takenByAnother(cmd.messageName, instance)
+      else -> throw unknownEffect(cmd.messageName)
+    }
+  }
+
+  // Permanent, though the engine did something: what it did is known, and a repetition would not help.
+  private fun takenByAnother(messageName: String, instance: Long) = ZenBpmException.Permanent(
+    "The message '$messageName' started no instance. The instance $instance, which may be the row of a sub-process, waited for it without a correlation key, or " +
+      "with an empty one, and used it up. That does not say that it has the payload or went on",
+    "POST", "/v1/messages", 201,
+  )
+
   private fun EngineCalls.latestDefinition(bpmnProcessId: String): ProcessDefinitionRef =
     readUntil(lookupTime, { processDefinitions(bpmnProcessId, onlyLatest = true).items }) { it.isNotEmpty() }
       // A cluster whose nodes once disagreed can hold a version twice. The engine takes the higher key then.
@@ -79,7 +108,7 @@ class StartProcessApiImpl @JvmOverloads constructor(
   // The engine takes one only at a start by definition. It would be lost without an error.
   private fun ensureNoBusinessKey(restrictions: Map<String, String>) {
     ensureSupported(restrictions)
-    require(CommonRestrictions.BUSINESS_KEY !in restrictions) { "ZenBPM takes a business key only at a start by definition, not at an element." }
+    require(CommonRestrictions.BUSINESS_KEY !in restrictions) { "ZenBPM takes a business key only at a start by definition, not at an element or by message." }
   }
 
   override fun meta(instance: MetaInfoAware): MetaInfo = EmptyMetaInfo

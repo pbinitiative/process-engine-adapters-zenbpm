@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.CommonRestrictions
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.LONGEST_TIME
 import java.time.Duration
 
 /** What a subscription can be restricted by. A key that is not here is refused when the application subscribes. */
@@ -36,6 +37,3 @@ internal fun workerLockDuration(restrictions: Map<String, String>): Duration? =
     }
     minOf(Duration.ofMillis(milliseconds), LONGEST_TIME)
   }
-
-/** No time that a delivery counts with is longer. */
-internal val LONGEST_TIME: Duration = Duration.ofDays(365)

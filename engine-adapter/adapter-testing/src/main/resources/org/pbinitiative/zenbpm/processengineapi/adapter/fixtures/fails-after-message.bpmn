@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="message" name="fails-after-message">
+    <bpmn:extensionElements>
+      <zenbpm:subscription correlationKey="=order"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="fails-after-message" name="Fails right after a message, in a way the message chooses" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-wait</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-wait" sourceRef="start" targetRef="wait"/>
+    <bpmn:intermediateCatchEvent id="wait" name="Wait">
+      <bpmn:incoming>to-wait</bpmn:incoming>
+      <bpmn:outgoing>to-gateway</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="definition" messageRef="message"/>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:sequenceFlow id="to-gateway" sourceRef="wait" targetRef="gateway"/>
+    <bpmn:exclusiveGateway id="gateway" name="Which way">
+      <bpmn:incoming>to-gateway</bpmn:incoming>
+      <bpmn:outgoing>to-call</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-call" sourceRef="gateway" targetRef="call">
+      <bpmn:conditionExpression>=way = "call"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:callActivity id="call" name="Call">
+      <bpmn:extensionElements>
+        <zenbpm:calledElement processId="fails-after-message-not-deployed"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-call</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:sequenceFlow id="to-end" sourceRef="call" targetRef="end"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="fails-after-message">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="wait_di" bpmnElement="wait">
+        <dc:Bounds x="256" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gateway_di" bpmnElement="gateway">
+        <dc:Bounds x="352" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="call_di" bpmnElement="call">
+        <dc:Bounds x="462" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="622" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-wait_di" bpmnElement="to-wait">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="256" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-gateway_di" bpmnElement="to-gateway">
+        <di:waypoint x="292" y="98" />
+        <di:waypoint x="322" y="98" />
+        <di:waypoint x="322" y="105" />
+        <di:waypoint x="352" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-call_di" bpmnElement="to-call">
+        <di:waypoint x="402" y="105" />
+        <di:waypoint x="432" y="105" />
+        <di:waypoint x="432" y="120" />
+        <di:waypoint x="462" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="562" y="120" />
+        <di:waypoint x="592" y="120" />
+        <di:waypoint x="592" y="98" />
+        <di:waypoint x="622" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

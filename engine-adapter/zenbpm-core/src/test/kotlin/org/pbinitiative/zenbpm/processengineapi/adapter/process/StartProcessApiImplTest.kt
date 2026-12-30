@@ -32,6 +32,8 @@ import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.Page
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
@@ -117,7 +119,7 @@ internal class StartProcessApiImplTest {
       override fun toString() = "secret"
     }
 
-    listOf(StartProcessByMessageCmd("message", UNREAD, restrictions), StartProcessByMessageAtElementCmd("message", "task", UNREAD, restrictions), another).forEach {
+    listOf(StartProcessByMessageAtElementCmd("message", "task", UNREAD, restrictions), another).forEach {
       assertThatThrownBy { api.startProcess(it) }
         .isInstanceOf(IllegalArgumentException::class.java)
         .hasMessageStartingWith("Unsupported start command")
@@ -289,6 +291,84 @@ internal class StartProcessApiImplTest {
   }
 
   @Test
+  fun `a start by message publishes the payload without a key, and returns the instance the answer names`() {
+    answersTheMessage(MessageResult(7, MessageOutcome.STARTED))
+    val restrictions = mapOf(CommonRestrictions.TENANT_ID to "tenant", CommonRestrictions.PROCESS_DEFINITION_KEY to "another")
+
+    val information = api.startProcess(StartProcessByMessageCmd("ordered", mapOf("a" to 1), restrictions)).join()
+
+    assertThat(information).isEqualTo(ProcessInformation("7", mapOf("processInstanceId" to "7")))
+    verify(client).publishMessage("ordered", null, mapOf("a" to 1))
+  }
+
+  @Test
+  fun `a business key is refused at a start by message before anything is read or sent`() {
+    listOf(CommonRestrictions.BUSINESS_KEY, CommonRestrictions.CORRELATION_KEY).forEach {
+      assertThatThrownBy { api.startProcess(StartProcessByMessageCmd("ordered", UNREAD, mapOf(it to "secret"))) }
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasMessageNotContaining("secret")
+    }
+
+    verifyNoInteractions(client)
+  }
+
+  @Test
+  fun `a preflight check of a start by message is refused before anything is read or sent`() {
+    val command = spy(StartProcessByMessageCmd("ordered", UNREAD)) { on { executionMode() } doReturn ExecutionMode.PREFLIGHT_CHECK }
+
+    assertThatThrownBy { api.startProcess(command) }.isInstanceOf(UnsupportedOperationException::class.java)
+
+    verifyNoInteractions(client)
+  }
+
+  @Test
+  fun `a message that could not be sent is sent again with the same payload`() {
+    var asked = 0
+    val unavailable = ZenBpmException.Unavailable("could not be sent", "POST", "/", null)
+    doThrow(unavailable).doReturn(MessageResult(7, MessageOutcome.STARTED)).whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    api.startProcess(StartProcessByMessageCmd("ordered", { mapOf("asked" to ++asked) })).join()
+
+    verify(client, times(2)).publishMessage("ordered", null, mapOf("asked" to 1))
+  }
+
+  @Test
+  fun `a message nothing takes or whose next step fails is sent once, and the text names it and says what may have happened`() {
+    listOf(ZenBpmException.NotWaiting("refused", "POST", "/", 404), ZenBpmException.Permanent("refused", "POST", "/", 500)).forEach {
+      assertThat(failsByMessage(it)).hasSameClassAs(it).hasCause(it).hasMessageContaining("The message 'ordered' may have had an effect all the same")
+    }
+    val noAnswer = ZenBpmException.OutcomeUnknown("no answer", "POST", "/", 502)
+    assertThat(failsByMessage(noAnswer)).isSameAs(noAnswer)
+
+    verify(client, times(3)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  @Test
+  fun `a start by message that a waiting instance took fails the future for good, and names that instance`() {
+    answersTheMessage(MessageResult(7, MessageOutcome.CORRELATED))
+
+    assertThat(api.startProcess(StartProcessByMessageCmd("ordered", mapOf("a" to "secret"))).exceptionNow())
+      .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(201) }
+      .hasMessageContainingAll("The message 'ordered' started no instance", "The instance 7", "without a correlation key, or with an empty one", "does not say that it has the payload")
+      .hasMessageNotContaining("secret")
+
+    verify(client, times(1)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  /** No body; no key; no outcome; an outcome of a newer engine. */
+  @Test
+  fun `a start by message whose answer does not say what happened fails the future as unknown`() {
+    listOf(MessageResult(), MessageResult(null, MessageOutcome.STARTED), MessageResult(null, MessageOutcome.CORRELATED), MessageResult(7, null), MessageResult(7, MessageOutcome.UNKNOWN)).forEach {
+      answersTheMessage(it)
+
+      assertThat(api.startProcess(StartProcessByMessageCmd("ordered")).exceptionNow())
+        .describedAs("$it")
+        .isInstanceOfSatisfying(ZenBpmException.OutcomeUnknown::class.java) { failure -> assertThat(failure.status).isEqualTo(201) }
+        .hasMessageContainingAll("'ordered'", "does not say what it did", "before you repeat this")
+    }
+  }
+
+  @Test
   fun `the meta info is empty and no error`() {
     assertThat(api.meta(api)).isNotNull()
   }
@@ -310,6 +390,15 @@ internal class StartProcessApiImplTest {
   private fun failsByDefinition(failure: ZenBpmException): Throwable {
     doThrow(failure).whenever(client).startInstance(any<String>(), any(), anyOrNull())
     return api.startProcess(StartProcessByDefinitionCmd("order")).exceptionNow()
+  }
+
+  private fun answersTheMessage(result: MessageResult) {
+    doReturn(result).whenever(client).publishMessage(any(), anyOrNull(), any())
+  }
+
+  private fun failsByMessage(failure: ZenBpmException): Throwable {
+    doThrow(failure).whenever(client).publishMessage(any(), anyOrNull(), any())
+    return api.startProcess(StartProcessByMessageCmd("ordered")).exceptionNow()
   }
 
   private fun assertInDoubt(failure: Throwable, status: Int) {

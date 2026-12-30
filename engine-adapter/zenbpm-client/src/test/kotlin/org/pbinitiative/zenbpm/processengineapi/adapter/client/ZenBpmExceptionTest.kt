@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 
@@ -17,6 +18,13 @@ internal class ZenBpmExceptionTest {
 
     assertThat(explained).hasSameClassAs(failure).hasMessage("POST /v1/x: went wrong. Look for it.").hasCause(failure)
     assertThat(listOf(explained.method, explained.path, explained.status)).containsExactly(failure.method, failure.path, failure.status)
+  }
+
+  @Test
+  fun `one sentence after the other can be added`() {
+    val explained = ZenBpmException.Permanent("went wrong", "POST", "/v1/x", 400).explained("Look for it.").explained("Or ask.")
+
+    assertThat(explained).hasMessage("POST /v1/x: went wrong. Look for it. Or ask.")
   }
 
   private companion object {
