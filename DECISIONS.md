@@ -305,7 +305,8 @@ future, and an unknown command is thrown.
 
 - What is wrong with the command itself is thrown by the call: its mode, an empty bundle, a resource that cannot be deployed or read, a
   restriction, a command the adapter does not support. Nothing was sent then. It is an `IllegalArgumentException`, as `require` and the
-  API's `ensureSupported` throw it, or an `UnsupportedOperationException` for something the engine cannot do at all.
+  API's `ensureSupported` throw it, or an `UnsupportedOperationException` for something the engine cannot do at all. The one exception is a signal,
+  which fails its future (decision 26).
 - What happens after that fails the future, an `Error` and a payload supplier that throws included. The supplier is asked once, on the thread of the
   command and before the first call, so a repetition sends the same payload. The future holds the exception itself in every mode: `get()`
   wraps it in an `ExecutionException` and `join()` in a `CompletionException`, and a callback added to the future sees it as it is.
@@ -411,7 +412,7 @@ engine node cannot show.
 ### 27. A tenant is accepted and silently ignored
 
 The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several
-engines, which passes a tenant on every call, runs unchanged. The adapter does nothing with the value: it is not sent to the engine, a
+engines, which passes a tenant on every call, runs unchanged. The one set without them is that of the signals, which are all refused (decision 26). The adapter does nothing with the value: it is not sent to the engine, a
 `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, a message with one goes to whoever waits for it, and no error
 or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and `CorrelationApiIT` hold this ("a tenant changes nothing").
 
@@ -491,6 +492,23 @@ for as with every command (decision 7), so an attempt can end after the window, 
 
 `CorrelationApiIT` holds this on the engine, `CorrelationApiImplTest` and `ZenBpmCommandRetryTest` hold what an engine does not do when a test wants it to: an answer
 without an outcome, and the times of the window.
+
+### 26. The signal API exists and refuses every call
+
+ZenBPM has no signals and does not plan them (gap 1; answer to question 7 of 2026-12-14), so the refusal is the lasting behaviour. `SignalApiImpl` exists all the same,
+because applications and the testing runtime inject a `SignalApi`; the starter is to register it (*planned*). Emulating signals with messages was considered and dropped:
+a signal reaches every waiting instance and needs no key, and a message reaches one.
+
+`sendSignal` returns a future that has failed with `UnsupportedOperationException`. The text names the signal and says that ZenBPM has none. **That is the one refusal
+that arrives in the future** and is not thrown by the call as decision 41 says: nothing is wrong with the command that its author could correct, and code written for an
+engine with signals has its error handling at the future. *The plan had both rules; that this one holds for signals was decided by the pipeline on 2026-12-30 in the
+owners' place.*
+
+Every signal is refused with the same exception, whatever its restrictions and its execution mode. No restriction is supported, and none is looked at, a tenant included,
+so that nobody corrects a command that cannot succeed. The payload is not asked for.
+
+`SignalApiImplTest` holds this. `SignalModelsIT` shows what the engine does with models: a catch, throw or boundary event with a signal is refused at the deployment, and
+a start or end event with one runs as if it had none.
 
 ## Service tasks
 

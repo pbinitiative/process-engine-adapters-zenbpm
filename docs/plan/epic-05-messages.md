@@ -142,7 +142,7 @@ started instance, or called unknown; an unknown outcome returned, or an answer w
 
 ### S5.3.1 Signal refusal
 
-- [ ] **Depends on:** S3.1.1.
+- [x] **Depends on:** S3.1.1.
 
 **Instructions**
 
@@ -153,3 +153,15 @@ started instance, or called unknown; an unknown outcome returned, or an answer w
 
 - Unit: the future fails with the exception.
 - Engine: a model with a signal catch event is refused at deployment; one with a signal start and a signal end event deploys and runs. This measures G1.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The future fails, and the call does not throw,* as the story and decision 26 say. Decision 41 has the opposite rule for what the engine cannot do at all. The other option was to follow 41 and throw. The story was followed: nothing is wrong with the
+  command that its author could correct. Decision 26 is the named exception, and 41 points to it.
+- *Restrictions are not looked at,* or a signal with a tenant would be answered differently from one without. Decision 27 names the exception.
+- *The text does not name gap 1,* although instruction 1 wants it. `CitationConventionTest` refuses the number of a gap in a source file, also in a text, because it
+  would mean nothing to a user of the adapter. The text says in words what is missing.
+- *The models that do not deploy* are made in the test out of models that do, with the signal in the place of the message. So the signal is what is refused, and no file in the repository is a model that cannot be deployed.
+
+**Evidence.** `SignalApiImplTest` (2 tests) and `SignalModelsIT` (4, on the engine). Gap 1 is measured. Mutants, all killed: the refusal thrown instead of in the future;
+a future that succeeds; the restrictions looked at; a tenant in the supported set; the payload asked for.
