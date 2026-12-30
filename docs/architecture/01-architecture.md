@@ -201,7 +201,7 @@ sequenceDiagram
       Note over P: nothing, the page skipped it
     else completed
       P->>H: termination(reason = complete)
-    else terminated, failed or gone
+    else terminated, failed, or gone at two looks
       P->>H: termination(reason = delete)
     end
   end

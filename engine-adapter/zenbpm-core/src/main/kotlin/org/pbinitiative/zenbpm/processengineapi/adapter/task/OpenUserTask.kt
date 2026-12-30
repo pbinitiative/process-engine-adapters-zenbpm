@@ -7,6 +7,9 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
 import dev.bpmcrafters.processengineapi.task.TaskInformation
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -14,7 +17,10 @@ import kotlin.concurrent.withLock
  * What this application instance knows of a user task, see decision 17 in the repository's DECISIONS.md. The look, which also runs the handlers, and the commands of
  * the application act on it at the same time. Each method is one atomic step.
  */
-internal class OpenUserTask(val key: Long, private val repository: SubscriptionRepository) {
+internal class OpenUserTask(val key: Long, private val repository: SubscriptionRepository, look: Long) {
+
+  /** @param final whether the job can never be active again. One that failed can, when its incident is resolved. */
+  private class End(val final: Boolean, val at: Instant)
 
   private val state = ReentrantLock()
 
@@ -31,12 +37,93 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   private var failures = 0
   private var offeredAt = 0L
 
+  private var end: End? = null
+
+  // The last look that had begun when the task became known here or ended. What it lists may be older than that.
+  private var since = look
+
+  // How many complete looks in a row did not list a task of which nothing but its key is to be remembered.
+  private var misses = 0
+
+  // The engine had no such job when it was asked last.
+  private var absent = false
+
   private var forgotten = false
 
   val taskId: String get() = "$key"
 
   /** Who the task belongs to while that subscription lasts. */
   val subscription: TaskSubscriptionHandle? get() = state.withLock { chosen }
+
+  /** The last look at which the job could not be read by its key. */
+  var unreadAt = 0L
+    get() = state.withLock { field }
+    set(value) = state.withLock { field = value }
+
+  /** Whether the application has the task and has not heard of its end. */
+  val isOpen: Boolean get() = state.withLock { delivered != null && end == null }
+
+  /**
+   * This [look] lists the task as an active one. What that says of a task that ended here depends on how it ended: the list may be older than the end, or come from a
+   * node that lags behind, or the job may really be active again.
+   */
+  fun listed(look: Long, now: Instant): Listed = state.withLock {
+    absent = false
+    val end = end
+    if (end != null && look <= since) return Listed.IGNORED
+    misses = 0
+    when {
+      end == null -> Listed.OPEN
+      end.final || look < offeredAt || now < end.at + SETTLED -> Listed.IGNORED
+      else -> Listed.DOUBTFUL
+    }
+  }
+
+  /** The job of a task that ended here is active, as this [look] read. `false` when the task has ended once more since the look began. */
+  fun revive(look: Long): Boolean = state.withLock {
+    if (end == null || look <= since || forgotten) return false
+    end = null
+    delivered = null
+    chosen = null
+    failures = 0
+    offeredAt = 0
+    true
+  }
+
+  /** The engine says that the task, which ended here, will never be active again. */
+  fun endedForGood(): Unit = state.withLock { end = end?.let { End(true, it.at) } }
+
+  /**
+   * The engine was asked for the job, and has it or not. Whether it had none the last time either: the first time a node may have answered that lags behind.
+   */
+  fun isGone(job: JobRef?): Boolean = state.withLock { (absent && job == null).also { absent = job == null } }
+
+  /** This complete [look] does not list the task, which is not open. Whether nothing has to be remembered of it any more. */
+  fun missed(look: Long): Boolean = state.withLock {
+    if (isOpen || look <= since) return false
+    ++misses >= FORGOTTEN_AFTER
+  }
+
+  /**
+   * Ends the task here. From now on no handler is called for it.
+   *
+   * @param reason of the termination, as in [TaskInformation]
+   * @param final whether the job can never be active again
+   * @param look the last one that has begun
+   * @return what the application has to be told, for exactly one caller, and `null` for every other
+   */
+  fun end(reason: String, final: Boolean, look: Long, now: Instant): Termination? = state.withLock {
+    if (forgotten) return null
+    val before = end
+    end = End(final || before?.final == true, now)
+    since = look
+    misses = 0
+    if (before != null) return null
+    owed = null
+    val task = delivered ?: return null
+    repository.deactivateSubscriptionForTask(taskId)
+    Termination(task, reason)
+  }
 
   /** Whether the task waits out a pause at this [look]. */
   fun isPaused(look: Long): Boolean = state.withLock { look < offeredAt }
@@ -49,7 +136,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
    * @return the reason, as in [TaskInformation], or `null` when there is nothing to tell
    */
   fun due(subscription: TaskSubscriptionHandle, assignee: String?): String? = state.withLock {
-    if (forgotten) return null
+    if (forgotten || end != null) return null
     // Two subscriptions can be equal, and each is one of its own.
     val new = delivered?.subscription !== subscription
     val reason = when {
@@ -67,7 +154,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
 
   /** The handler is about to be called with [task]. `false` when it must not be any more. */
   fun begin(task: DeliveredTask): Boolean = state.withLock {
-    if (forgotten) return false
+    if (forgotten || end != null) return false
     delivered = task
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true
@@ -95,11 +182,23 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   fun forget(): Unit = state.withLock {
     if (forgotten) return
     forgotten = true
-    if (delivered != null) repository.deactivateSubscriptionForTask(taskId)
+    if (isOpen) repository.deactivateSubscriptionForTask(taskId)
   }
 
   internal companion object {
     /** With a look every five seconds that is a little more than five minutes. */
     const val LONGEST_PAUSE = 64L
+
+    /** How many complete looks in a row have to be without an ended task until it is forgotten. */
+    const val FORGOTTEN_AFTER = 2
+
+    /** For how long a node that lags behind may not know what another one has written. */
+    val SETTLED: Duration = Duration.ofSeconds(2)
   }
 }
+
+/** What a list says of a task: it is open, or it ended and the list means nothing, or it ended and its job may be active again. */
+internal enum class Listed { OPEN, IGNORED, DOUBTFUL }
+
+/** The end of a [task], to be told to the application. */
+internal class Termination(val task: DeliveredTask, val reason: String)

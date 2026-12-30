@@ -812,9 +812,18 @@ The engine tells nobody of a user task (gap 9), so `PullUserTaskDelivery.refresh
 | a task its subscription has not received yet | delivers it with reason `create` |
 | a delivered task whose assignee is not the one that was told | delivers it with reason `assign` |
 | a delivered task, unchanged | nothing |
+| a delivered task that is not listed | reads its job by its key, see below |
+
+**A task that is missing from a list is not proof that it ended.** The engine pages by position, so a task on page two is skipped when one on page one completes between the two requests (`zenbpm/docs/reference/jobs.md`). The job itself tells, and it tells a completion elsewhere from a
+cancellation. `active`, or a state this version does not know: nothing. `completed`: the task is terminated with `complete`. `terminated` or `failed`: with `delete`. No such job: with `delete`, but only when the next look finds the same, since a node that lags behind answers so too. A read
+that fails ends nothing, and a look that failed on any page of any job type ends no task at all. A job that cannot be read is asked for last at the next look, so that it keeps no other end away.
+
+**An ended task is not delivered because an old list still has it.** Its key is remembered until two complete looks in a row, begun after the end, do not list it. How it ended decides what a list means that has it. `completed` and `terminated` are final. A job that failed becomes active again, with the
+same key, when its incident is resolved. So a task that ended in any other way than those two is read by its key when it is listed again two seconds or more after its end, and is delivered as a new one when it is `active`.
 
 **A task has one subscription at a time,** the oldest that accepts it, as with service tasks. Subscriptions are compared by identity: an application that unsubscribes and registers the same handler again has a new one that equals the old, and the new one
-gets every open task as a new one, as the API promises. After an unsubscription the old handler hears of no change any more.
+gets every open task as a new one, as the API promises. After an unsubscription the old handler hears of no change any more. It is still told of the end of a task it had, unless another subscription got the task meanwhile. So the adapter looks while a task is open, also when nobody
+subscribes any more.
 
 **A payload is not compared.** The engine marks no change, and reading the variables of every open task at every look would cost one request per task. So a change of the payload made elsewhere is not delivered (gap 9).
 
@@ -837,9 +846,9 @@ subscription for a user task is refused with `UnsupportedOperationException`, wh
 The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
 
 *Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
-looks, and what is owed after a failure.*
+looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, and who is told of an end after an unsubscription.*
 
-`PullUserTaskDeliveryTest`, `UserTaskDeliveryIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+`PullUserTaskDeliveryTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
 
 ### 18. A user task is identified by its job key, and its `taskDescriptionKey` is the element id
 

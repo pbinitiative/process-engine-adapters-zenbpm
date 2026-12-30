@@ -10,6 +10,7 @@ import dev.bpmcrafters.processengineapi.CommonRestrictions
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
 import dev.bpmcrafters.processengineapi.impl.task.filterBySubscription
+import dev.bpmcrafters.processengineapi.task.TaskInformation
 import dev.bpmcrafters.processengineapi.task.TaskType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
@@ -92,7 +93,11 @@ class PullUserTaskDelivery @JvmOverloads constructor(
         if (stopped) return
         offer(job, look)
       }
-      if (listing.complete) answered()
+      if (!listing.complete) return
+      val listed = listing.jobs.mapTo(mutableSetOf()) { it.key }
+      // Not `all`, which would end with the first one that fails.
+      val read = openTasks.notListed(listed).map { if (stopped) return else missed(it, look) }
+      if (false !in read) answered()
     } catch (e: ZenBpmException.Unavailable) {
       unanswered(e)
     }
@@ -119,25 +124,78 @@ class PullUserTaskDelivery @JvmOverloads constructor(
 
   private fun offer(job: JobRef, look: Long) {
     val known = openTasks[job.key]
+    when (known?.let { openTasks.listed(it, look) }) {
+      null, Listed.OPEN -> offerOpen(job, known, look)
+      Listed.DOUBTFUL -> offerAgain(known, look)
+      Listed.IGNORED -> return
+    }
+  }
+
+  /** The list may be right about a task that ended here: a failed job is active again when its incident is resolved. */
+  private fun offerAgain(task: OpenUserTask, look: Long) {
+    val job = readingOf(task.key, look) { calls.once { job(task.key) } }
+    when (job?.state) {
+      JobState.ACTIVE -> if (task.revive(look)) offerOpen(job, task, look)
+      JobState.COMPLETED, JobState.TERMINATED -> task.endedForGood()
+      else -> return
+    }
+  }
+
+  private fun offerOpen(job: JobRef, known: OpenUserTask?, look: Long) {
     val before = known?.subscription
     val subscribed = before?.takeIf(::isSubscribed)
     // A pause is one of the handler that failed, and of no other.
     if (known?.isPaused(look) == true && before === subscribed) return
-    try {
+    readingOf(job.key, look) {
       val subscription = subscribed ?: subscriptionFor(job) ?: return
+      // Only now: nothing is remembered of a task nobody here wants.
       val task = known ?: openTasks.found(job.key)
       val reason = task.due(subscription, job.assignedTo) ?: return
       deliver(job, task, subscription, reason, look)
-    } catch (e: ZenBpmException.Unavailable) {
-      // This look ends here. The next one passes the task over, so that a read that always fails keeps no other task away.
-      openTasks.found(job.key).failed(look)
-      throw e
-    } catch (e: InstanceGone) {
-      logger.debug { "PROCESS-ENGINE-ZENBPM-136: The user task ${job.key} is not delivered now: ${e.message}" }
-    } catch (e: RuntimeException) {
-      val pause = openTasks.found(job.key).failed(look)
-      logger.warn { "PROCESS-ENGINE-ZENBPM-137: The user task ${job.key} cannot be delivered, because its process instance cannot be read. Looks until the next attempt: $pause. ${e.message ?: e}" }
     }
+  }
+
+  /** Runs what needs a [read] for a task. When that fails, the task waits for a later look. */
+  private inline fun <T> readingOf(jobKey: Long, look: Long, read: () -> T): T? = try {
+    read()
+  } catch (e: ZenBpmException.Unavailable) {
+    // This look ends here. The next one passes the task over, so that a read that always fails keeps no other task away.
+    openTasks.found(jobKey).failed(look)
+    throw e
+  } catch (e: InstanceGone) {
+    logger.debug { "PROCESS-ENGINE-ZENBPM-136: The user task $jobKey is not delivered now: ${e.message}" }
+    null
+  } catch (e: RuntimeException) {
+    val pause = openTasks.found(jobKey).failed(look)
+    logger.warn { "PROCESS-ENGINE-ZENBPM-137: The user task $jobKey cannot be delivered, because the engine cannot be asked about it. Looks until the next attempt: $pause. ${e.message ?: e}" }
+    null
+  }
+
+  /**
+   * A complete look does not list the [task]. That is no proof that it ended: the engine pages by position, so a task is skipped when one before it ends between two pages.
+   * The job itself tells.
+   *
+   * @return whether the engine could be asked
+   */
+  private fun missed(task: OpenUserTask, look: Long): Boolean {
+    if (!task.isOpen) return true.also { openTasks.missed(task, look) }
+    val job = try {
+      calls.once { job(task.key) }
+    } catch (e: RuntimeException) {
+      task.unreadAt = look
+      if (e is ZenBpmException.Unavailable) throw e
+      return false.also { unanswered(e) }
+    }
+    val gone = task.isGone(job)
+    when (job?.state) {
+      null -> if (gone) openTasks.end(task, TaskInformation.DELETE, final = false)
+      JobState.COMPLETED -> openTasks.end(task, TaskInformation.COMPLETE, final = true)
+      JobState.TERMINATED -> openTasks.end(task, TaskInformation.DELETE, final = true)
+      JobState.FAILED -> openTasks.end(task, TaskInformation.DELETE, final = false)
+      // Also a state this version of the adapter does not know, which proves nothing.
+      JobState.ACTIVE, JobState.UNKNOWN -> return true
+    }
+    return true
   }
 
   private fun deliver(job: JobRef, task: OpenUserTask, subscription: TaskSubscriptionHandle, reason: String, look: Long) {

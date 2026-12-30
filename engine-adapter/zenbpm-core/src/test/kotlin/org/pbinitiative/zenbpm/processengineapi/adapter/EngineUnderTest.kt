@@ -42,6 +42,13 @@ internal class EngineUnderTest(
   /** The instances of a [process], in no order a test may count on. */
   fun instances(process: TestModel): List<ProcessInstanceRef> = client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
+  /** Resolves what keeps an instance from going on. */
+  fun resolveIncidents(processInstanceKey: Long) {
+    val open = client.incidents(processInstanceKey).items.filter { it.resolvedAt == null }
+    check(open.isNotEmpty()) { "The instance $processInstanceKey has no open incident." }
+    open.forEach { requests.resolve(it.key) }
+  }
+
   override fun close() {
     executor.shutdownNow()
     client.close()

@@ -4,18 +4,24 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd
+import dev.bpmcrafters.processengineapi.task.TaskType
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.unavailable
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
@@ -313,6 +319,166 @@ internal class PullUserTaskDeliveryTest {
     val next = UserTaskApplication(engine.commands, "user-task-type")
     next.subscribe(Tasks { next.close(); error("interrupted") })
     assertThat(logged { next.look() }).contains("ZENBPM-142").doesNotContain("ZENBPM-139")
+  }
+
+  // The end of a task
+
+  private fun delivered(vararg keys: Long, tasks: Tasks = Tasks()): Tasks {
+    engine.pages = listOf(keys.map { userTask(it) })
+    application.subscribe(tasks)
+    application.look()
+    assertThat(tasks.all).hasSize(keys.size)
+    return tasks
+  }
+
+  @ParameterizedTest
+  @CsvSource("ACTIVE, ", "UNKNOWN, ", "COMPLETED, complete", "TERMINATED, delete", "FAILED, delete")
+  fun `what the job of a task says that is not listed decides`(state: JobState, reason: String?) {
+    val tasks = delivered(1)
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = state) }
+
+    application.look(3)
+
+    assertThat(tasks.ended.map { it.reason }).isEqualTo(listOfNotNull(reason))
+    assertThat(application.openTasks.isEmpty).isEqualTo(reason != null)
+  }
+
+  @Test
+  fun `only two answers in a row that there is no such job end a task`() {
+    val tasks = delivered(1)
+    engine.pages = listOf(emptyList())
+
+    listOf(null, userTask(1), null).forEach { answer -> engine.job = { answer }; application.look() }
+    assertThat(tasks.ended).isEmpty()
+    application.look()
+
+    assertThat(tasks.ended.single().reason).isEqualTo("delete")
+  }
+
+  @Test
+  fun `a page that fails, of whatever job type, ends no task`() {
+    UserTaskApplication(engine.commands, "another", "user-task-type").use { application ->
+      engine.list = { filter, _ -> if (filter.type == "another") emptyList() else engine.pages.single() }
+      engine.pages = listOf(listOf(userTask(1)))
+      val tasks = Tasks().also { application.subscribe(it) }
+      application.look()
+
+      engine.pages = listOf(emptyList())
+      engine.job = { userTask(it, state = JobState.COMPLETED) }
+      engine.list = { filter, _ -> if (filter.type == "another") throw refused(path = "/v1/jobs") else emptyList() }
+      application.look(3)
+      assertThat(tasks.ended).isEmpty()
+      assertThat(engine.requests).doesNotContain("job 1")
+
+      engine.list = { _, _ -> emptyList() }
+      application.look()
+      assertThat(tasks.ended).hasSize(1)
+    }
+  }
+
+  @Test
+  fun `a job that cannot be read keeps the end of no other task away, also not one that is never answered`() {
+    listOf(refused(path = "/v1/jobs/1"), unavailable()).forEach { failure ->
+      UserTaskApplication(engine.commands, "user-task-type").use { application ->
+        engine.pages = listOf(listOf(userTask(1), userTask(2), userTask(3)))
+        val tasks = Tasks().also { application.subscribe(it) }
+        application.look()
+
+        engine.pages = listOf(emptyList())
+        engine.job = { if (it == 1L) throw failure else userTask(it, state = JobState.TERMINATED) }
+        assertThat("ZENBPM-140".toRegex().findAll(logged { application.look(4) }).count()).isEqualTo(1)
+
+        assertThat(tasks.ended.map { it.taskId }).containsExactlyInAnyOrder("2", "3")
+        assertThat(application.repository.getActiveSubscriptionForTask("1")).isNotNull
+      }
+    }
+  }
+
+  @Test
+  fun `a termination handler that throws keeps no other end away`() {
+    engine.pages = listOf(listOf(userTask(1), userTask(2)))
+    val ended = mutableListOf<String>()
+    application.subscriptions.subscribeForTask(SubscribeForTaskCmd(emptyMap(), TaskType.USER, null, null, Tasks()) { ended += it.taskId; throw AssertionError("no") }).get()
+    application.look()
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.COMPLETED) }
+
+    val log = logged { application.look(3) }
+
+    assertThat(ended).containsExactlyInAnyOrder("1", "2")
+    assertThat(log).contains("ZENBPM-144")
+  }
+
+  @Test
+  fun `a task that ended is suppressed until two complete looks in a row do not list it`() {
+    val tasks = delivered(1)
+    val listed = engine.pages
+    fun lookAt(pages: List<List<JobRef>>) { engine.pages = pages; application.look() }
+    engine.job = { userTask(it, state = JobState.COMPLETED) }
+    val nothing = listOf(emptyList<JobRef>())
+    application.ahead = Duration.ofMinutes(1)
+
+    lookAt(nothing)
+    assertThat(tasks.ended).hasSize(1)
+    lookAt(nothing)
+    lookAt(listed)
+    lookAt(nothing)
+    engine.list = { _, _ -> throw refused(path = "/v1/jobs") }
+    application.look()
+    assertThat(application.openTasks.isEmpty).isFalse()
+    engine.list = { _, page -> engine.pages[page - 1] }
+    lookAt(nothing)
+
+    assertThat(application.openTasks.isEmpty).isTrue()
+    assertThat(tasks.all).hasSize(1)
+    // The one read that told how it ended was enough.
+    assertThat(engine.requests.filter { it == "job 1" }).hasSize(1)
+  }
+
+  @Test
+  fun `a task that failed and is listed again is read a while later, and is a new one when it is active`() {
+    val tasks = delivered(1)
+    val listed = engine.pages
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.FAILED) }
+    application.look()
+    engine.pages = listed
+
+    application.look()
+    assertThat(engine.requests.filter { it == "job 1" }).hasSize(1)
+    application.ahead = Duration.ofSeconds(2)
+    application.look()
+    assertThat(tasks.all).hasSize(1)
+    engine.job = { userTask(it, "kermit") }
+    application.look()
+
+    assertThat(tasks.reasons).containsExactly("create", "create")
+    // As the job says it, and not the list.
+    assertThat(tasks.all.last().assignee).isEqualTo("kermit")
+    assertThat(application.repository.getActiveSubscriptionForTask("1")).isNotNull
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.TERMINATED) }
+    application.look()
+    assertThat(tasks.ended.map { it.reason }).containsExactly("delete", "delete")
+  }
+
+  @Test
+  fun `a task that failed and turns out to be over is not asked for again`() {
+    val tasks = delivered(1)
+    val listed = engine.pages
+    engine.pages = listOf(emptyList())
+    engine.job = { userTask(it, state = JobState.FAILED) }
+    application.look()
+    engine.pages = listed
+    engine.job = { userTask(it, state = JobState.TERMINATED) }
+    application.ahead = Duration.ofMinutes(1)
+
+    application.look(3)
+
+    assertThat(engine.requests.filter { it == "job 1" }).hasSize(2)
+    assertThat(tasks.all).hasSize(1)
+    assertThat(tasks.ended).hasSize(1)
   }
 
   /** Subscribes a handler that keeps its first task and then throws. */

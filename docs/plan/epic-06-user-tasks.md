@@ -63,7 +63,7 @@ after an answer `500`, which a user task needs as well.
 
 ### S6.1.2 Termination
 
-- [ ] **Depends on:** S6.1.1.
+- [x] **Depends on:** S6.1.1.
 
 **Instructions**
 
@@ -78,6 +78,17 @@ after an answer `500`, which a user task needs as well.
 - A task completed directly at the engine is terminated with `complete`.
 - A failed look terminates nothing; the next look is correct.
 - With a local HTTP server: a task that a page skips but whose job is `active` is not terminated, and an ended task that is listed once more is not delivered.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *"Anything else with `delete`"* (item 1) excludes a state this version does not know, which proves nothing. A `404` ends a task only when the next look finds the same: a node that lags behind answers so.
+- *Item 3 would have lost a task.* An error nobody catches makes the job `failed`, and when its incident is resolved the same job, with the same key, is `active` again (tried, and tested on the engine). Suppressing the key for as long as it is listed would never deliver it. So only `completed` and
+  `terminated` are final; any other task that is listed again is read by its key after two seconds, and delivered with `create` when it is active. Decision 17.
+- *The two complete looks* have to begin after the end, and to follow each other.
+- *The local HTTP server* stands in front of the real engine and changes single answers (`LaggingEngine`), so that everything else is as the engine does it.
+
+**Evidence.** `UserTaskTerminationIT` (9 tests, on the engine, four of them with old or missing answers), `PullUserTaskDeliveryTest` (12 more). Gap 23 is extended. 24 mutants: 19 killed at once, two after a better test (a job that is there again between two answers that it is not; an outage
+said at every look). One changes nothing (a revived task looked up again). Two concern a task that a command ends while the look delivers it, and die with the tests of S6.2.1.
 
 ## F6.2 Completion
 

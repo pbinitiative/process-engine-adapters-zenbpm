@@ -10,12 +10,26 @@ import dev.bpmcrafters.processengineapi.task.TaskSubscriptionApi
 import dev.bpmcrafters.processengineapi.task.TaskType
 import dev.bpmcrafters.processengineapi.task.UnsubscribeFromTaskCmd
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** One application instance with the delivery of user tasks. The test says when it looks. */
 internal class UserTaskApplication(commands: EngineCommands, vararg jobTypes: String) : AutoCloseable {
 
   val repository = ConcurrentSubscriptionRepository()
-  val openTasks = OpenUserTasks(repository)
+
+  /** How far the clock of this application instance is ahead, for what it does only a while later. */
+  @Volatile
+  var ahead: Duration = Duration.ZERO
+
+  val openTasks = OpenUserTasks(repository, object : Clock() {
+    override fun instant(): Instant = Instant.now() + ahead
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId) = throw UnsupportedOperationException()
+  })
   val delivery = PullUserTaskDelivery(commands.calls, repository, openTasks, setOf(*jobTypes))
   val subscriptions: TaskSubscriptionApi = ZenBpmTaskSubscriptionApiImpl(repository, userTaskJobTypes = setOf(*jobTypes))
 
