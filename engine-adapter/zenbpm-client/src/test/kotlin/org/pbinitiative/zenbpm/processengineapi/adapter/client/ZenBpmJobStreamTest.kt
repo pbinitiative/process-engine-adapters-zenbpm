@@ -19,7 +19,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What the job stream sends, and what it does with a listener or a job no engine sends. The rest is in [ZenBpmJobStreamIT]. */
 internal class ZenBpmJobStreamTest {
@@ -84,7 +84,7 @@ internal class ZenBpmJobStreamTest {
   }
 
   @Test
-  fun `a listener that throws and variables nobody can read do not end the call`() {
+  fun `a listener that throws does not end the call`() {
     LocalJobStreamEngine().use { engine ->
       stream(engine).use { stream ->
         stream.open { job ->
@@ -96,7 +96,6 @@ internal class ZenBpmJobStreamTest {
 
         engine.calls.single().deliver(job(1))
         engine.calls.single().deliver(job(4))
-        engine.calls.single().deliver(job(2) { inputVariables = ByteString.copyFromUtf8("[1]") })
         engine.calls.single().deliver(job(3))
 
         eventually { jobs.all.isNotEmpty() }
@@ -172,38 +171,28 @@ internal class ZenBpmJobStreamTest {
   }
 
   @Test
-  fun `a job whose variables were still being read when the stream was closed is not handed on`() {
+  fun `the variables are read once, when they are asked for, and what cannot be read is thrown there`() {
     LocalJobStreamEngine().use { engine ->
-      val reading = SlowConverter()
-      val stream = stream(engine, variables = reading)
-      stream.open(jobs)
-      eventually { stream.state == JobStreamState.Connected }
-      engine.calls.single().deliver(job(1) { inputVariables = ByteString.copyFromUtf8("{}") })
-      reading.begun.await()
-      stream.close()
-
-      reading.goOn.countDown()
-
-      Thread.sleep(300)
-      assertThat(jobs.all).isEmpty()
-    }
-  }
-
-  @Test
-  fun `a job was received when it arrived, and not when its variables were read`() {
-    LocalJobStreamEngine().use { engine ->
-      val reading = SlowConverter()
-      stream(engine, variables = reading).use { stream ->
+      val reads = AtomicInteger()
+      val counting = object : VariablesConverter by JacksonVariablesConverter() {
+        override fun fromJson(json: String): Map<String, Any?> {
+          reads.incrementAndGet()
+          return JacksonVariablesConverter().fromJson(json)
+        }
+      }
+      stream(engine, variables = counting).use { stream ->
         stream.open(jobs)
         eventually { stream.state == JobStreamState.Connected }
-        engine.calls.single().deliver(job(1) { inputVariables = ByteString.copyFromUtf8("{}") })
-        reading.begun.await()
-        val begun = Instant.now()
-        Thread.sleep(50)
-        reading.goOn.countDown()
 
-        eventually { jobs.all.isNotEmpty() }
-        assertThat(jobs.all.single().receivedAt).isBeforeOrEqualTo(begun)
+        engine.calls.single().deliver(job(1) { inputVariables = ByteString.copyFromUtf8("""{"a":1}""") })
+        engine.calls.single().deliver(job(2) { inputVariables = ByteString.copyFromUtf8("[1]") })
+
+        eventually { jobs.all.size == 2 }
+        val (readable, unreadable) = jobs.all
+        assertThat(reads).hasValue(0)
+        repeat(2) { assertThat(readable.inputVariables).isEqualTo(mapOf("a" to 1)) }
+        assertThat(reads).hasValue(1)
+        assertThatThrownBy { unreadable.inputVariables }.isInstanceOf(Exception::class.java)
       }
     }
   }
@@ -238,18 +227,6 @@ internal class ZenBpmJobStreamTest {
       stream.unsubscribe("a")
       assertThatThrownBy { stream.open(jobs) }.isInstanceOf(IllegalStateException::class.java)
       assertThatThrownBy { stream.subscribe("a", lock, 1) }.isInstanceOf(IllegalStateException::class.java)
-    }
-  }
-
-  /** Reads no variables before it is told to go on. */
-  private class SlowConverter(private val converter: VariablesConverter = JacksonVariablesConverter()) : VariablesConverter by converter {
-    val begun = CountDownLatch(1)
-    val goOn = CountDownLatch(1)
-
-    override fun fromJson(json: String): Map<String, Any?> {
-      begun.countDown()
-      goOn.await()
-      return converter.fromJson(json)
     }
   }
 

@@ -14,7 +14,9 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
     replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
   - `zenbpm-core`: the API implementations and the task delivery. `EngineCommands` runs the commands of every API, `deploy` holds the
-    deployment and `process` the start by definition and at an element. *Planned: the start by message, the other APIs and the delivery (E04 to E06, E09).*
+    deployment, `process` the start by definition and at an element, and `task` everything about service tasks: `SubscribingServiceTaskDelivery` hands the jobs of the stream to the handlers, `OpenDelivery` is the state of
+    one task, `JobLockKeeper` keeps it locked, and `ZenBpmServiceTaskCompletionApiImpl` completes and fails it. *Planned: the start by message, user
+    tasks and the other APIs (E05, E06, E09).*
   - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
@@ -58,7 +60,9 @@ newer Java than 21, whatever JDK it runs on.
   ids, message names and business keys, and does not stop that engine.
 - A test that stops or restarts the engine, or moves its timers, creates a `ZenBpmEngineContainer` of its own. `restart()` keeps
   the data and changes the ports; a client that has to find the engine again connects through a `TcpRelay`.
-- In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only.
+- In `zenbpm-core`, `EngineUnderTest` is the shared engine with the client and the `EngineCommands` on it. The client is mocked in unit tests only. For service tasks,
+  `ApplicationUnderTest` is one application instance on that engine, and `DeliveryUnderTest` the delivery with a mocked client and stream, for what an engine does not do
+  when a test wants it to.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`

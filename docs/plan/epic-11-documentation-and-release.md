@@ -33,6 +33,11 @@ closed already, so open the file yourself and pass `NamedResource(name, stream)`
 streams are read then. On starts: one at an element of a process that does not exist fails after two seconds, not at once (decision 23), and one
 that fails may have left an instance, as a start by definition may that fails with `409` or `500` (gap 25).
 
+**Note from E04, 2026-12-30.** For the deviations on service tasks, the first of them first: a completion payload reaches the process only through output mappings, and without them it is lost silently (decision 13). The variables
+of a BPMN error behave the other way round: an error event without an output mapping hands on all of them (decision 14). A model without `retries` has one attempt (gap 14). Each application should have job types of its
+own, since a job another one hands back loses pauses of its `retryBackoff` list (decision 10, gap 33). A task may be delivered twice, so a handler has to be safe to repeat (gap 15). The reason of a termination is `complete`
+for everything the application asked for, a failure and a BPMN error included, and `delete` for the rest (decision 40).
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.
