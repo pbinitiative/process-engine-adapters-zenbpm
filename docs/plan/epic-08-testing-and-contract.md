@@ -89,7 +89,7 @@ Measured for it: the rows nest as deep as the model does (a sub-process in a mul
 
 ### S8.2.1 Contract: external task, user task, assignment
 
-- [ ] **Depends on:** S8.1.2, S4.2.2, S6.2.1, S6.3.2.
+- [x] **Depends on:** S8.1.2, S4.2.2, S6.2.1, S6.3.2.
 
 **Instructions**
 
@@ -103,6 +103,11 @@ Measured for it: the rows nest as deep as the model does (a sub-process in a mul
 
 **Note from E06, 2026-12-30.** `UserTaskAssignmentCompatibilitySuite` changes the payload of the task and reads it back. That works through `UserTaskModificationApi` and the next look: `refresh()` delivers the task with `update` or `assign`, and a `UserTaskSupport` then has the new payload (`UserTaskProcessIT` in core shows it). A payload that is changed at the
 process instance, past the modification API, is not told (gap 9): read it from the instance, or have the testing module call the modification API. An output mapping of the task reads the value from before the change unless the completion has the name (gap 11).
+
+**Done, 2026-12-30.** `ExternalTaskCompatibilityIT` (2), `UserTaskProcessCompatibilityIT` (2) and `UserTaskAssignmentCompatibilityIT` (2) pass. `ContractRepetitionIT` (3) runs them again with JUnit's launcher on the same engine: by the names of the scenarios, backwards, and by name once more. After each run no instance of the contract's processes is active.
+Mutant, seen to fail: a context that cancels nothing at its end.
+
+Instruction 3 finds nothing to declare: no suite of this story reads the payload of a completion back from the process. The assignment suite reads back what it changed at the instance and at the task, which needs no mapping. So the models have none.
 
 ### S8.2.2 Contract: alternate starts, message and signal, timer
 
