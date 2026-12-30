@@ -115,7 +115,7 @@ none; the payload not sent, or asked for in each attempt; a business key lost; a
 
 ### S5.2.2 Return the started instance
 
-- [ ] **Depends on:** S5.2.1; its first test also needs S4.1.3. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).
+- [x] **Depends on:** S5.2.1; its first test also needs S4.1.3. The token variable and the lookup that questions 1 and 15 discussed are not built (D38).
 
 **Instructions**
 
@@ -128,6 +128,15 @@ none; the payload not sent, or asked for in each attempt; a business key lost; a
 - The instance has the payload of the command and no other variable.
 - A message that only a waiting instance without a correlation key takes fails the future and names that instance.
 - Unit: an answer without a body fails the future, and the text says that the outcome is unknown.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *`correlated` is `ZenBpmException.Permanent` with the status 201.* The other option was `OutcomeUnknown`, but the outcome is known: an instance took the message. The text names it, and says that it may be the row of a sub-process.
+- *Every other `201` without a key and `started` is `ZenBpmException.OutcomeUnknown`,* also an outcome a newer engine may add. A correlation completes in that last case, since it has nothing to return.
+- *The meta* holds `processInstanceId` only, as decision 38 says.
+
+**Evidence.** `StartProcessApiIT` (3 more tests, one with fifty starts whose first tasks a delivery of the adapter hands out) and `StartProcessApiImplTest` (2 more). 6 mutants, all killed: `correlated` returned as a
+started instance, or called unknown; an unknown outcome returned, or an answer without a key; a variable added to the payload; the newest instance returned instead of the one that is named.
 
 ## F5.3 Signals
 

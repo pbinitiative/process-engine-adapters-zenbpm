@@ -21,6 +21,6 @@ internal fun EngineCalls.publish(name: String, correlationKey: String?, payload:
 /** The engine took the message [name] and does not say what became of it. */
 internal fun unknownEffect(name: String) = ZenBpmException.OutcomeUnknown(
   "The engine took the message '$name' and does not say what it did. Either the message was meant for an event sub-process and did not reach its instance, or " +
-    "the engine is older than the one this adapter is made for and never says it. Look for the effect before you repeat this.",
+    "the engine is not the one this adapter is made for: an older one never says it. Look for the effect before you repeat this.",
   "POST", "/v1/messages", 201,
 )

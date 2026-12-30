@@ -344,6 +344,31 @@ internal class StartProcessApiImplTest {
   }
 
   @Test
+  fun `a start by message that a waiting instance took fails the future for good, and names that instance`() {
+    answersTheMessage(MessageResult(7, MessageOutcome.CORRELATED))
+
+    assertThat(api.startProcess(StartProcessByMessageCmd("ordered", mapOf("a" to "secret"))).exceptionNow())
+      .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(201) }
+      .hasMessageContainingAll("The message 'ordered' started no instance", "The instance 7", "took it with its payload")
+      .hasMessageNotContaining("secret")
+
+    verify(client, times(1)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  /** No body; no key; no outcome; an outcome of a newer engine. */
+  @Test
+  fun `a start by message whose answer does not say what happened fails the future as unknown`() {
+    listOf(MessageResult(), MessageResult(null, MessageOutcome.STARTED), MessageResult(null, MessageOutcome.CORRELATED), MessageResult(7, null), MessageResult(7, MessageOutcome.UNKNOWN)).forEach {
+      answersTheMessage(it)
+
+      assertThat(api.startProcess(StartProcessByMessageCmd("ordered")).exceptionNow())
+        .describedAs("$it")
+        .isInstanceOfSatisfying(ZenBpmException.OutcomeUnknown::class.java) { failure -> assertThat(failure.status).isEqualTo(201) }
+        .hasMessageContainingAll("'ordered'", "does not say what it did", "before you repeat this")
+    }
+  }
+
+  @Test
   fun `the meta info is empty and no error`() {
     assertThat(api.meta(api)).isNotNull()
   }

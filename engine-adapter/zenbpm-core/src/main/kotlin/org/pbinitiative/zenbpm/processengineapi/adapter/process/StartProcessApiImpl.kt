@@ -17,6 +17,7 @@ import dev.bpmcrafters.processengineapi.process.StartProcessByMessageCmd
 import dev.bpmcrafters.processengineapi.process.StartProcessCommand
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
@@ -77,10 +78,23 @@ class StartProcessApiImpl @JvmOverloads constructor(
   // see decision 38 in the repository's DECISIONS.md
   private fun startByMessage(cmd: StartProcessByMessageCmd) = commands.execute(cmd, { ensureNoBusinessKey(cmd.restrictions) }) {
     logger.debug { "PROCESS-ENGINE-ZENBPM-134: Starting an instance with the message '${cmd.messageName}'." }
-    val instance = publish(cmd.messageName, correlationKey = null, cmd.payloadSupplier.get()).processInstanceKey ?: throw unknownEffect(cmd.messageName)
-    // The answer names no definition.
-    ProcessInformation("$instance", mapOf(CommonRestrictions.PROCESS_INSTANCE_ID to "$instance"))
+    val result = publish(cmd.messageName, correlationKey = null, cmd.payloadSupplier.get())
+    val instance = result.processInstanceKey
+    when {
+      instance == null -> throw unknownEffect(cmd.messageName)
+      // The answer names no definition.
+      result.outcome == MessageOutcome.STARTED -> ProcessInformation("$instance", mapOf(CommonRestrictions.PROCESS_INSTANCE_ID to "$instance"))
+      result.outcome == MessageOutcome.CORRELATED -> throw takenByAnother(cmd.messageName, instance)
+      else -> throw unknownEffect(cmd.messageName)
+    }
   }
+
+  // Permanent, though the engine did something: what it did is known, and a repetition would not help.
+  private fun takenByAnother(messageName: String, instance: Long) = ZenBpmException.Permanent(
+    "The message '$messageName' started no instance. The instance $instance, which may be the row of a sub-process, waited for it without a correlation key and " +
+      "took it with its payload",
+    "POST", "/v1/messages", 201,
+  )
 
   private fun EngineCalls.latestDefinition(bpmnProcessId: String): ProcessDefinitionRef =
     readUntil(lookupTime, { processDefinitions(bpmnProcessId, onlyLatest = true).items }) { it.isNotEmpty() }

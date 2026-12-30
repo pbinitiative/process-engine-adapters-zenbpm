@@ -431,6 +431,14 @@ which looked the instance up by a variable of its own, before that was built.
 Publications of one name are sent in parallel, because the engine starts an instance for each of them (gap 8, closed at the pin). None is repeated, except while no
 connection can be opened (decision 7).
 
+**Two answers with `201` started nothing the adapter could return,** and both fail the future:
+
+- `correlated`: an instance that waits for this message without a correlation key took it, with its payload. That is known and a repetition would not help, so it is
+  `ZenBpmException.Permanent` with the status 201. The text names the instance, which may be the row of a sub-process (gap 13).
+- The key or the outcome is missing, or the outcome is one this adapter does not know. A message for an event sub-process may not have reached its instance, or the engine
+  is not the pinned one. Nobody knows then what the message did, so it is `ZenBpmException.OutcomeUnknown` with the status 201, and a caller does not simply repeat it and
+  start a second instance.
+
 **A `404` or a `500` does not say that nothing was started.** It fails the future with the class the client gives it, `ZenBpmException.NotWaiting` or
 `ZenBpmException.Permanent`, and with the text of decision 25, which names the message and does not guess the cause. A `404` has several: no process begins with the
 message; a receive task that starts instances has its one active instance already; a new version of the process is being deployed at that moment; or an instance was

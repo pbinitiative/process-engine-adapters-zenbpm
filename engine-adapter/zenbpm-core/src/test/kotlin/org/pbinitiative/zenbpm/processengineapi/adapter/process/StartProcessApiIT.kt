@@ -30,6 +30,9 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.deploy.DeploymentApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.ApplicationUnderTest
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.Tasks
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import java.time.Duration
@@ -313,6 +316,45 @@ internal class StartProcessApiIT {
 
     assertThat(starts).allMatch { it.isSuccess }
     assertThat(instances(process).map { it.variables }).containsExactlyInAnyOrderElementsOf(List(50) { mapOf("order" to it) })
+  }
+
+  @Test
+  fun `each of fifty starts returns its own instance, which is the one its first task names`() {
+    val process = deployed("started-by-message")
+    val tasks = Tasks()
+    ApplicationUnderTest(engine).use { application ->
+      application.subscribe(process.id, tasks)
+      application.start()
+
+      val starts = simultaneously(50) { it to api.startProcess(StartProcessByMessageCmd(process.id, mapOf("order" to it))).get(1, TimeUnit.MINUTES).instanceId }
+      eventually { tasks.all.size == 50 }
+
+      assertThat(tasks.all.map { it.payload["order"] to it.instance }).containsExactlyInAnyOrderElementsOf(starts.map { it.getOrThrow() })
+    }
+  }
+
+  @Test
+  fun `an instance a message starts has the payload of the command and no other variable`() {
+    val process = deployed("started-by-message")
+    val payload = mapOf("order" to 1, "note" to null, "lines" to listOf(mapOf("sku" to "a")))
+
+    val started = api.startProcess(StartProcessByMessageCmd(process.id, payload)).get(1, TimeUnit.MINUTES)
+
+    assertThat(instance(started)?.variables).isEqualTo(payload)
+  }
+
+  @Test
+  fun `a message that only a waiting instance takes fails the future and names that instance`() {
+    val process = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
+    deployment.deploy(bundle(process)).get()
+    val waiting = api.startProcess(StartProcessByDefinitionCmd(process.id)).get()
+
+    val failure = messageFailure(StartProcessByMessageCmd(process.id, mapOf("order" to 1)))
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("The instance ${waiting.instanceId}")
+    assertThat(instance(waiting)?.state).isEqualTo(ProcessInstanceState.COMPLETED)
+    assertThat(instance(waiting)?.variables).isEqualTo(mapOf("order" to 1))
+    assertThat(instances(process)).hasSize(1)
   }
 
   @Test
