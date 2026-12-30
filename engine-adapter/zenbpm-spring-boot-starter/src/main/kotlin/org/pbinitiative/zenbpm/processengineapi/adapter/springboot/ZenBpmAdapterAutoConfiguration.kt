@@ -21,6 +21,7 @@ import dev.bpmcrafters.processengineapi.task.TaskSubscriptionApi
 import dev.bpmcrafters.processengineapi.task.UserTaskCompletionApi
 import dev.bpmcrafters.processengineapi.task.UserTaskModificationApi
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmClientConfiguration
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmEngineWait
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmJobStream
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
@@ -61,6 +62,17 @@ class ZenBpmAdapterAutoConfiguration {
   @ConditionalOnMissingBean
   fun zenBpmEngineConnection(client: ZenBpmRestClient, properties: ZenBpmAdapterProperties): ZenBpmEngineConnection =
     ZenBpmEngineConnection(client, properties.engine.commandRetryTime)
+
+  /** Not lazy: nobody asks for it. It is there with every strategy, because an application may send commands without having tasks. */
+  @Bean("zenbpm-startup-check")
+  @Lazy(false)
+  @ConditionalOnMissingBean
+  fun zenBpmStartupCheck(
+    lifecycle: ProcessApplicationLifecycle,
+    client: ZenBpmRestClient,
+    configuration: ZenBpmClientConfiguration,
+    properties: ZenBpmAdapterProperties,
+  ): ZenBpmStartupCheck = ZenBpmStartupCheck(lifecycle, ZenBpmEngineWait(client, configuration.restAddress), properties.engine.startupWait)
 
   @Bean("zenbpm-engine-commands")
   @ConditionalOnMissingBean

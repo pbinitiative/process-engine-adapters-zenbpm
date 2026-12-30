@@ -79,15 +79,17 @@ class ZenBpmDeliveryLifecycleTest {
   @ParameterizedTest
   @CsvSource("SCHEDULED, 1", "CUSTOM, 0")
   fun `a delivery of user tasks of the application's own is told to look with the strategy SCHEDULED only`(strategy: String, expected: Int) {
-    starterContext("service-tasks.delivery-strategy=CUSTOM", "user-tasks.delivery-strategy=$strategy")
-      .withBean(RefreshableDelivery::class.java, { RefreshableDelivery { looks.incrementAndGet() } })
-      .run {
-        it.getBean(ProcessApplicationLifecycle::class.java)
-          .transitionTo(ProcessApplicationPhase.RUNNING, TaskSubscriptionRegistrationContext(it.getBean(TaskSubscriptionApi::class.java)))
-        Thread.sleep(500)
-        assertThat(looks).hasValue(expected)
-        // Nothing would end this thread, if there were one for an application the adapter does nothing for.
-        assertThat("zenbpm-keep-alive" in threadsOfTheAdapter()).isEqualTo(expected == 1)
-      }
+    LocalEngine().use { engine ->
+      starterContext("engine.rest-address=${engine.address}", "service-tasks.delivery-strategy=CUSTOM", "user-tasks.delivery-strategy=$strategy")
+        .withBean(RefreshableDelivery::class.java, { RefreshableDelivery { looks.incrementAndGet() } })
+        .run {
+          it.getBean(ProcessApplicationLifecycle::class.java)
+            .transitionTo(ProcessApplicationPhase.RUNNING, TaskSubscriptionRegistrationContext(it.getBean(TaskSubscriptionApi::class.java)))
+          Thread.sleep(500)
+          assertThat(looks).hasValue(expected)
+          // Nothing would end this thread, if there were one for an application the adapter does nothing for.
+          assertThat("zenbpm-keep-alive" in threadsOfTheAdapter()).isEqualTo(expected == 1)
+        }
+    }
   }
 }

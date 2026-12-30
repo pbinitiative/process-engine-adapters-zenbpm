@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
  *
  * @param held whether every request waits for [answerIn]
  */
-internal class LocalEngine(private val status: Int = 200, held: Boolean = false) : AutoCloseable {
+internal class LocalEngine(private val status: Int = 200, private val body: String = "{}", held: Boolean = false) : AutoCloseable {
 
   /** What was asked, as path and body. */
   val requests: MutableList<Pair<String, String>> = CopyOnWriteArrayList()
@@ -33,7 +33,7 @@ internal class LocalEngine(private val status: Int = 200, held: Boolean = false)
       requests += exchange.requestURI.path to exchange.requestBody.readAllBytes().decodeToString()
       asked.countDown()
       answer.await()
-      val body = "{}".toByteArray()
+      val body = body.toByteArray()
       exchange.responseHeaders.add("Content-Type", "application/json")
       exchange.sendResponseHeaders(status, body.size.toLong())
       exchange.responseBody.use { it.write(body) }

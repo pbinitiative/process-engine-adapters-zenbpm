@@ -209,6 +209,9 @@ internal class ZenBpmRestClientTest {
     LocalEngine(answering(503, """{"status":"down","reasons":["no leader"]}""")).use { engine ->
       assertThat(engine.withClient { it.ready() }.reasons).containsExactly("no leader")
     }
+    LocalEngine(answering(503, """{"reasons":["Bearer my-token is refused"]}""")).use { engine ->
+      assertThat(engine.withClient(mapOf("Authorization" to "Bearer my-token")) { it.ready() }.reasons).containsExactly("*** is refused")
+    }
     LocalEngine(answering(503, "<html>")).use { engine ->
       val readiness = engine.withClient { it.ready() }
       assertThat(readiness.ready).isFalse()

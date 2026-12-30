@@ -46,6 +46,10 @@ selects nothing (decision 22). A `404` can come while a new version of the proce
 One process per message name, and a second one is stored although its deployment fails; deploy it again once the name is free (gap 35). For signals: `sendSignal` fails its future (decision 26), and a model
 with a signal start or end event runs without a word about it (gap 1).
 
+**Note from E07, 2026-12-30, for the reference page.** The properties are in architecture 01, section 7, and `spring-configuration-metadata.json` has the same with their defaults; `ZenBpmAdapterPropertiesTest` compares that file with the class, so the convention test can compare the page with the file. What an application notices and the page has to
+name: which mapper the variables go through and how Jackson 2 and 3 differ (decision 31); the end takes up to the grace and six seconds (decision 30); a paused test context delivers nothing any more, with the property that avoids it (decision 30); the name of a header given by an environment variable loses its case and its dashes;
+the start fails without the engine, and the log warns of an engine that is not the tested one (decisions 6 and 48); the health contributor and why it does not belong into `liveness` (decision 48); an observer that completes tasks asks for the API later (decision 47). The README has a short form of this in "Using it with Spring Boot".
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.

@@ -64,7 +64,7 @@ is spread over two jars.
 | `ZenBpmException`, `ZenBpmErrors` | status, method and path become `Gone`, `NotWaiting`, `LockLost`, `Permanent`, `Unavailable` or `OutcomeUnknown` (D7) |
 | `ZenBpmCommandRetry` | repeats a call that ended `Unavailable`, within a time limit and before the job's lock lapses (D7); repeats a read until it finds what was written (G23) |
 | `VariablesConverter` | variables to JSON and back; `JacksonVariablesConverter` is the default (decision 44 in [DECISIONS.md](../../DECISIONS.md)) |
-| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6); planned, S7.2.2 |
+| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6, decision 48 in [DECISIONS.md](../../DECISIONS.md)) |
 | `ZenBpmClientConfiguration` | addresses, timeouts, client id, TLS switches |
 | DTOs under `client.api` | `JobRef`, `WaitingJobRef`, `ProcessInstanceRef`, `ProcessDefinitionRef`, `Page`, `JobFailure`, `DecisionResult` |
 
@@ -106,7 +106,8 @@ is spread over two jars.
 | `ZenBpmEngineConnection` | owns the executor of the commands, and ends it before the client |
 | `ZenBpmDeliveryLifecycle` | starts the deliveries at `RUNNING` and stops them at `STOPPING`, once each; keeps the application alive in between (D30) |
 | `ScheduledUserTaskDelivery` | the clock of `PullUserTaskDelivery`: one thread, the first look at once |
-| `ZenBpmHealthIndicator` | up while the engine answers over REST; the state of the stream is a detail |
+| `ZenBpmStartupCheck`, `ZenBpmNotReadyFailureAnalyzer` | holds the start until the engine is ready, or fails it and says what to look at (decision 48) |
+| `ZenBpmHealthAutoConfiguration`, `ZenBpmHealthIndicator` | with Spring Boot's health on the class path: up when the engine says it is ready; the state of the stream and the phase of the lifecycle are details (decision 48) |
 
 ### zenbpm-testing
 
@@ -258,7 +259,7 @@ answer is the same (G7). Nor does it prove that the instance has the payload and
 
 | Lifecycle phase | What the adapter does |
 |---|---|
-| `INFRASTRUCTURE_READY` | builds the client; waits for the engine to be ready; logs the engine's commit |
+| right before `INFRASTRUCTURE_READY` | waits up to `engine.startup-wait` for the engine to be ready, and fails the start when it is not; logs the engine's version and commit. The client is there before, with the beans. An application may deploy at `INFRASTRUCTURE_READY` (decision 48 in [DECISIONS.md](../../DECISIONS.md)). |
 | `SUBSCRIPTION_REGISTRATION` | the application registers its subscriptions; nothing is delivered yet |
 | `RUNNING` | opens the stream and subscribes each job type; looks for user tasks at once, and again and again |
 | `STOPPING` | cancels the looks; unsubscribes every type; waits up to `service-tasks.shutdown-grace`, all together, for running handlers and commands under way, whose locks are still extended, and for the look that runs; then stops the lock keeper and closes the stream. The engine drops the locks at once and hands the open jobs to another client (D30). |
@@ -324,9 +325,9 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 | `engine.grpc-address` | `localhost:9090` | address of the stream |
 | `engine.grpc-plaintext` | `true` | `false` for TLS at a proxy |
 | `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique. A random one is made at every start. |
-| `engine.request-timeout` | `PT10S` | per REST call |
+| `engine.request-timeout` | `PT10S` | per REST call, the question of the health indicator included |
 | `engine.command-retry-time` | `PT30S` | how long a call that is safe to repeat is repeated (D7) |
-| `engine.startup-wait` | `PT1M` | how long the adapter waits for the engine at `INFRASTRUCTURE_READY` |
+| `engine.startup-wait` | `PT1M` | how long the start waits for the engine to be ready. Then it fails. `PT0S` asks once (decision 48 in [DECISIONS.md](../../DECISIONS.md)). |
 | `engine.headers.*` | none | fixed headers on every call, for a proxy that authenticates. Their values are taken out of every text the client quotes. |
 | `service-tasks.delivery-strategy` | required | `SUBSCRIPTION` or `CUSTOM` |
 | `service-tasks.max-active-jobs` | `32` | per job type: how many jobs may run or wait for a thread. Tasks that are open after their handler returned come on top (D42). |

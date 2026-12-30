@@ -6,6 +6,12 @@ the process application lifecycle.
 **Done when.** A Spring Boot test context with the starter and an engine container exposes all API beans,
 delivers nothing before `RUNNING`, and closes the stream at `STOPPING`.
 
+*Met on 2026-12-30.* The first part needs no engine, the other two are tested on it:
+
+- exposes all API beans: `ZenBpmAutoConfigurationTest`, "every API is there once, under a name like those of the other adapters". The evaluation of decisions follows in S9.1.2. `TaskObserversIT` uses them on the engine.
+- delivers nothing before `RUNNING`: `DeliveryLifecycleIT`, "tasks that wait already are delivered at RUNNING and not before, however the application subscribes"
+- closes the stream at `STOPPING`: `DeliveryLifecycleIT`, "the lifecycle stops the deliveries, and nothing goes on after that", and `DeliveryStopIT` for what still runs then
+
 **Contract references.** D30, D32, D34, D39. [Architecture 01, section 7](../architecture/01-architecture.md) for the
 properties.
 
@@ -138,7 +144,7 @@ as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM`
 
 ### S7.2.2 Startup check and health
 
-- [ ] **Depends on:** S7.2.1.
+- [x] **Depends on:** S7.2.1.
 
 **Instructions**
 
@@ -150,3 +156,15 @@ as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM`
 - The log names the engine's commit.
 - The health indicator is down while an engine container of the test's own (S1.2.1) is stopped and up again after it returns.
 - With REST reachable and gRPC not, the indicator is up and its details say that the stream is down.
+
+**Fit check and decisions, 2026-12-30** (decided by the Implementor; all in decision 48 unless it says otherwise)
+
+- *Instruction 1, the phase.* The wait is at the number below `INFRASTRUCTURE_READY`. At the phase itself a participant of the application that deploys there would run first, because participants of one phase run in the order they were registered in.
+- *An engine that is not ready in time* fails the start, and one whose answer no repetition can change does so at once. The story does not say what happens.
+- *An application that is closed while it waits.* Spring stops nothing that is still starting and closes the beans, so the wait ends with its bean.
+- *The tested commit* is in the jar of the client, written by the build. Decision 6.
+- *Instruction 2, "answers over REST".* The engine has to answer that it is ready: without a leader it answers `503` and takes no call. The phase of the lifecycle is a detail as well.
+- *The reasons an engine gives for not being ready* go through the same filter for secrets as every other text of the other side; before, `ZenBpmRestClient.ready()` returned them as they came.
+
+**Evidence.** In the client `ZenBpmEngineWaitTest` (19 tests) and, on the engine, `ZenBpmEngineWaitIT` (1). In the starter `ZenBpmHealthIndicatorTest` (6) and, on the engine, `StartupCheckIT` (4: an engine that comes later, none at all, an application that is closed while it waits, lazy initialisation), `ZenBpmHealthIT` (3: an engine that stops and
+returns, REST without gRPC, a paused context) and `WithoutOptionalJarsIT` (1: a JVM without Jackson 3 and Spring Boot's health). 21 mutants, all killed; the one that made the last pause too long lived until a test asked for a time shorter than the pause.

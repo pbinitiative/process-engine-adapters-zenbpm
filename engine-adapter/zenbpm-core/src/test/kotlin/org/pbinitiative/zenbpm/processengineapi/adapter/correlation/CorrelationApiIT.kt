@@ -23,7 +23,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
 import org.pbinitiative.zenbpm.processengineapi.adapter.waitsWithoutKey
 import java.time.Duration

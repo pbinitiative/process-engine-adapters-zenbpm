@@ -33,7 +33,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 

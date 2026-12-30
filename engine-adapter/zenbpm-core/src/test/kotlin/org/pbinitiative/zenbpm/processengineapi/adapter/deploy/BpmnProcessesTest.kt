@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.nio.charset.CharacterCodingException
 import javax.xml.stream.XMLStreamException
 

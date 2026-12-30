@@ -20,11 +20,13 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     and fails it. User tasks: `PullUserTaskDelivery` looks for them and hands them to the handlers, `OpenUserTasks` has the
     state of each, `ZenBpmUserTaskCompletionApiImpl` completes them and ends them with an error, and
     `ZenBpmUserTaskModificationApiImpl` changes them. *Planned: decisions (E09).*
-  - `zenbpm-spring-boot-starter`: properties, auto-configuration, lifecycle bindings. *Planned: E07.*
+  - `zenbpm-spring-boot-starter`: what Spring Boot adds. `ZenBpmAdapterProperties` are the properties, `ZenBpmClientAutoConfiguration` and `ZenBpmAdapterAutoConfiguration` the beans,
+    `ZenBpmStartupCheck` waits for the engine, `ZenBpmDeliveryLifecycle` starts and stops the deliveries, and `ZenBpmHealthIndicator` is the health. The metadata an IDE reads,
+    `spring-configuration-metadata.json`, is written by hand: a property goes into it and into the class, and `ZenBpmAdapterPropertiesTest` compares them.
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. *Planned: E08.*
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
-    published. `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
+    published. `logged` returns what the client or the core logged meanwhile; `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
     asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
@@ -67,6 +69,8 @@ newer Java than 21, whatever JDK it runs on.
   `ApplicationUnderTest` is one application instance on that engine, and `DeliveryUnderTest` the delivery with a mocked client and stream, for what an engine does not do
   when a test wants it to. For user tasks these are `UserTaskApplication`, whose test says when it looks, with `LaggingEngine` in front of the engine for old and missing
   answers, and `ListedTasks`, the job list of a mocked client.
+- In the starter, `starterContext(...)` has the beans of an application without starting its lifecycle, and `ApplicationOfTheTest.start(...)` is an application on the shared engine as it is started in production. `ApplicationJvm` runs one in a JVM of its own, for what
+  depends on all threads or on the class path. Close each application in the test that opened it. The starter logs through Logback, so its tests read the log with Spring Boot's `CapturedOutput`.
 - A new method of `ZenBpmRestClient` needs an entry in `ClientCalls`, the table the tests run over all calls, and an engine test;
   `ZenBpmRestClientTest` fails without them. `RecordedAnswersIT` says how to record the engine's answers after the pin moved.
 - `-Dzenbpm.image=` and `-Dzenbpm.commit=` run the tests against another engine, in a build that contains `zenbpm-test-container`

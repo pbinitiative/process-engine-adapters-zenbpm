@@ -28,7 +28,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.deploy.DeploymentApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ApplicationUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.Tasks
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually

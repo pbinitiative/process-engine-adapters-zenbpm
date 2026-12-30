@@ -56,11 +56,13 @@ which, and the proto has one line more than the engine's, `option java_package`.
 ### 6. Each adapter release is tested against one engine release, pinned by image digest
 
 The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the
-engine release it was tested with and promises nothing for newer ones. *Planned with the startup check: the adapter
-reads `GET /system/status`, logs the engine's commit, and warns when it is not the tested one.* What identifies an engine
-is the commit and not the version, because an engine built from a branch reports the version of the last release.
-`git.commitId` holds the first 12 characters of the commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the
-pin that way.
+engine release it was tested with and promises nothing for newer ones. When an application starts, the adapter
+reads `GET /system/status`, logs the engine's version and commit, and warns when the commit is not the tested one. The build writes the
+tested commit into the jar of the client. An engine that does not say which one it is gets a warning as well; nothing of this keeps an application from starting.
+
+What identifies an engine is the commit and not the version, because an engine built from a branch reports the version of the last release.
+`git.commitId` holds the first 12 characters of the commit, so the beginnings are compared. Fewer than seven characters prove nothing and count as
+another commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the pin that way, and `ZenBpmEngineWaitTest` and `ZenBpmEngineWaitIT` hold the warning.
 
 The pin should move together with the VanillaBP adapter's pin, so that one engine release is known to carry both. Nothing
 enforces that: each adapter has its own client and pins its own version.
@@ -797,6 +799,32 @@ An unsubscription has the same effect on what was not started: a job whose handl
 
 `SubscribingServiceTaskDeliveryTest`, `JobLockKeeperTest`, `ServiceTaskDeliveryIT` ("a task that was open when the application stopped goes to the next one at once") and `ServiceTaskLockIT` ("an
 unsubscription alone keeps the lock of an open task") hold this for the core. In the starter `DeliveryLifecycleIT`, `DeliveryStopIT`, `KeepAliveIT`, `ZenBpmDeliveryLifecycleTest` and `ScheduledUserTaskDeliveryTest` do.
+
+### 48. An application starts when its engine is ready, or not at all, and its health is that of the engine's REST API
+
+*Decided by the pipeline on 2026-12-30 in the owners' place. The plan named the wait and the health indicator, and said neither what happens when the time is over nor what counts as healthy.*
+
+**The start waits for the engine** for up to `engine.startup-wait`, by asking `GET /system/health/ready` every two seconds. When a cluster or a compose file starts, engine and application come up together, and without the wait the first deployment or start of the application would fail. It waits with every delivery
+strategy, since an application may send commands without having tasks. A line in the log says when the wait begins, and one every ten seconds what the last answer was, so that it does not look like a hang.
+
+**When the time is over, the start fails,** with the address, the last answer and the properties to look at as the last lines of the log. An application that ran on would look healthy to whoever started it, and could do nothing. An answer that no repetition changes ends the wait at once, for example a `404` from something that is
+no ZenBPM. `PT0S` asks once. An application that has to start without an engine, in a test for example, leaves the adapter switched off.
+
+**It comes right before the phase `INFRASTRUCTURE_READY`,** at the number below it. Participants of one phase run in the order they were registered in, and the beans of an application register before those of an auto-configuration. An application that deploys its processes at
+`INFRASTRUCTURE_READY` would do so before the wait.
+
+**An application that is closed while it waits** gives the wait up. Spring does not stop a lifecycle that is still starting, it only closes the beans, and the start would go on asking until its time is over.
+
+**The health contributor `zenbpm`** is there when the application has Spring Boot's health, which comes with the actuator. It is up when the engine answers that it is ready. That something answers is not enough: an engine without a leader answers `503` and takes no call; its reasons are among the details. One question is one
+request, which takes `engine.request-timeout` at most. Whoever asks for the health with less patience than these ten seconds shortens it.
+
+**The job stream changes nothing in the health.** Its state is a detail, and so is the phase of the lifecycle. The stream opens again by itself, all instances of an application lose it together, and with a health that is down they would all be taken out of service, although the calls over REST work.
+The two details also say why nothing arrives after a stop or in a paused context (decision 30).
+
+Spring Boot does not make a contributor part of its groups `readiness` and `liveness`, and the adapter does not change that. An application that should get no requests without its engine adds `zenbpm` to `management.endpoint.health.group.readiness.include`. In `liveness` it does harm: a restart of the application brings no engine back.
+`management.health.zenbpm.enabled=false` switches it off.
+
+`ZenBpmEngineWaitTest` and `StartupCheckIT` hold the wait, `ZenBpmHealthIndicatorTest` and `ZenBpmHealthIT` the health, and `WithoutOptionalJarsIT` that an application without Spring Boot's health starts.
 
 ### 40. A delivery is identified by its token, and a repeat for the same application instance is adopted
 

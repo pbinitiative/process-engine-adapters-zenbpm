@@ -23,7 +23,8 @@ internal val REQUIRED_PROPERTIES = listOf("enabled=true", "service-tasks.deliver
 
 internal fun adapterProperty(property: String) = "${ZenBpmAdapterProperties.PREFIX}.$property"
 
-private val AUTO_CONFIGURATIONS: Set<KClass<*>> = setOf(
+// Not a value: an application of a test that lacks one of them reads the properties above.
+private fun autoConfigurations(): Set<KClass<*>> = setOf(
   ZenBpmAdapterAutoConfiguration::class,
   ZenBpmClientAutoConfiguration::class,
   ProcessApplicationLifecycleAutoConfiguration::class,
@@ -40,7 +41,7 @@ private val AUTO_CONFIGURATIONS: Set<KClass<*>> = setOf(
  * @param without what is not on the class path of the application
  */
 internal fun starterContext(vararg properties: String, without: Set<KClass<*>> = emptySet()): ApplicationContextRunner = ApplicationContextRunner()
-  .withConfiguration(AutoConfigurations.of(*(AUTO_CONFIGURATIONS - without).map { it.java }.toTypedArray()))
+  .withConfiguration(AutoConfigurations.of(*(autoConfigurations() - without).map { it.java }.toTypedArray()))
   .withPropertyValues(*(REQUIRED_PROPERTIES + properties.map(::adapterProperty)).toTypedArray())
 
 /** Waits with a deadline far above what is expected, so that a slow machine does not fail a test. */
