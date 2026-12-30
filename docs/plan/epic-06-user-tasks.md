@@ -115,7 +115,7 @@ thrown by the call before anything is sent; what the engine answers fails the fu
 - *"Read the job"*: not for a task that this application instance has delivered, which is known to be a user task. That saves a request for nearly every completion.
 - *"Deactivate; terminate with `complete`"* while the handler of the task runs: the look calls the termination handler when the handler has returned, and the future does not wait for it. Otherwise a handler that waits for its own completion would hang or hear of the end of a task it is just storing. Decision 17.
 - *New gap 37*: a user task beside a branch that failed at a step cannot be completed until the incident is resolved.
-- The look at the job after a `500` is shared with the service tasks now (`EndedJobs.kt`).
+- The look at the job after a `500` is shared with the service tasks now (`TaskJobs.kt`).
 
 **Evidence.** `ZenBpmUserTaskCompletionApiImplTest` (33 tests), `UserTaskCompletionIT` (6, on the engine). Gap 4 is extended, gap 37 is new. 30 mutants. 26 were killed at once, among them the two left over from S6.1.2. One needed a better test (a list that is older than the end), and
 three showed state the code did not need: a flag that the end is being told, which the count of commands under way says already (two), and a separate case for commands without looks. The flag and the case are gone.
@@ -144,7 +144,7 @@ three showed state the code did not need: a flag that the end is being told, whi
 
 ### S6.3.1 Assignment
 
-- [ ] **Depends on:** S6.1.1.
+- [x] **Depends on:** S6.1.1.
 
 **Instructions**
 
@@ -159,6 +159,16 @@ three showed state the code did not need: a flag that the end is being told, whi
 - An assignment made directly at the engine is seen at the next look as well.
 - After `UnassignTaskCmd`, the next delivery has reason `assign` and no assignee in its meta. This holds the engine behaviour of question 3, documented since #1008.
 - A task whose model names no assignee is delivered with no assignee in its meta.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *Item 2, "mark the task"*: there is no mark. The look compares the assignee with the one that was told and finds every change by itself. A mark would deliver the old assignee when the list is older than the command. A command that sets the assignee the task already has therefore delivers nothing. Decision 20.
+- *A blank name in `AssignTaskCmd`* is refused by the call: the engine would take it for the end of the assignment.
+- *A task that has ended* is refused with `Gone`, since the engine assigns it all the same (tested). A race remains between the read and the call.
+- *A task the engine does not know* for two seconds fails the future, and does not end the task here. The looks settle that (decision 17).
+
+**Evidence.** `ZenBpmUserTaskModificationApiImplTest` (9 tests), `UserTaskModificationIT` (3, on the engine). Two tests of the story were there already: `UserTaskDeliveryIT` ("an assignment made at the engine is told at the next look, and so is its end"; "a task whose model names no assignee, or whose
+expression gives none, has none in its meta"). 8 mutants, all killed.
 
 ### S6.3.2 Payload
 

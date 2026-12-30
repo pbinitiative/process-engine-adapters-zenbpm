@@ -84,10 +84,7 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
    * lost.
    */
   private fun EngineCalls.requireUserTask(task: OpenUserTask) {
-    if (task.wasDelivered) return
-    val job = readUntil(SETTLED, { job(task.key) }) { it != null }
-      ?: throw ZenBpmException.Gone("The engine has no task ${task.taskId}", "GET", "/v1/jobs/${task.key}", 404)
-    require(job.isUserTask) { "The task '${task.taskId}' at '${job.elementId}' is no user task, so it cannot be ended as one." }
+    if (!task.wasDelivered) jobOfUserTask(task)
   }
 
   /** Sends what ends the task. When the engine does not take it, the task may have ended all the same, or before. */
@@ -95,19 +92,14 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
     try {
       call(call = call)
     } catch (e: ZenBpmException.Gone) {
-      end(task, if (e.status == 404) null else settled(task.key))
+      openUserTasks.end(task, if (e.status == 404) null else settled(task.key))
       throw e
     } catch (e: ZenBpmException.Permanent) {
       // The engine answers so as well when it did what was asked for and a later step failed.
       val state = if (e.status == 500) settled(task.key)?.takeIf { it.hasEnded } else null
       if (state == null) throw e
-      end(task, state)
+      openUserTasks.end(task, state)
       throw e.explained(if (state == JobState.COMPLETED) "The task is completed" else "The task has ended, and nothing says that this command did it")
     }
   }
-
-  /** The task waits no more. The [state] of its job tells how it ended, or nothing does. */
-  private fun end(task: OpenUserTask, state: JobState?) = openUserTasks.end(
-    task, if (state == JobState.COMPLETED) TaskInformation.COMPLETE else TaskInformation.DELETE, final = state == JobState.COMPLETED || state == JobState.TERMINATED,
-  )
 }

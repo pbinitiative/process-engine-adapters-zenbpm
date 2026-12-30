@@ -902,13 +902,24 @@ an error nobody caught leaves a failed job, whose task comes again when the inci
 
 ### 20. A user task's assignee and payload can be changed; candidates and dates cannot
 
+Before any change the adapter reads the job. One that is no user task is refused with an `IllegalArgumentException` in the future, as in decision 19: the engine would assign a service task's job. **A task that has ended is refused as well,** with `ZenBpmException.Gone`, and ends here at the latest. The engine would
+assign it with `204` (tried). A task that ends between the read and the change is still changed after its end, and the future succeeds; the engine has no call that would tell.
+
+**The assignee.** `AssignTaskCmd` calls `POST /jobs/{key}/assign`. `UnassignTaskCmd` makes the same call with an empty name, which clears the assignee (`zenbpm/openapi/api.yaml`, since #1008). The empty string is sent rather than `null`, because an engine before that change refuses `null`. An
+`AssignTaskCmd` with a blank name is refused by the call and points to `UnassignTaskCmd`.
+
+**Nothing marks the task for a delivery after an assignment.** The look compares the assignee with the one the handler was told (decision 17), and so finds every change, whoever made it. A mark would deliver the old assignee when the list is older than the command, and then the new one in a second
+delivery. The price is that a command which sets the assignee the task already has delivers nothing.
+
 **The payload of a user task** is the current variables of its instance row, plus those input variables of the job whose names the row does not have. The input variables alone would be stale: they are a copy of the whole scope, taken when the task was created. A name the row has with
 `null` is not lacking.
 
 For a task of a multi-instance element the order is reversed: the job's input variables win. They hold the item of this iteration and the mapped inputs only, while the row holds the variables all iterations share, so a process variable named like the item would hide it. The row's
 `processType` tells the two cases apart.
 
-`UserTaskDeliveryIT` holds this ("the payload has the current value of a variable, and an input mapping with a name of its own"; "each task of a multi-instance element has its own item, also where the process has a variable of that name").
+*Decided by the pipeline on 2026-12-30 in the owners' place: the draft promises a delivery after every change through this API; an assignment that changes nothing has none.*
+
+`ZenBpmUserTaskModificationApiImplTest` and `UserTaskModificationIT` hold this, and for the payload `UserTaskDeliveryIT` ("the payload has the current value of a variable, and an input mapping with a name of its own"; "each task of a multi-instance element has its own item, also where the process has a variable of that name").
 
 ### 21. A user task's meta holds what the engine exposes and nothing derived from the model
 

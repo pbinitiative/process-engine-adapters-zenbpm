@@ -5,7 +5,9 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
+import dev.bpmcrafters.processengineapi.task.TaskInformation
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 
@@ -80,6 +82,11 @@ class OpenUserTasks internal constructor(private val subscriptionRepository: Sub
   internal fun end(task: OpenUserTask, reason: String, final: Boolean) {
     task.end(reason, final, looks, clock.instant())?.let { tell(task, it) }
   }
+
+  /** As the other, for a job that waits no more. Its [state] tells how it ended, or nothing does. */
+  internal fun end(task: OpenUserTask, state: JobState?) = end(
+    task, if (state == JobState.COMPLETED) TaskInformation.COMPLETE else TaskInformation.DELETE, final = state == JobState.COMPLETED || state == JobState.TERMINATED,
+  )
 
   /** As [end], for what a look found, unless a command is under way that may have ended the task and tells how. */
   internal fun endUnlessCommanded(task: OpenUserTask, reason: String, final: Boolean) {
