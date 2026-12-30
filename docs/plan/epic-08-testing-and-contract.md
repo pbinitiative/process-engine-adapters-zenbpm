@@ -220,3 +220,8 @@ With the same 24 clients none of 80 was taken for at rest too early. With 32 of 
 `EngineAtRestTest` (five new tests, three of them red before the change) and `ZenBpmRuntimeApisIT` ("an instance rests beside a sub-process that has ended, so nobody waits for it in vain"). Ten mutants, all killed.
 
 **Build:** `./mvnw clean verify` green on four cores, 955 unit tests and 356 engine tests, of which one is skipped, the scenario about signals.
+
+The build of that fix was red in turn, by a test of E04: with two applications on one job type, a task had not reached the right one after a minute. No task was lost. The pause of a job that nobody accepts left too little to chance, so two jobs could go to the wrong application in step for long: reproduced in one of 30 runs, and in 1.8 % of simulated ones.
+The pause may now also be none, which brought that to none of 30 and to 0.007 %. Decision 10, `SubscribingServiceTaskDeliveryTest` ("the pause is left to chance, up to two seconds until the tenth attempt, and then up to twice as long each time until the maximum"; "the pause grows with the attempt the job came with").
+
+**Build** with both fixes: green, 956 unit tests and 356 engine tests, the same one skipped.

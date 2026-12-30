@@ -514,7 +514,7 @@ internal class SubscribingServiceTaskDeliveryTest {
     val failure = underTest.awaitFailure()
     assertThat(underTest.failures.single().first).isEqualTo(2)
     assertThat(failure.copy(message = null, retryBackoff = null)).isEqualTo(JobFailure(retries = 5, clientId = CLIENT_ID, deliveryToken = 9))
-    assertThat(failure.retryBackoff).isBetween(Duration.ofSeconds(4), Duration.ofSeconds(8))
+    assertThat(failure.retryBackoff).isBetween(Duration.ZERO, Duration.ofSeconds(8))
     assertThat(tasks.all).hasSize(1)
     assertThat(tasks.ended).isEmpty()
   }
@@ -537,6 +537,17 @@ internal class SubscribingServiceTaskDeliveryTest {
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-111").contains("PROCESS-ENGINE-ZENBPM-109")
   }
 
+  @Test
+  fun `the pause grows with the attempt the job came with`() {
+    underTest.start().subscribe(Tasks(), mapOf(CommonRestrictions.ACTIVITY_ID to "other"))
+
+    (1L..50L).forEach { underTest.push(job(it, attempt = 74)) }
+
+    eventually { underTest.failures.size == 50 }
+    // That chance keeps all fifty of them below is as likely as to win in a lottery many times over.
+    assertThat(underTest.failures.map { it.second.retryBackoff!! }).anyMatch { it > Duration.ofSeconds(8) }
+  }
+
   /** A failure that leaves none is an incident, and the job belongs to somebody else. */
   @Test
   fun `a job that has no retries goes back with one`() {
@@ -547,13 +558,16 @@ internal class SubscribingServiceTaskDeliveryTest {
     assertThat(underTest.awaitFailure().retries).isEqualTo(1)
   }
 
-  /** The same pause for all would let the engine give each of them to the same wrong application again. */
+  /**
+   * The engine gives the jobs of a type to its clients in turns. Two jobs that go to the wrong one each do so again until one of them overtakes the other, which has to be likely each time. So a
+   * pause may also be none.
+   */
   @ParameterizedTest
-  @CsvSource("0, 1, 2", "1, 1, 2", "10, 1, 2", "11, 2, 4", "12, 4, 8", "14, 16, 32", "15, 30, 60", "16, 30, 60", "74, 30, 60", "2147483647, 30, 60")
-  fun `the pause is one or two seconds up to the tenth attempt, then doubles to the maximum, and its upper half is left to chance`(attempt: Int, least: Long, most: Long) {
-    val pauses = List(2_000) { unmatchedPause(attempt, Duration.ofMinutes(1)).toSeconds() }
+  @CsvSource("0, 2", "1, 2", "10, 2", "11, 4", "12, 8", "14, 32", "15, 60", "16, 60", "74, 60", "2147483647, 60")
+  fun `the pause is left to chance, up to two seconds until the tenth attempt, and then up to twice as long each time until the maximum`(attempt: Int, most: Long) {
+    val pauses = List(5_000) { unmatchedPause(attempt, Duration.ofMinutes(1)).toSeconds() }
 
-    assertThat(pauses.distinct()).containsExactlyInAnyOrderElementsOf(least..most)
+    assertThat(pauses.distinct()).containsExactlyInAnyOrderElementsOf(0..most)
   }
 
   // The end

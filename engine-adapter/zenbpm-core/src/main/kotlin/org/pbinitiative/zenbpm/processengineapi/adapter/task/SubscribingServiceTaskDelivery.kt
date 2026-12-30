@@ -319,14 +319,14 @@ private fun nothingBefore() = CompletableFuture.completedFuture(Unit)
 private fun Throwable.describe() = listOfNotNull(javaClass.name, message).joinToString(": ")
 
 /**
- * How long a job that nobody accepted stays away, in whole seconds: between one and two for its first ten attempts, then twice as long each time, up to
- * [longest]. Which second in the upper half it is, is left to chance. The engine gives the jobs of a type to its clients in turns, and jobs that all
- * come back after the same time are given out in the same order, so that each could go to the same wrong application every time.
+ * How long a job that nobody accepted stays away: up to two seconds for its first ten attempts, then up to twice as long each time, and up to [longest] at most. Which whole second it is,
+ * zero included, is left to chance, see decision 10 in the repository's DECISIONS.md. The engine gives the jobs of a type to its clients in turns, and jobs that come back in the same order
+ * would each go to the same wrong application again.
  */
 internal fun unmatchedPause(attempt: Int, longest: Duration): Duration {
   val doublings = (attempt - ATTEMPTS_WITH_THE_SHORTEST_PAUSE).coerceIn(0, 30)
   val most = minOf(Duration.ofSeconds(2L shl doublings), longest).toSeconds()
-  return Duration.ofSeconds(ThreadLocalRandom.current().nextLong((most + 1) / 2, most + 1))
+  return Duration.ofSeconds(ThreadLocalRandom.current().nextLong(most + 1))
 }
 
 private const val ATTEMPTS_WITH_THE_SHORTEST_PAUSE = 10

@@ -174,6 +174,9 @@ with 500 jobs nobody accepted:
 
 Once the longest pause is reached, 500 such jobs cost about 500 returns a minute.
 
+*Changed on 2026-12-30:* these pauses are now the longest ones, two seconds at first, and which whole second it is, from none on, is left to chance. That costs up to twice as many returns. The reason and
+the measurements are in decision 10 of `DECISIONS.md`.
+
 With two applications on one job type and a pause of one second, twenty jobs all reached the application that
 accepted them within 5.4 seconds. The first ten attempts keep their short pause for this case:
 no job needed more than five.
