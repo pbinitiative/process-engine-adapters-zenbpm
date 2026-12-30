@@ -12,7 +12,7 @@
 
 ### S9.1.1 Deploy DMN
 
-- [ ] **Depends on:** S3.1.1.
+- [x] **Depends on:** S3.1.1.
 
 **Instructions**
 
@@ -27,6 +27,19 @@
 **Note from E03, 2026-12-29.** `DeploymentApiImpl` refuses `.dmn` in `requireBpmn` and reads every file into a `BpmnFile`; both have to learn the second
 type, and so do decision 28 and the test that refuses `b.dmn`. The check for several processes and for well-formed XML (decision 46) is for BPMN files only; whether a DMN file needs one like it is open: try what the engine makes of one that is not well-formed. Evaluating runs through
 `EngineCommands.execute` (decision 41).
+
+**Decided by the Implementor, 2026-12-30.**
+
+- *What of a DMN file is checked before the first call.* The story says nothing, and the engine answers `201` to nearly every XML file. Options: leave it to the engine; check everything that can go wrong; check what makes a file useless or dangerous. Built the last (decision 50): a file is refused that is not well-formed or not UTF-8, has no decision
+  with an id, has two decisions of one id, or has decisions that require themselves. The last one was found while building: **evaluating such a decision ends the engine's process** (gap 41).
+- *D28 was wrong about version tags.* An older DMN file that is sent again is the latest one once more, also with a tag. Decision 28 and gap 18 say so now.
+- *Two DMN files with one id for their `definitions`* get a new version each at every deployment, so "repeating the bundle is safe" does not hold as it does for processes. Not refused, because both can be evaluated; decision 28 and gap 18 say it.
+- *The order of a bundle stays as given.* The KDoc and decision 28 say that a DMN file belongs in front of the process that asks it.
+- *A key that the engine does not have* (gap 39) is passed on. A second deployment to learn the real one could put an older file on top.
+
+**Evidence, 2026-12-30.** `DeploymentApiIT` (25 tests, 10 of them new: "a deployed DMN file is in the engine under the returned key"; "a bundle has decisions and the process that asks one, and an instance goes through its business rule task", among others), `DeploymentApiImplTest` (42), `DmnDecisionsTest` (12), `BpmnProcessesTest` (15, unchanged).
+Mutants, each seen to fail: no check for a decision with an id; none for two of one id; none for a circle; no check of DMN files at all; DMN sent to the processes; the ending compared with its case; an empty id taken for one; a decision that only needs a circle named as part of it.
+Gap 39 was measured by hand and is not held by a test; the row has the numbers.
 
 **Note from E07, 2026-12-30, for S9.1.2.** The bean goes into `ZenBpmAdapterAutoConfiguration`, beside the other APIs: name `zenbpm-evaluate-decision-api`, as in the Camunda 8 starter with `zenbpm-` for `c8-` (decision 47), `@ConditionalOnMissingBean`, made from `EngineCommands` alone. `ZenBpmAutoConfigurationTest` has the
 list of the names and the list of what an application can replace. The results go through the `VariablesConverter`, which can be the one for Jackson 3 (decision 31), so conversions like `asType` need a test with both.

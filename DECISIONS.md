@@ -378,9 +378,12 @@ interrupted, and then the client is closed. A correlation with an open window (d
 
 ### 28. A bundle is deployed resource by resource, and its key lists the definition keys
 
-Resources ending in `.bpmn`, in upper or lower case, go to `POST /process-definitions` in the order given. *Planned: those ending in `.dmn` go to
-`POST /dmn-resource-definitions`; until then they are refused.* Any other resource is refused before the first call. The engine has no
-deployment entity (gap 18), so `deploymentKey` is the list of definition keys, comma separated, and `deploymentTime` is `null`.
+Resources ending in `.bpmn`, in upper or lower case, go to `POST /process-definitions`, and those ending in `.dmn` to `POST /dmn-resource-definitions`,
+in the order given. Any other resource is refused before the first call. The engine has no deployment entity (gap 18), so `deploymentKey` is the list of
+definition keys, comma separated and one for each file, and `deploymentTime` is `null`.
+
+**The adapter does not reorder a bundle.** An instance that reaches a business rule task before its decision is deployed fails there, so a DMN file belongs in front of the
+process that asks its decisions (`DeploymentApiIT`, "an instance that asks a decision nobody has deployed yet fails, ...").
 
 All streams are read before `deploy` returns, on the caller's thread: a repetition needs the bytes a second time, and a caller may close its
 streams as soon as it has the future. The adapter does not close them.
@@ -390,10 +393,18 @@ that one that it was not deployed only when the engine refused the first attempt
 whose answer was lost may have deployed it. Repeating
 the bundle, with streams that are open again, is safe, since the engine answers an unchanged resource with its existing key.
 
-**That holds only while nothing else was deployed in between.** A definition without a version tag that is sent again after a newer one becomes
+**That holds only while nothing else was deployed in between.** A process without a version tag that is sent again after a newer one becomes
 the latest version once more; one with a tag keeps its key and its place (`DeploymentApiIT`, "an older version ..."). Two releases of an
 application that both deploy at startup can therefore switch the latest version back and forth during a rolling update. The reference page
 will recommend version tags.
+
+**A version tag does not keep a DMN file in its place.** An older file that is sent again is the latest one once more, tag or not ("an older DMN file ..."). *The draft said the same of decisions as of processes; corrected on 2026-12-30.* So two releases switch
+what is evaluated at the latest version. An evaluation that names the tag gets the content of that tag, unless somebody deployed other content under it.
+
+**Two DMN files need two ids for their `definitions`.** The engine takes files with one id for versions of one file and compares a file with the latest of them only. Both can be evaluated all the same, but each deployment of such a bundle adds a version of both ("two DMN files with one id ...").
+
+**A DMN file that is deployed several times at the same moment** can be stored more than once, with the same content, and an answer can name a key that the engine does not have (gap 39). What is evaluated is right whichever wins, and no command of the API takes such a key. The adapter does nothing about it: a second deployment to learn the
+key could put an older file on top.
 
 The client's own repetition (decision 7) has the same limit, and the normal time of 30 seconds. It is not rare: the engine itself tries for up to
 15 seconds to reach a leader (`deployRetryFor` in `zenbpm/internal/cluster/node.go`), longer than the client waits for an answer, so during an
@@ -424,7 +435,24 @@ process without an id is refused when another one stands in front of it.
 The file is read with the parser of the JDK, without its document type and external entities. **A file that is not well-formed is refused as well.** The
 engine is more lenient: it takes one with a line break in front of the XML declaration or with text behind the root element, and merges the
 processes in it like those of any other. A check that let through what it cannot read would miss exactly these. A file in another encoding than
-UTF-8 is refused too; the engine answers `400` to it. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this.
+UTF-8 is refused too; the engine answers `400` to it. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this. Which DMN files are refused says decision 50.
+
+### 50. A DMN file is refused when nobody could evaluate its decisions, or when evaluating one would end the engine
+
+*Decided by the pipeline on 2026-12-30 in the owners' place; no question was open for it.*
+
+The engine takes nearly every XML file as DMN and answers `201` (gap 40). The application would hear of a mistake only when it evaluates, or never. So the adapter reads a DMN file as it reads a BPMN file (decision 46) and refuses the bundle before the first call when the file
+
+- is not well-formed, or not UTF-8. The engine keeps what is in the first root element and drops what follows;
+- has no decision with an id, like a BPMN file under the wrong name. Nobody could evaluate anything of it. A decision without an id beside others is accepted: the others work;
+- has two decisions with one id. The engine evaluates the first one always;
+- has decisions that require their own results, directly or through each other. **Evaluating one ends the engine's process** (gap 41), and the client would repeat the evaluation, because a broken connection does no harm as a rule (decision 7). With several nodes it would reach the next one.
+
+A decision is what the engine takes for one: a child of the root element with that local name, whatever its namespace, and what it requires are the `requiredDecision` elements in its `informationRequirement` elements.
+
+**Nothing else is checked:** not the hit policies, not the FEEL expressions, not whether a required decision is there. Such a check would be a second engine that goes stale with the first change of the real one, and only the decision itself is affected. Gap 40 says what cannot be evaluated.
+
+`DmnDecisionsTest`, `DeploymentApiImplTest` and `DeploymentApiIT` ("the engine takes DMN files of which nobody can evaluate anything, ..."; "the engine takes a decision that requires itself ...") hold this.
 
 ### 22. A start by definition starts the latest version and may carry a business key
 

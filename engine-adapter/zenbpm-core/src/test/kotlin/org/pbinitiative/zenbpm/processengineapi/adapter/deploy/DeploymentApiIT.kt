@@ -19,11 +19,14 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcom
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.resource
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import org.pbinitiative.zenbpm.processengineapi.adapter.waitsWithoutKey
+import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -80,6 +83,134 @@ internal class DeploymentApiIT {
 
     assertThat(versions(first)).hasSize(1)
     assertThat(versions(last)).isEmpty()
+  }
+
+  @Test
+  fun `a deployed DMN file is in the engine under the returned key`() {
+    val decisions = TestModel.dmn("result-shapes")
+
+    val information = api.deploy(decisionBundle(decisions)).get()
+
+    val definition = engine.requests.get("/v1/dmn-resource-definitions/${information.deploymentKey}")
+    assertThat(definition.statusCode()).isEqualTo(200)
+    assertThat(definition.body()).contains(""""dmnResourceDefinitionId":"${decisions.id}"""")
+    assertThat(engine.requests.get("/v1/dmn-resource-definitions?dmnResourceDefinitionId=${decisions.id}").body()).contains(""""key":${information.deploymentKey}""", """"totalCount":1""")
+  }
+
+  @Test
+  fun `a bundle has decisions and the process that asks one, and an instance goes through its business rule task`() {
+    val decisions = TestModel.dmn("result-shapes")
+    val process = TestModel.bpmn("asks-decision").with("decision-to-ask", "${decisions.id}-object")
+
+    val keys = api.deploy(DeployBundleCommand(listOf(decisions.resource("${decisions.id}.dmn"), process.resource()))).get().deploymentKey.split(",")
+    val instance = engine.client.startInstance(process.id, mapOf("score" to 12))
+
+    assertThat(keys).hasSize(2)
+    assertThat(engine.requests.get("/v1/dmn-resource-definitions/${keys[0]}").statusCode()).isEqualTo(200)
+    assertThat("${instance.processDefinitionKey}").isEqualTo(keys[1])
+    assertThat(instance.state).isEqualTo(ProcessInstanceState.COMPLETED)
+    assertThat(engine.client.instance(instance.key)?.variables).containsEntry("answer", mapOf("discount" to 20, "reason" to "high"))
+  }
+
+  /** Why the DMN file belongs in front. */
+  @Test
+  fun `an instance that asks a decision nobody has deployed yet fails, and one that starts afterwards does not`() {
+    val decisions = TestModel.dmn("result-shapes")
+    val process = TestModel.bpmn("asks-decision").with("decision-to-ask", "${decisions.id}-object")
+
+    api.deploy(bundle(process)).get()
+    val early = engine.client.startInstance(process.id, mapOf("score" to 12))
+    api.deploy(decisionBundle(decisions)).get()
+    val late = engine.client.startInstance(process.id, mapOf("score" to 12))
+
+    assertThat(early.state).isEqualTo(ProcessInstanceState.FAILED)
+    assertThat(late.state).isEqualTo(ProcessInstanceState.COMPLETED)
+  }
+
+  @Test
+  fun `the same DMN file again has the same key, also with other white space`() {
+    val decisions = TestModel.dmn("result-shapes")
+
+    val first = api.deploy(decisionBundle(decisions)).get()
+
+    assertThat(api.deploy(decisionBundle(decisions)).get()).isEqualTo(first)
+    assertThat(api.deploy(decisionBundle(decisions.with("  <decision ", "\n      <decision "))).get()).isEqualTo(first)
+  }
+
+  @Test
+  fun `an older DMN file that is deployed again becomes the latest one, also with a version tag, and the tag keeps its content`() {
+    fun TestModel.tagged(tag: String) = with("<variable id=\"valueVariable\"", "<extensionElements><versionTag value=\"$tag\"/></extensionElements><variable id=\"valueVariable\"")
+    val decisions = TestModel.dmn("result-shapes")
+    val decision = "${decisions.id}-value"
+    val older = decisions.tagged("1.0")
+    val newer = decisions.with("a bare value", "a later value").tagged("1.1")
+
+    val keys = listOf(older, newer, older).map { api.deploy(decisionBundle(it)).get().deploymentKey }
+
+    assertThat(keys).doesNotHaveDuplicates()
+    assertThat(engine.client.evaluateDecision(decision).output).isEqualTo("a bare value")
+    assertThat(engine.client.evaluateDecision(decision, versionTag = "1.1").output).isEqualTo("a later value")
+  }
+
+  /** For the engine they are versions of one file, and each is only compared with the latest of them. */
+  @Test
+  fun `two DMN files with one id for their definitions are both evaluated, and are new versions at each deployment`() {
+    val first = TestModel.dmn("result-shapes")
+    val second = first.with("${first.id}-", "${first.id}-second-").with("a bare value", "another value")
+    val bundle = { DeployBundleCommand(listOf(first.resource("first.dmn"), second.resource("second.dmn"))) }
+
+    val keys = List(2) { api.deploy(bundle()).get().deploymentKey.split(",") }.flatten()
+
+    assertThat(keys).hasSize(4).doesNotHaveDuplicates()
+    assertThat(engine.client.evaluateDecision("${first.id}-value").output).isEqualTo("a bare value")
+    assertThat(engine.client.evaluateDecision("${first.id}-second-value").output).isEqualTo("another value")
+  }
+
+  @Test
+  fun `a DMN file the engine refuses fails the future`() {
+    val broken = TestModel.dmn("result-shapes").with("<text>score</text>", "<text>score +</text>")
+
+    assertThatThrownBy { api.deploy(decisionBundle(broken)).get() }
+      .cause()
+      .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(400) }
+      .hasMessageContaining("'${broken.id}.dmn' was not deployed")
+  }
+
+  /** Why the adapter refuses them. */
+  @Test
+  fun `the engine takes DMN files of which nobody can evaluate anything, or only a part, and the adapter does not`() {
+    val decisions = TestModel.dmn("result-shapes")
+    val process = TestModel.bpmn("service-task")
+    val twoOfOneId = decisions.with("${decisions.id}-list", "${decisions.id}-object")
+    val twoRoots = decisions.with("</definitions>", "</definitions><definitions id=\"second\"><decision id=\"${decisions.id}-lost\"/></definitions>")
+
+    for (file in listOf(process, twoOfOneId, twoRoots)) {
+      assertThatThrownBy { api.deploy(decisionBundle(file)) }.isInstanceOf(IllegalArgumentException::class.java)
+      assertThat(engine.requests.deploy("/v1/dmn-resource-definitions", file).statusCode()).isEqualTo(201)
+    }
+
+    assertThatThrownBy { engine.client.evaluateDecision("${decisions.id}-lost") }.isInstanceOf(ZenBpmException.Permanent::class.java)
+  }
+
+  /** On an engine of its own, which the evaluation ends. */
+  @Test
+  fun `the engine takes a decision that requires itself and ends when somebody evaluates it, and the adapter does not deploy it`() {
+    val decisions = TestModel.dmn("result-shapes")
+    val decision = "${decisions.id}-value"
+    val circle = decisions.with("<literalExpression", "<informationRequirement id=\"itself\"><requiredDecision href=\"#$decision\"/></informationRequirement><literalExpression")
+
+    assertThatThrownBy { api.deploy(decisionBundle(circle)) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("'$decision'")
+
+    ZenBpmEngineContainer().use { victim ->
+      victim.start()
+      val requests = EngineRequests(victim.restAddress)
+      assertThat(requests.deploy("/v1/dmn-resource-definitions", circle).statusCode()).isEqualTo(201)
+
+      assertThatThrownBy { requests.post("/v1/decision-definitions/$decision/evaluate", """{"bindingType":"latest"}""") }.isInstanceOf(IOException::class.java)
+
+      eventually { !victim.isRunning }
+      assertThat(victim.logs).contains("stack overflow")
+    }
   }
 
   @Test
@@ -231,6 +362,26 @@ internal class DeploymentApiIT {
       }
     }
   }
+
+  @Test
+  fun `a DMN file whose answer is lost is repeated, and there is one version`() {
+    TcpRelay.to(ZenBpmEngineContainer.shared().restAddress.removePrefix("http://")).use { relay ->
+      EngineUnderTest("http://${relay.address}", requestTimeout = Duration.ofSeconds(1)).use { behindRelay ->
+        val decisions = TestModel.dmn("result-shapes")
+        val versions = { engine.requests.get("/v1/dmn-resource-definitions?dmnResourceDefinitionId=${decisions.id}").body() }
+        relay.swallowAnswers(true)
+
+        val future = DeploymentApiImpl(behindRelay.commands).deploy(decisionBundle(decisions))
+        eventually { """"totalCount":1""" in versions() }
+        assertThat(future).isNotDone()
+        relay.swallowAnswers(false)
+
+        assertThat(versions()).contains(""""key":${future.get(1, TimeUnit.MINUTES).deploymentKey}""", """"totalCount":1""")
+      }
+    }
+  }
+
+  private fun decisionBundle(decisions: TestModel) = DeployBundleCommand(listOf(decisions.resource("${decisions.id}.dmn")))
 
   private fun listed(process: TestModel): String = engine.requests.get("/v1/process-definitions?bpmnProcessId=${process.id}").body()
 

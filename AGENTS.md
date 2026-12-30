@@ -14,7 +14,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     Engine API. It holds the copies of the engine's `api.yaml` and `zenbpm.proto`; do not edit them, the README says how they are
     replaced. The build generates the classes of the job stream from the proto file into `target/generated-sources`; nobody commits them.
   - `zenbpm-core`: the API implementations and the task delivery. `EngineCommands` runs the commands of every API, `deploy` holds
-    the deployment, `process` the starts, `correlation` the messages that reach waiting instances and the refusal of signals, and
+    the deployment of BPMN and DMN files with the check of each, `process` the starts, `correlation` the messages that reach waiting instances and the refusal of signals, and
     `task` everything about tasks. Service tasks: `SubscribingServiceTaskDelivery` hands the jobs of the stream to the handlers,
     `OpenDelivery` is the state of one task, `JobLockKeeper` keeps it locked, and `ZenBpmServiceTaskCompletionApiImpl` completes
     and fails it. User tasks: `PullUserTaskDelivery` looks for them and hands them to the handlers, `OpenUserTasks` has the
