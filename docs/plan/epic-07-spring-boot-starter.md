@@ -41,7 +41,7 @@ path decides whether Spring Boot's own comes first, and in the tests it does not
 
 ### S7.1.2 Auto-configuration
 
-- [ ] **Depends on:** S7.1.1, and the API implementations of E03 to E06. The decision bean follows in S9.1.2.
+- [x] **Depends on:** S7.1.1, and the API implementations of E03 to E06. The decision bean follows in S9.1.2.
 
 **Instructions**
 
@@ -79,6 +79,17 @@ a year. The documentation comment of the property has to say what a window can d
 instance behind (decision 25). An open window ends with an interrupt or when the future is done, so the executor of the commands has to be ended with `shutdownNow()`;
 `close()` would wait for the window. The new beans are `CorrelationApiImpl` and `SignalApiImpl`; the second takes nothing at all, not even the engine. There are no properties
 `start-by-message.*` (decision 38).
+
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *User tasks with `CUSTOM`.* The story wants no completion bean. There are both beans, completion and modification, with every strategy: they need no delivery (note from E06), and an application that injects one would not start without it. The test is: no delivery bean, both APIs there, and a
+  bean of the application's own wins. Decision 17.
+- *Instruction 5, the mapper.* Spring Boot 4 has a `JsonMapper` of Jackson 3, and an `ObjectMapper` of Jackson 2 only on request. The starter has a converter for Jackson 3, and the order is in decision 31, with what differs between the two.
+- *What the adapter leaves alone.* No bean of a general type, the names of the beans, the circle of an observer that completes tasks, and the end of the commands: decision 47.
+- *The commands* end with their bean and not at `STOPPING`, because the web server ends later. `ZenBpmEngineConnection` waits five seconds for them.
+
+**Evidence.** `ZenBpmAutoConfigurationTest` (12 tests), `VariablesConvertersTest` (10, each promise with both versions of Jackson), `ZenBpmEngineConnectionTest` (2) and, on the engine, `TaskObserversIT` (2). 17 mutants, 16 killed. The one that lives takes
+`@ConditionalOnClass` from the converter of Jackson 3: the condition on the bean behind it says no as well when the class is missing. A first version of the test for `engine.command-retry-time` let its mutant live, because AssertJ's `failsWithin` also holds for a future that is not done in time.
 
 ## F7.2 Lifecycle and operation
 

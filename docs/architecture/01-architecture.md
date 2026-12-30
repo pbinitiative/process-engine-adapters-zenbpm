@@ -99,8 +99,10 @@ is spread over two jars.
 | `ZenBpmAdapterProperties` | the configuration of section 7; refuses what cannot work |
 | `ConditionalOnZenBpmAdapterEnabled`, `ConditionalOnServiceTaskDeliveryStrategy`, `ConditionalOnUserTaskDeliveryStrategy` | conditions for the beans of the adapter, and for those an application brings with the strategy `CUSTOM` |
 | `ZenBpmPropertyException`, `ZenBpmPropertyFailureAnalyzer` | what Spring Boot prints about a property that cannot be used |
-| `ZenBpmClientAutoConfiguration` | `ZenBpmRestClient`, `ZenBpmJobStream` from the properties |
-| `ZenBpmAdapterAutoConfiguration` | the API beans, named `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` if no repository is present; the application's `TaskExecutionObserver` beans, passed to the subscription API and wrapped around both completion APIs |
+| `ZenBpmClientAutoConfiguration` | `ZenBpmRestClient` and, with `SUBSCRIPTION`, `ZenBpmJobStream` from the properties |
+| `ZenBpmVariablesConfigurations`, `Jackson3VariablesConverter` | which mapper of the application the variables go through (D31) |
+| `ZenBpmAdapterAutoConfiguration` | the API beans, named `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` if no repository is present; what the deliveries and the APIs share; the application's `TaskExecutionObserver` beans, passed to the subscription API and wrapped around both completion APIs (decision 47 in [DECISIONS.md](../../DECISIONS.md)) |
+| `ZenBpmEngineConnection` | owns the executor of the commands, and ends it before the client |
 | `SubscribingServiceTaskDeliveryBinding` | opens the stream at `RUNNING`, closes it at `STOPPING` |
 | `ScheduledUserTaskDeliveryBinding` | schedules looks at `RUNNING`, cancels at `STOPPING` |
 | `ZenBpmHealthIndicator` | up while the engine answers over REST; the state of the stream is a detail |

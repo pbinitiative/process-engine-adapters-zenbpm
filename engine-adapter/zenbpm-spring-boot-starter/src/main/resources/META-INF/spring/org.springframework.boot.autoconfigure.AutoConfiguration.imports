@@ -1,1 +1,2 @@
 org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmClientAutoConfiguration
+org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterAutoConfiguration

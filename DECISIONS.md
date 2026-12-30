@@ -210,8 +210,24 @@ names is on the engine's clock.
 
 ### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
 
-Payloads are written and read with the application's `ObjectMapper` when one is present. *That part is planned with the starter;
-the client offers the place to plug it in, `VariablesConverter` (decision 44).* Without one, a plain Jackson mapper is used.
+Payloads are written and read with the application's mapper when it has one, through a `VariablesConverter` (decision 44). In Spring Boot the first of these counts:
+
+1. a `VariablesConverter` bean;
+2. the one `JsonMapper` bean of Jackson 3, which Spring Boot 4 gives an application, with everything `spring.jackson.*` sets;
+3. the one `ObjectMapper` bean of Jackson 2;
+4. a plain mapper of Jackson 2, the client's own. It is also taken when there are several mappers and none is primary.
+
+The converter for Jackson 3 is `Jackson3VariablesConverter` in the starter, and Jackson 3 is an optional dependency there. Both converters pass the same tests. **What an application gets still depends on its Jackson,** because the adapter changes no
+setting of a mapper:
+
+| | Jackson 3 by itself | Jackson 2 by itself |
+|---|---|---|
+| a `LocalDate` or `Instant` | written as an ISO text | refused with an `IllegalArgumentException`, until the mapper has the module for `java.time` |
+| an enum with a `toString` of its own | written with `toString` | written with its name |
+| a text of a variable that is read | up to 100 million characters | up to 20 million characters; any length with the client's own mapper |
+
+*The order and the second converter were decided by the pipeline on 2026-12-30 in the owners' place.* `ZenBpmAutoConfigurationTest` and `VariablesConvertersTest` hold this.
+
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded (gap 21); the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
 
@@ -277,7 +293,7 @@ completions queued behind them, and the lock extensions would wait there too. No
 parameter, and whoever creates it ends it; the adapter keeps none of its own, since that would be static state. What an application adds to
 a future, as with `thenApply`, may run on the thread that completed it, so on this executor, and may wait for a second command. On a bounded pool such
 callbacks could hold every thread. One virtual thread per command (`Executors.newVirtualThreadPerTaskExecutor()`) has no such limit, and
-is what the starter is planned to pass in. `EngineCommandsTest` holds it ("a callback may wait for a command of its own").
+is what the starter passes in (decision 47). `EngineCommandsTest` holds it ("a callback may wait for a command of its own").
 
 A command blocks its thread while it waits for the engine and in the pauses of a repetition. On a virtual thread that costs nothing: tried on
 JDK 21 with 14 processors, 1000 calls that each took a second ended together after 1.2 seconds, and neither the JDK's HTTP client nor the pauses
@@ -320,6 +336,26 @@ does not end it: a call that was sent cannot be taken back, and its repetitions 
 each attempt is a new message, so it ends when the future is done (decision 25).
 
 `EngineCommandsTest` holds this section.
+
+### 47. The starter adds the adapter's beans to an application and changes nothing else in it
+
+*Decided by the pipeline on 2026-12-30 in the owners' place.*
+
+**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
+`zenbpm-user-task-modification`. The subscription API is `zenbpm-task-subscription-api`; there it is called `c8-task-completion-api`, which looks like a slip.
+
+**Every bean gives way to one of the same type.** So a second adapter in the application would take the place of this one's APIs, whatever its names. Two of them do not work anyway: the lifecycle asks for the one `TaskSubscriptionApi`.
+
+**No bean has a general type.** Spring Boot leaves out its `applicationTaskExecutor` when it finds an `Executor`, and a `JsonMapper` or `TaskScheduler` of the adapter would serve the application as well. So the executor of the commands is inside `ZenBpmEngineConnection`, and the
+types of all beans are the adapter's or the API's.
+
+**Observers and listeners.** Every `TaskExecutionObserver` bean is told of what happens to tasks, in the order of `@Order`. The completion APIs are made with them, so an observer that wants to complete tasks has to ask for the API later, with an `ObjectProvider` or `@Lazy`; without
+that Spring reports the circle and does not start. Every `TaskSubscriptionListener` bean hears of the subscriptions, so a delivery of the application's own under `CUSTOM` needs nothing else.
+
+**The commands end with the context.** The lifecycle stops before the web server, and requests that are still served then send commands. So the executor and the client end with their beans, in this order: no further command is taken, the ones under way have five seconds, the rest are
+interrupted, and then the client is closed. A correlation with an open window (decision 25), or a command that is repeated because the engine is away, would hold the end for much longer.
+
+`ZenBpmAutoConfigurationTest`, `ZenBpmEngineConnectionTest` and `TaskObserversIT` hold this.
 
 ## Deployment and start
 
@@ -492,7 +528,7 @@ incident (both tried on 2026-12-30).
 adapter does not know completes the future as well, without a word about it: something happened, and a repetition would do it again.
 
 **The adapter keeps no message for later,** and the engine does not either (gap 6). `messageId` and `messageTTL` are refused. An application that may be faster than its
-process can set `correlation.retry-window` (*planned with the starter; today it is the constructor parameter `retryWindow`*): a `404` is then published again, after
+process can set `correlation.retry-window` (the parameter `retryWindow` of `CorrelationApiImpl`): a `404` is then published again, after
 pauses that double from 50 milliseconds to a second, and for the last time when the window closes. It is off unless somebody sets it, because **each repetition is one
 message more, and the `404` before it may have had an effect:**
 
@@ -510,7 +546,7 @@ without an outcome, and the times of the window.
 ### 26. The signal API exists and refuses every call
 
 ZenBPM has no signals and does not plan them (gap 1; answer to question 7 of 2026-12-14), so the refusal is the lasting behaviour. `SignalApiImpl` exists all the same,
-because applications and the testing runtime inject a `SignalApi`; the starter is to register it (*planned*). Emulating signals with messages was considered and dropped:
+because applications and the testing runtime inject a `SignalApi`; the starter registers it. Emulating signals with messages was considered and dropped:
 a signal reaches every waiting instance and needs no key, and a message reaches one.
 
 `sendSignal` returns a future that has failed with `UnsupportedOperationException`. The text names the signal and says that ZenBPM has none. **That is the one refusal
@@ -869,12 +905,13 @@ handler makes itself. `close()` ends the delivery: no further handler is called,
 - What a command learns of a task is remembered only while looks come by, which forget it again. Under the strategies `CUSTOM` and `DISABLED`, and after `close()`, a command remembers nothing. Under `CUSTOM` the termination handler is called for a task that the application's own delivery registered
   with `SubscriptionRepository.activateSubscriptionForTask`, with nothing but the task id and the reason, as the Camunda 8 adapter does.
 
-**The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. `DISABLED` is for an application without user tasks: nothing polls, and a
+**The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. Unlike there, the starter has the APIs to complete and to change
+user tasks with every strategy: they need no delivery, service tasks have theirs with `CUSTOM` as well, and an application that asks for one would not start without it. `DISABLED` is for an application without user tasks: nothing polls, and a
 subscription for a user task is refused with `UnsupportedOperationException`, whose message names the property, so that nothing waits for tasks that never come. Completing and changing a user task by its id are not affected.
 
 The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
 
-*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the completion with `CUSTOM`, one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
 looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, the smaller pages, who is told of an end after an unsubscription or by which of several commands, and the exception for a handler that runs.*
 
 `PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT`, `ZenBpmTaskSubscriptionApiImplTest` and, with the `UserTaskSupport` of the API as the handler, `UserTaskProcessIT` hold this.
