@@ -93,11 +93,35 @@ internal class ZenBpmTaskSubscriptionApiImplTest {
     assertThat(workerLockDuration(emptyMap())).isNull()
   }
 
-  @Test
-  fun `user tasks are refused while nobody delivers them`() {
-    assertThatThrownBy { subscribe("form", type = TaskType.USER) }.isInstanceOf(UnsupportedOperationException::class.java).hasMessageContaining("yet")
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = ["approve"])
+  fun `user tasks are subscribed to by the id of their element, or all of them`(elementId: String?) {
+    listOf(UserTaskDeliveryStrategy.SCHEDULED, UserTaskDeliveryStrategy.CUSTOM).forEach {
+      ZenBpmTaskSubscriptionApiImpl(repository, userTaskDeliveryStrategy = it).subscribeForTask(command(elementId, type = TaskType.USER)).get()
+    }
 
+    assertThat(repository.getTaskSubscriptions().map { it.taskType to it.taskDescriptionKey }).containsExactly(TaskType.USER to elementId, TaskType.USER to elementId)
+  }
+
+  @Test
+  fun `user tasks are refused where their delivery is switched off, and service tasks are not`() {
+    val api = ZenBpmTaskSubscriptionApiImpl(repository, listOf(listener), userTaskDeliveryStrategy = UserTaskDeliveryStrategy.DISABLED)
+
+    assertThatThrownBy { api.subscribeForTask(command("approve", type = TaskType.USER)) }
+      .isInstanceOf(UnsupportedOperationException::class.java).hasMessageContainingAll(UserTaskDeliveryStrategy.PROPERTY, "DISABLED")
     assertThat(repository.getTaskSubscriptions()).isEmpty()
+    assertThat(told).isEmpty()
+    assertThat(api.subscribeForTask(command("charge")).get()).isNotNull
+  }
+
+  @Test
+  fun `a subscription for user tasks that could receive none is refused`() {
+    refused("taskDescriptionKey", "blank") { subscribe(" ", type = TaskType.USER) }
+    refused("workerLockDurationInMilliseconds", "'0'") {
+      subscribe("approve", mapOf(CommonRestrictions.WORKER_LOCK_DURATION_IN_MILLISECONDS to "0"), TaskType.USER)
+    }
+    refused("somethingElse") { subscribe("approve", mapOf("somethingElse" to "1"), TaskType.USER) }
   }
 
   @Test
@@ -151,7 +175,10 @@ internal class ZenBpmTaskSubscriptionApiImplTest {
   }
 
   private fun subscribe(jobType: String? = "charge", restrictions: Map<String, String> = emptyMap(), type: TaskType = TaskType.EXTERNAL): TaskSubscription =
-    api.subscribeForTask(SubscribeForTaskCmd(restrictions, type, jobType, null, NOTHING, NO_TERMINATION)).get()
+    api.subscribeForTask(command(jobType, restrictions, type)).get()
+
+  private fun command(key: String?, restrictions: Map<String, String> = emptyMap(), type: TaskType = TaskType.EXTERNAL) =
+    SubscribeForTaskCmd(restrictions, type, key, null, NOTHING, NO_TERMINATION)
 
   private companion object {
     val NOTHING = TaskHandler { _, _ -> }

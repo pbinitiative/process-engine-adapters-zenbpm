@@ -14,6 +14,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -139,5 +140,21 @@ internal class JobEnricherTest {
 
     enricher.owningInstance(2)
     verify(client, times(2)).instance(2)
+  }
+
+  /** For a look, which has other tasks to deliver. */
+  @Test
+  fun `a caller who does not wait reads what is not remembered once, and it is remembered for all`() {
+    val rows = mapOf(1L to instanceRef(1, ProcessType.SUBPROCESS, parent = 2), 2L to instanceRef(2))
+    val read = mutableListOf<Long>()
+
+    repeat(2) { assertThat(enricher.owningInstance(1) { read += it; rows.getValue(it) }.key).isEqualTo(2) }
+
+    assertThat(read).containsExactly(1, 2)
+    assertThat(enricher.owningInstance(1).key).isEqualTo(2)
+    verify(client, never()).instance(any())
+    assertThatThrownBy { enricher.owningInstance(3) { error("not there") } }.isInstanceOf(IllegalStateException::class.java)
+    whenever(client.instance(3)).doReturn(instanceRef(3))
+    assertThat(enricher.owningInstance(3).key).isEqualTo(3)
   }
 }

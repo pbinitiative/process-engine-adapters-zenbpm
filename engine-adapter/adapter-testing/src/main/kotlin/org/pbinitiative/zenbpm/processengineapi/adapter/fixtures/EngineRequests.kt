@@ -32,6 +32,12 @@ class EngineRequests(private val address: String) {
     check(answer.statusCode() == 204) { "The instance $processInstanceKey was not cancelled: ${answer.statusCode()} ${answer.body()}" }
   }
 
+  /** Resolves an incident, which the adapter never does either: a job that failed is active again. */
+  fun resolve(incidentKey: Long) {
+    val answer = post("/v1/incidents/$incidentKey/resolve", "{}")
+    check(answer.statusCode() == 201) { "The incident $incidentKey was not resolved: ${answer.statusCode()} ${answer.body()}" }
+  }
+
   private fun request(path: String) = HttpRequest.newBuilder(URI("$address$path")).timeout(Duration.ofSeconds(10))
 
   private fun send(request: HttpRequest.Builder) = http.send(request.build(), BodyHandlers.ofString())

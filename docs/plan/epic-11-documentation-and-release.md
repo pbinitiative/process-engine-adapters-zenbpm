@@ -106,3 +106,6 @@ therefore gets the `<dependencyManagement>` of the root POM too: JUnit, Kotlin, 
 **Tests**
 
 - This repository's pages show the three pages.
+
+**Note from E06, 2026-12-30, for the reference page.** The page on user tasks has to name the four limits of gap 11, and the second one first: after `UpdatePayloadTaskCmd` an output mapping of the task still reads the old value, so an application sends what it changed with the completion. That is easy to miss, because the
+task shows the new value. The text is in architecture 03, section 3.

@@ -95,6 +95,13 @@ lost. So it comes last: after the handlers have finished and the commands in fli
 **Note from E04, 2026-12-30.** `SubscribingServiceTaskDelivery.start()` and `close()` are what the binding calls; `close()` has the order of decision 30 and may be called twice. `start()` may be called once: the stream
 refuses a second `open`. The commands and the client end after `close()`. A delivery that is made anew with the same `OpenDeliveries` and repository gets every task that was open as a new one (decision 30).
 
+**Note from E06, 2026-12-30.** `PullUserTaskDelivery.refresh()` is one look, and it throws nothing that comes from the engine or a handler. A look that is due while one runs does nothing, so a fixed rate is safe. At `STOPPING`: cancel the schedule, call `close()`, then wait for the
+`refresh()` that may still run in a handler, up to a grace of its own, before the commands and the client end. `close()` does not wait itself. The next delivery on the same `OpenUserTasks` must not begin before that `refresh()` has returned. `RefreshableDelivery` is what the binding needs to know.
+The enum of the strategy is `UserTaskDeliveryStrategy`, whose `PROPERTY` is the full name of the property. With `DISABLED` and `CUSTOM` the starter makes no `PullUserTaskDelivery`; the strategy goes into `ZenBpmTaskSubscriptionApiImpl` as well. Give the delivery the `JobEnricher` of the service tasks, so that
+both remember together. `OpenUserTasks` is one bean, shared with the completion and the modification of user tasks.
+S7.1.2 wants no completion bean of user tasks with `CUSTOM`. `ZenBpmUserTaskCompletionApiImpl` and `ZenBpmUserTaskModificationApiImpl` need no delivery: without one they send their commands, remember nothing, and the completion tells the termination handler of a task the application's delivery registered in the `SubscriptionRepository`,
+as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM` too. `ObservedUserTaskCompletionApi` can wrap the completion; what a look ends, or what is told after a handler returned, reaches the observers through the subscription API.
+
 ### S7.2.2 Startup check and health
 
 - [ ] **Depends on:** S7.2.1.

@@ -81,14 +81,15 @@ is spread over two jars.
 | `ZenBpmTaskSubscriptionApiImpl` | `TaskSubscriptionApi`, extends `AbstractTaskSubscriptionApiImpl` | tells its `TaskSubscriptionListener`s, the deliveries, about new and removed subscriptions |
 | `SubscribingServiceTaskDelivery` | `TaskSubscriptionListener` | receives the jobs, matches them, calls the handlers; `POST /jobs/{key}/fail` for a job nobody accepts and a handler that throws |
 | `JobTypeSubscriptions`, `HeldSlots` | | the subscriptions of the stream, one per job type, and the slots its cap is raised by (D8, D42) |
-| `PullUserTaskDelivery` | `RefreshableDelivery` | `GET /jobs` |
+| `PullUserTaskDelivery` | `RefreshableDelivery` | `GET /jobs`, `GET /jobs/{key}`, `GET /process-instances/{key}` |
+| `OpenUserTasks`, `OpenUserTask` | | none; the user tasks known here by task id, and the state of each: subscription, assignee told, what is owed, how it ended (D17) |
 | `JobEnricher` | | `GET /process-instances/{key}`, `GET /jobs/{key}`; cache (D11, D12) |
 | `JobLockKeeper` | | `POST /jobs/{key}/extend-lock`, `GET /jobs/{key}` (D9) |
 | `OpenDeliveries`, `OpenDelivery` | | none; the open deliveries by task id, and the state of each: token, lock, commands under way. It ends once (D40) |
 | `ConcurrentSubscriptionRepository` | `SubscriptionRepository` | none; safe while subscriptions come and go (D8) |
 | `ZenBpmServiceTaskCompletionApiImpl` | `ServiceTaskCompletionApi` | `POST /jobs/{key}/complete`, `POST /jobs/{key}/fail` |
-| `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls |
-| `ZenBpmUserTaskModificationApiImpl` | `UserTaskModificationApi` | `POST /jobs/{key}/assign`, `PATCH` and `DELETE` of instance variables |
+| `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls, and `GET /jobs/{key}` |
+| `ZenBpmUserTaskModificationApiImpl` | `UserTaskModificationApi` | `GET /jobs/{key}`, `POST /jobs/{key}/assign`, `PATCH` and `DELETE` of instance variables |
 | `TaskInformationExtensions` | | maps a job to `TaskInformation` ([analysis 02, section 8](../analysis/02-api-requirements-mapping.md)) |
 
 ### zenbpm-spring-boot-starter
@@ -187,10 +188,17 @@ sequenceDiagram
   end
   P->>P: keep USER_TASK jobs without listenerEventType
   loop each job
-    alt its subscription has not received it and it is not known to have ended
+    alt it ended here, and the list may be old
+      Note over P: nothing, or a read of the job when it may be active again
+    else its subscription has not received it
+      P->>E: GET /process-instances/{key}
       P->>H: accept(reason = create)
     else delivered, assignee changed
+      P->>E: GET /process-instances/{key}
       P->>H: accept(reason = assign)
+    else delivered, payload changed through this adapter
+      P->>E: GET /process-instances/{key}
+      P->>H: accept(reason = update)
     else delivered, unchanged
       Note over P: nothing
     end
@@ -201,15 +209,16 @@ sequenceDiagram
       Note over P: nothing, the page skipped it
     else completed
       P->>H: termination(reason = complete)
-    else terminated, failed or gone
+    else terminated, failed, or gone at two looks
       P->>H: termination(reason = delete)
     end
   end
 ```
 
 The poller compares each look with the tasks it delivered. It does not need the `terminated` list: the read of a
-missing task tells what became of it. A task completed through this adapter has already been removed from the
-delivered set by the completion API.
+missing task tells what became of it. A task completed through this adapter has already ended in `OpenUserTasks`, which
+the completion API shares. Its key is kept there until two complete looks no longer list it, so that an old list does
+not bring it back.
 
 Unlike the Camunda 8 poller, an unchanged task is not delivered again on every look (D17).
 

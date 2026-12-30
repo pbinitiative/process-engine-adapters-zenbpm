@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:message id="message" name="user-task-exits">
+    <bpmn:extensionElements>
+      <zenbpm:subscription correlationKey="=order"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="user-task-exits" name="A user task that can be left in several ways" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-task</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-task" sourceRef="start" targetRef="task"/>
+    <bpmn:userTask id="task" name="Task">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="user-task-exits"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-task</bpmn:incoming>
+      <bpmn:outgoing>to-gateway</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="withdrawn" name="Withdrawn" attachedToRef="task" cancelActivity="true">
+      <bpmn:outgoing>to-withdrawn</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="message-definition" messageRef="message"/>
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="caught-rejected" name="Rejected" attachedToRef="task">
+      <bpmn:outgoing>to-rejected</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="rejected-definition" errorRef="rejected"/>
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="caught-stuck" name="Stuck" attachedToRef="task">
+      <bpmn:outgoing>to-second-gateway</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="stuck-definition" errorRef="stuck"/>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="to-gateway" sourceRef="task" targetRef="gateway"/>
+    <bpmn:exclusiveGateway id="gateway" name="Perhaps">
+      <bpmn:incoming>to-gateway</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-end" sourceRef="gateway" targetRef="end">
+      <bpmn:conditionExpression>=not(stuck = true)</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-withdrawn" sourceRef="withdrawn" targetRef="end-withdrawn"/>
+    <bpmn:endEvent id="end-withdrawn">
+      <bpmn:incoming>to-withdrawn</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-rejected" sourceRef="caught-rejected" targetRef="end-rejected"/>
+    <bpmn:endEvent id="end-rejected">
+      <bpmn:incoming>to-rejected</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to-second-gateway" sourceRef="caught-stuck" targetRef="second-gateway"/>
+    <bpmn:exclusiveGateway id="second-gateway" name="Perhaps">
+      <bpmn:incoming>to-second-gateway</bpmn:incoming>
+      <bpmn:outgoing>to-nowhere</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="to-nowhere" sourceRef="second-gateway" targetRef="nowhere">
+      <bpmn:conditionExpression>=false</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:endEvent id="nowhere">
+      <bpmn:incoming>to-nowhere</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:error id="rejected" name="Rejected" errorCode="rejected"/>
+  <bpmn:error id="stuck" name="Stuck" errorCode="stuck"/>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="user-task-exits">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="167" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="second-gateway_di" bpmnElement="second-gateway">
+        <dc:Bounds x="160" y="166" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task_di" bpmnElement="task">
+        <dc:Bounds x="270" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="nowhere_di" bpmnElement="nowhere">
+        <dc:Bounds x="302" y="210" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="gateway_di" bpmnElement="gateway">
+        <dc:Bounds x="430" y="80" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="540" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end-withdrawn_di" bpmnElement="end-withdrawn">
+        <dc:Bounds x="160" y="296" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end-rejected_di" bpmnElement="end-rejected">
+        <dc:Bounds x="256" y="296" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="withdrawn_di" bpmnElement="withdrawn">
+        <dc:Bounds x="344" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught-rejected_di" bpmnElement="caught-rejected">
+        <dc:Bounds x="304" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="caught-stuck_di" bpmnElement="caught-stuck">
+        <dc:Bounds x="264" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-task_di" bpmnElement="to-task">
+        <di:waypoint x="203" y="98" />
+        <di:waypoint x="236" y="98" />
+        <di:waypoint x="236" y="120" />
+        <di:waypoint x="270" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-gateway_di" bpmnElement="to-gateway">
+        <di:waypoint x="370" y="120" />
+        <di:waypoint x="400" y="120" />
+        <di:waypoint x="400" y="105" />
+        <di:waypoint x="430" y="105" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="480" y="105" />
+        <di:waypoint x="510" y="105" />
+        <di:waypoint x="510" y="98" />
+        <di:waypoint x="540" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-withdrawn_di" bpmnElement="to-withdrawn">
+        <di:waypoint x="362" y="178" />
+        <di:waypoint x="362" y="352" />
+        <di:waypoint x="178" y="352" />
+        <di:waypoint x="178" y="332" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-rejected_di" bpmnElement="to-rejected">
+        <di:waypoint x="322" y="178" />
+        <di:waypoint x="322" y="352" />
+        <di:waypoint x="274" y="352" />
+        <di:waypoint x="274" y="332" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-second-gateway_di" bpmnElement="to-second-gateway">
+        <di:waypoint x="282" y="178" />
+        <di:waypoint x="282" y="236" />
+        <di:waypoint x="185" y="236" />
+        <di:waypoint x="185" y="216" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-nowhere_di" bpmnElement="to-nowhere">
+        <di:waypoint x="210" y="191" />
+        <di:waypoint x="256" y="191" />
+        <di:waypoint x="256" y="228" />
+        <di:waypoint x="302" y="228" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

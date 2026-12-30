@@ -10,10 +10,12 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmClientConfi
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.EngineRequests
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import java.time.Duration
 import java.util.concurrent.Executors
@@ -41,6 +43,16 @@ internal class EngineUnderTest(
 
   /** The instances of a [process], in no order a test may count on. */
   fun instances(process: TestModel): List<ProcessInstanceRef> = client.instances(InstanceFilter(bpmnProcessId = process.id)).items
+
+  /** Waits for the jobs of a [process] that a sub-process, a multi-instance element or a branch beside another one makes after the start was answered. */
+  fun awaitJobs(process: TestModel, number: Int = 1) = eventually { client.jobs(JobFilter(process.id)).items.size == number }
+
+  /** Resolves what keeps an instance from going on. */
+  fun resolveIncidents(processInstanceKey: Long) {
+    val open = client.incidents(processInstanceKey).items.filter { it.resolvedAt == null }
+    check(open.isNotEmpty()) { "The instance $processInstanceKey has no open incident." }
+    open.forEach { requests.resolve(it.key) }
+  }
 
   override fun close() {
     executor.shutdownNow()

@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
@@ -49,6 +50,16 @@ class JobEnricher internal constructor(private val calls: EngineCalls, private v
     return if (row.parent == null) row.instance else owningInstance(row.parent)
   }
 
+  /**
+   * As the other, for a caller who does not wait: what is not remembered it reads with [read], once. Nobody else shares such a read, because one that fails says less than
+   * a read that was repeated.
+   */
+  internal tailrec fun owningInstance(processInstanceKey: Long, read: (Long) -> ProcessInstanceRef): OwningInstance {
+    val row = synchronized(rows) { rows[processInstanceKey] }?.takeIf { it.isDone && !it.isCompletedExceptionally }?.join()
+      ?: rowOf(read(processInstanceKey)).also { synchronized(rows) { rows.putIfAbsent(processInstanceKey, CompletableFuture.completedFuture(it)) } }
+    return if (row.parent == null) row.instance else owningInstance(row.parent, read)
+  }
+
   /** The key of the element instance a job belongs to, which only the job itself tells. */
   internal fun elementInstanceKey(job: WaitingJobRef): Long = found("job", job.key) { job(job.key) }.elementInstanceKey
 
@@ -71,8 +82,9 @@ class JobEnricher internal constructor(private val calls: EngineCalls, private v
     }
   }
 
-  private fun read(key: Long): Row {
-    val row = found("process instance", key) { instance(key) }
+  private fun read(key: Long): Row = rowOf(found("process instance", key) { instance(key) })
+
+  private fun rowOf(row: ProcessInstanceRef): Row {
     // A called process is an instance of its own. What a type is that we do not know, we cannot say, and take the row as it is.
     val partOfParent = row.processType == ProcessType.SUBPROCESS || row.processType == ProcessType.MULTI_INSTANCE
     return Row(OwningInstance(row.key, row.processDefinitionKey, row.bpmnProcessId, row.businessKey), row.parentProcessInstanceKey.takeIf { partOfParent })

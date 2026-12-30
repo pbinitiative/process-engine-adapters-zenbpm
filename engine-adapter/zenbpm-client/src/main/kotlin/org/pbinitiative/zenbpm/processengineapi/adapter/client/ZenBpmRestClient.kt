@@ -25,7 +25,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The calls of the engine's REST API the adapter needs, one method each.
+ * The calls of the engine's REST API the adapter needs, one method each, and [requireWritable], which sends nothing.
  *
  * Every method blocks until the engine answered or the request timeout passed. It throws a [ZenBpmException] whose class says what the
  * caller can do. A read of something the engine does not have is `null` and no exception. Lists are read page by page, ordered by key
@@ -150,6 +150,15 @@ class ZenBpmRestClient(
    */
   fun setVariables(processInstanceKey: Long, variables: Map<String, Any?>) {
     send(EngineCall("PATCH", "/v1/process-instances/$processInstanceKey/variables", HARMLESS), "variables" to json.variables(variables))
+  }
+
+  /**
+   * Checks that [variables] can be sent, for a caller who does something else before that. It asks the engine nothing.
+   *
+   * @throws IllegalArgumentException when a value cannot be written as JSON, as every method that sends it does
+   */
+  fun requireWritable(variables: Map<String, Any?>) {
+    json.variables(variables)
   }
 
   /**
