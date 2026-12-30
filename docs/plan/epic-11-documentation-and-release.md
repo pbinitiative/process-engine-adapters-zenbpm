@@ -50,6 +50,10 @@ with a signal start or end event runs without a word about it (gap 1).
 name: which mapper the variables go through and how Jackson 2 and 3 differ (decision 31); the end takes up to the grace and seven seconds, and the graceful end of a web server comes on top (decision 30); `liveness` is down while the start waits for the engine, so a pod needs a startup probe (decision 48); a test with `enabled=false` has no API (decision 48); a paused test context delivers nothing any more, with the property that avoids it (decision 30); the name of a header given by an environment variable loses its case and its dashes;
 the start fails without the engine, and the log warns of an engine that is not the tested one (decisions 6 and 48); the health contributor and why it does not belong into `liveness` (decision 48); an observer that completes tasks asks for the API later (decision 47). The README has a short form of this in "Using it with Spring Boot".
 
+**Note from E09, 2026-12-30, for the reference page.** On deployment: a DMN file stands in front of the process that asks its decisions; each DMN file needs an id of its own for its `definitions`; a version tag does not keep an older DMN file from becoming the latest again (all decision 28); a file whose decisions require each other in a circle is
+refused, and one deployed by other means ends the engine when it is evaluated (gap 41). On decisions: the table of results of decision 29, with the example that a single named output is a value for `asType` and an object for `asMap`; `null` when no rule matches, also for a primitive type; a date has to be returned as a text (gap 42); a dot in the id (gap 43);
+numbers (gap 21); which hit policies fail (gap 40); how Jackson 2 and 3 differ, and that a data class needs `jackson-module-kotlin` (decision 31). An application with a `VariablesConverter` of its own has a third method to write (decision 44).
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.

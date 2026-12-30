@@ -136,7 +136,9 @@ Restrictions on a subscription, all compared in the adapter after it has the job
 |---|---|---|---|
 | `DecisionByRefEvaluationCommand.decisionRef` and payload | `POST /decision-definitions/{decisionId}/evaluate` with `bindingType: latest` | SUPPORTED | D29 |
 | Restriction `processDefinitionVersionTag` | `bindingType: versionTag` with `versionTag` | SUPPORTED | D29 |
-| Restriction `tenantId` | none; accepted and silently ignored | MISSING | D27 |
+| `DecisionEvaluationResult.asSingle`, `asList`, `meta` | `decisionOutput`; the first entry of `evaluatedDecisions`; `decisionInstanceKey` | SUPPORTED | D29 |
+| `DecisionEvaluationOutput.asType`, `asMap` | the application's converter, from the JSON of the answer | SUPPORTED | D29, D31 |
+| Restrictions `tenantId`, `withoutTenantId` | none; accepted and silently ignored | MISSING | D27 |
 
 ## 10. Lifecycle and execution mode
 

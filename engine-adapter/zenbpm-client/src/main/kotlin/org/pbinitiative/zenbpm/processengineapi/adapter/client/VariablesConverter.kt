@@ -20,4 +20,12 @@ interface VariablesConverter {
 
   /** The variables in [json], a JSON object or `null`, which stands for none. Throws an [IllegalArgumentException] for anything else. */
   fun fromJson(json: String): Map<String, Any?>
+
+  /**
+   * [json] as a [type], for the result of a decision. It is any JSON value but `null`, which nobody asks a converter for. The type may be a primitive one. The result is
+   * `null` where the mapper reads the value as none, as one may do with an empty text.
+   *
+   * Throws an [IllegalArgumentException] for a value that cannot be read as this type. Neither its text nor its cause may quote the value, since both get into a log.
+   */
+  fun <T : Any> fromJson(json: String, type: Class<T>): T?
 }

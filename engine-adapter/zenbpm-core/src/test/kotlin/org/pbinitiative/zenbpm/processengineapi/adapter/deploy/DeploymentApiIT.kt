@@ -148,8 +148,8 @@ internal class DeploymentApiIT {
     val keys = listOf(older, newer, older).map { api.deploy(decisionBundle(it)).get().deploymentKey }
 
     assertThat(keys).doesNotHaveDuplicates()
-    assertThat(engine.client.evaluateDecision(decision).output).isEqualTo("a bare value")
-    assertThat(engine.client.evaluateDecision(decision, versionTag = "1.1").output).isEqualTo("a later value")
+    assertThat(engine.client.evaluateDecision(decision).output.convertTo(String::class.java)).isEqualTo("a bare value")
+    assertThat(engine.client.evaluateDecision(decision, versionTag = "1.1").output.convertTo(String::class.java)).isEqualTo("a later value")
   }
 
   /** For the engine they are versions of one file, and each is only compared with the latest of them. */
@@ -162,8 +162,8 @@ internal class DeploymentApiIT {
     val keys = List(2) { api.deploy(bundle()).get().deploymentKey.split(",") }.flatten()
 
     assertThat(keys).hasSize(4).doesNotHaveDuplicates()
-    assertThat(engine.client.evaluateDecision("${first.id}-value").output).isEqualTo("a bare value")
-    assertThat(engine.client.evaluateDecision("${first.id}-second-value").output).isEqualTo("another value")
+    assertThat(engine.client.evaluateDecision("${first.id}-value").output.convertTo(String::class.java)).isEqualTo("a bare value")
+    assertThat(engine.client.evaluateDecision("${first.id}-second-value").output.convertTo(String::class.java)).isEqualTo("another value")
   }
 
   @Test

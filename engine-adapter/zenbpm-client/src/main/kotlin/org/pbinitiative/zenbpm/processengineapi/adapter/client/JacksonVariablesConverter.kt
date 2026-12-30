@@ -18,7 +18,7 @@ import java.io.StringWriter
  * it fits, else a `Long` or a `BigInteger`, and a `Double` for a fraction. Such a mapper also reads a text of any length; one of the
  * application's own stops at the limit it has, which in Jackson is 20 million characters.
  */
-class JacksonVariablesConverter(mapper: ObjectMapper = JsonMapper.builder(jsonOfAnySize()).build()) : VariablesConverter {
+class JacksonVariablesConverter(private val mapper: ObjectMapper = JsonMapper.builder(jsonOfAnySize()).build()) : VariablesConverter {
 
   // A root name would wrap every value, and is meant for documents of the application.
   private val writer = mapper.writer().without(SerializationFeature.WRAP_ROOT_VALUE)
@@ -47,6 +47,13 @@ class JacksonVariablesConverter(mapper: ObjectMapper = JsonMapper.builder(jsonOf
   } catch (e: JsonProcessingException) {
     // Neither Jackson's text nor its exception as the cause: both quote what the parser met, which is the application's data.
     throw IllegalArgumentException("The variables are no JSON object that can be read (${e.javaClass.simpleName}).")
+  }
+
+  override fun <T : Any> fromJson(json: String, type: Class<T>): T? = try {
+    mapper.readerFor(type).without(DeserializationFeature.UNWRAP_ROOT_VALUE).readValue<T?>(json)
+  } catch (e: JsonProcessingException) {
+    // as above
+    throw IllegalArgumentException("It cannot be read as ${type.name} (${e.javaClass.simpleName}).")
   }
 }
 

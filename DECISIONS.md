@@ -241,12 +241,17 @@ setting of a mapper:
 |---|---|---|
 | a `LocalDate` or `Instant` | written as an ISO text | refused with an `IllegalArgumentException`, until the mapper has the module for `java.time` |
 | an enum with a `toString` of its own | written with `toString` | written with its name |
+| a date that is read as a `LocalDate`, in the result of a decision | read from an ISO text | refused, until the mapper has that module |
+| a `null` or an empty text that is read as a number of a primitive type | refused | 0; the adapter keeps a result that is `null` itself from it (decision 29) |
+| a property the class does not have | left out | refused |
 | a text of a variable that is read | up to the limit of Jackson, 100 million characters since 3.1 | up to 20 million characters; any length with the client's own mapper |
 
 *The order and the second converter were decided by the pipeline on 2026-12-30 in the owners' place.* `ZenBpmAutoConfigurationTest` and `VariablesConvertersTest` hold this.
 
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded (gap 21); the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
+
+A Kotlin data class needs a mapper with `jackson-module-kotlin`. Spring Boot adds the module when it is on the class path, and the adapter does not bring it.
 
 ### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
 
@@ -278,7 +283,8 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 
 - `EngineJson` writes the requests and reads the answers with a mapper of the client's own, on Jackson 2. Quarkus uses that one,
   Spring Boot 4 manages it beside its own Jackson 3, and the Camunda 8 adapter and the VanillaBP adapter use it.
-- `VariablesConverter` turns a map into JSON and JSON into a map, and is all an application's mapper has to do with. The client
+- `VariablesConverter` turns a map into JSON, JSON into a map, and since E09 one JSON value into a type that is asked for, which is what the result of a decision needs (decision 29). It is all an application's mapper has to do with. An
+  application's own converter has to write all three: a default that goes through the map would lose digits. A failure quotes no data, neither in its text nor in a cause. The client
   brings `JacksonVariablesConverter` for Jackson 2; one for Jackson 3 is a class of a few lines. A variable that is `null` is sent
   whatever the mapper is told, because the engine tells it from a variable that is missing. `JacksonVariablesConverterTest` holds that.
 
@@ -358,7 +364,7 @@ each attempt is a new message, so it ends when the future is done (decision 25).
 
 *Decided by the pipeline on 2026-12-30 in the owners' place.*
 
-**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
+**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-evaluate-decision-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
 `zenbpm-user-task-modification`. The subscription API is `zenbpm-task-subscription-api`; there it is called `c8-task-completion-api`, which looks like a slip.
 
 **Every bean gives way to one of the same type.** So a second adapter in the application would take the place of this one's APIs, whatever its names. Two of them do not work anyway: the lifecycle asks for the one `TaskSubscriptionApi`.
@@ -437,6 +443,43 @@ engine is more lenient: it takes one with a line break in front of the XML decla
 processes in it like those of any other. A check that let through what it cannot read would miss exactly these. A file in another encoding than
 UTF-8 is refused too; the engine answers `400` to it. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this. Which DMN files are refused says decision 50.
 
+### 29. A decision is evaluated at its latest version unless a version tag is given
+
+`decisionRef` is the id of the decision. Without a restriction its latest version is evaluated, whichever DMN file has it. The restriction `processDefinitionVersionTag` selects the latest version that has this tag; one without a text is refused, since the engine would take it for
+"without a tag". A tenant is ignored (decision 27).
+
+**An evaluation is repeated** when its answer is lost (decision 7). It changes nothing but the engine's history, which then has a row more (`EvaluateDecisionApiIT`, "an evaluation whose answer is lost is repeated, ...").
+
+**The result has the engine's shape and not that of Camunda 8:**
+
+| Decision | The engine answers | `asType` | `asMap` | `asList` |
+|---|---|---|---|---|
+| table, one output with a name | `{"discount":20}` | the value of the output, 20 | the object | fails |
+| table, several outputs | `{"discount":20,"reason":"high"}` | the object as a class | the object | fails |
+| table, one output without a name | `20` | the value | fails, unless the value is an object | fails, unless it is a list |
+| `RULE ORDER`, and `COLLECT` without an aggregation | a list, also for one rule or none | the whole list | fails | one output for each rule, each like those above |
+| `COLLECT` with an aggregation | like a table with one output | the value | the object, if the output has a name | fails |
+| literal expression, context | the value | the value | the object, if it is one | the list, if it is one |
+| no rule matches | `null`; for an aggregation `{"discount":null}`, for `COUNT` `{"discount":0}` | `null`, or the 0 | `null`, or the object | an empty list for `null`, else fails |
+
+"Fails" is an `IllegalStateException` that names the decision, the shape of its result and the type, and not a word of the value, which is the application's data and would get into a log.
+
+**An object with one value is taken apart only when it is the named output of a table.** A literal expression that returns `{"only":5}`, and a table whose output has no name and that value, look the same. There the object is what the model returns, and an application that asks for a class gets it filled. The answer tells the cases apart: it has the type of
+the decision and the names of the outputs of the rules that matched. When no rule matched it names none, and an object is then the result of an aggregation. *The draft took every object with one entry apart; changed on 2026-12-30, because such an object could not have been read as a class at all.*
+A decision that only returns the result of a table it requires is a literal expression, so its `asType` gets the object; `asMap` has the value.
+
+**`null` is no result, for every type.** `Double::class.java` is the primitive type in Kotlin, and Jackson 2 makes 0 of a `null` for it: "no discount" would be a discount of 0. So the adapter looks before it asks a mapper.
+
+**The value goes from the engine's text into the type that is asked for**, through the application's converter (decision 31) and without a stop at a map or a `Double`. What nearly fits is the mapper's affair: both Jacksons read 10.5 as the `Int` 10.
+
+**`meta`** has `decisionDefinitionId`, `decisionDefinitionName`, `decisionRequirementsId`, `decisionRequirementsKey` and `decisionInstanceKey`, named as other adapters name them, for the decision that was asked for. The version in the answer is left out: it counts the DMN file, and not the decision.
+
+**A dot in `decisionRef`.** At the latest version `a.b` is the decision `b` of the file whose `definitions` have the id `a`. That is passed on, since two files may have a decision of one id. So a decision with a dot in its own id is found with a version tag only (gap 43), and the exception says so.
+
+What the engine cannot evaluate fails the future: the hit policies `PRIORITY` and `OUTPUT ORDER`, and the other cases of gap 40. *The draft said that the engine refuses the two policies; it deploys them.*
+
+`DecisionEvaluationResultImplTest`, `EvaluateDecisionApiImplTest` and `EvaluateDecisionApiIT` hold this, and `DecisionsIT` in an application with Jackson 3.
+
 ### 50. A DMN file is refused when nobody could evaluate its decisions, or when evaluating one would end the engine
 
 *Decided by the pipeline on 2026-12-30 in the owners' place; no question was open for it.*
@@ -501,8 +544,8 @@ engine node cannot show.
 The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several engines, which passes a tenant
 on every call, runs unchanged. The one set without them is that of the signals, which are all refused (decision 26). The adapter does nothing with the value: it is not
 sent to the engine, a `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, a message with one goes to whoever waits
-for it, and no error or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and
-`CorrelationApiIT` hold this ("a tenant changes nothing").
+for it, a decision is evaluated as without one, and no error or warning is written. `DeploymentInformation`, `ProcessInformation` and the meta of a decision's result carry no tenant. `DeploymentApiIT`, `StartProcessApiIT`,
+`CorrelationApiIT` and `EvaluateDecisionApiIT` hold this ("a tenant changes nothing").
 
 A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`, `UserTaskDeliveryIT`). One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that

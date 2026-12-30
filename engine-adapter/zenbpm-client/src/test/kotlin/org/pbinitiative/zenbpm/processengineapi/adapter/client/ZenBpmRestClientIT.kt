@@ -83,8 +83,8 @@ internal class ZenBpmRestClientIT {
 
     assertThat(deployed.created).isTrue()
     assertThat(client.deployDecisions(decisions.content)).isEqualTo(deployed.copy(created = false))
-    assertThat(client.evaluateDecision("${decisions.id}-object", mapOf("score" to 12)).output).isEqualTo(mapOf("discount" to 20, "reason" to "high"))
-    assertThat(client.evaluateDecision("${decisions.id}-object", mapOf("score" to 2)).output).isNull()
+    assertThat(client.evaluateDecision("${decisions.id}-object", mapOf("score" to 12)).output.asMap()).isEqualTo(mapOf("discount" to 20, "reason" to "high"))
+    assertThat(client.evaluateDecision("${decisions.id}-object", mapOf("score" to 2)).output.isNull).isTrue()
   }
 
   @Test
@@ -94,8 +94,8 @@ internal class ZenBpmRestClientIT {
     client.deployDecisions(decisions.with("<variable id=\"valueVariable\"", "$tag<variable id=\"valueVariable\"").content)
     client.deployDecisions(decisions.with("a bare value", "a later value").content)
 
-    assertThat(client.evaluateDecision("${decisions.id}-value").output).isEqualTo("a later value")
-    assertThat(client.evaluateDecision("${decisions.id}-value", versionTag = "tagged").output).isEqualTo("a bare value")
+    assertThat(client.evaluateDecision("${decisions.id}-value").output.convertTo(String::class.java)).isEqualTo("a later value")
+    assertThat(client.evaluateDecision("${decisions.id}-value", versionTag = "tagged").output.convertTo(String::class.java)).isEqualTo("a bare value")
   }
 
   @Test

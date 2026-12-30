@@ -4,6 +4,8 @@
 
 **Done when.** A DMN table is deployed and evaluated through the API.
 
+*Met on 2026-12-30:* `DecisionsIT` ("an application deploys a table and evaluates it") does both with the beans of an application, and `EvaluateDecisionApiIT` with the implementations.
+
 **Contract references.** D28, D29. G27 (closed at the pin), question 18.
 
 **Model to follow.** `process-engine-adapters-camunda-8/engine-adapter/c8-core/.../decision/`.
@@ -48,7 +50,7 @@ list of the names and the list of what an application can replace. The results g
 
 ### S9.1.2 Evaluate
 
-- [ ] **Depends on:** S9.1.1; the bean also needs S7.1.2.
+- [x] **Depends on:** S9.1.1; the bean also needs S7.1.2.
 
 **Instructions**
 
@@ -65,3 +67,21 @@ list of the names and the list of what an application can replace. The results g
 - A `FIRST` table where no rule matches returns `null` through `asSingle().asType(...)`.
 - An unknown decision fails the future with a permanent error.
 - Unit: the mapping of an object with one entry, with several, of a bare string, number and boolean, of `null`, and of a list of each; `asMap` on a bare value and `asList` on an object fail.
+
+**Decided by the Implementor, 2026-12-30.**
+
+- *When `asType` takes an object apart.* The story and the draft of D29 say: when it has one entry. Then a literal expression that returns `{"only":5}` could not be read as a class with that property. Options: as drafted; by the type that is asked for, a guess that fails for classes; by what the answer says of the decision. Built the last: only the named output of a
+  table is taken out (decision 29).
+- *How a value gets into its type.* `VariablesConverter` got a third method, `fromJson(json, type)`. Through a map, or with a mapper of the client's own, digits or the settings of the application's mapper would be lost. An application's own converter has to write it (decision 44).
+- *`null` never reaches a mapper*, since Jackson 2 makes 0 of it for `Double::class.java`.
+- *A version tag without a text is refused.* The engine takes it for "the latest version that has no tag".
+- *A dot in the id* is passed on, and the failure explains it (gap 43).
+- *The version in the answer is not in `meta`*: it is that of the DMN file.
+- *The DMN fixture `result-shapes.dmn`* has the other shapes now, so that one file shows all of them.
+- *Test dependencies.* The starter's tests have `jackson-module-kotlin` for both Jacksons, to read a data class as an application would.
+
+**Evidence, 2026-12-30.** Against the engine: `EvaluateDecisionApiIT` (34 tests) and, with the beans of an application and Jackson 3, `DecisionsIT` (1). Without it: `DecisionEvaluationResultImplTest` (25), `EvaluateDecisionApiImplTest` (13), `DecisionOutputTest` (12), and new tests in `EngineJsonTest`, `JacksonVariablesConverterTest` and
+`VariablesConvertersTest`, the last for both Jacksons.
+Mutants, 20, each seen to fail: an object taken apart whatever the type, never, for an output without a name, not when no rule matched; an object with several values taken apart; `null` given to the mapper, refused by `asList` or by `asMap`; an empty key kept in `meta`; the tag ignored; a tag without a text accepted; the dot not explained, explained
+with a tag, two dots taken for one; the payload asked at each attempt; restrictions unchecked; the last decision read for the first; the root name expected by each Jackson; the bean not replaceable.
+Gaps: 27 is entered as closed, with the tests that hold it; 42 (dates) and 43 (a dot) are new; 2, 21 and 40 are extended.

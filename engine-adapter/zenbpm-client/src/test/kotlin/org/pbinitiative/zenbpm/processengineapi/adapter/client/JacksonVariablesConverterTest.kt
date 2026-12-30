@@ -74,6 +74,23 @@ internal class JacksonVariablesConverterTest {
       .message().doesNotContain("secret")
   }
 
+  @Test
+  fun `a single value is read as the type that is asked for`() {
+    assertThat(converter.fromJson("20", Int::class.java)).isEqualTo(20)
+    assertThat(converter.fromJson("""{"a":[1,null]}""", Map::class.java)).isEqualTo(mapOf("a" to listOf(1, null)))
+    assertThat(converter.fromJson("\"${"x".repeat(StreamReadConstraints.DEFAULT_MAX_STRING_LEN + 1)}\"", String::class.java)).hasSizeGreaterThan(StreamReadConstraints.DEFAULT_MAX_STRING_LEN)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["", "\"secret\"", "{\"secret\":1}", "secret"])
+  fun `a value of another type is refused without a word of it`(json: String) {
+    assertThatThrownBy { converter.fromJson(json, Int::class.java) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasNoCause()
+      .hasMessageContaining("int")
+      .message().doesNotContain("secret")
+  }
+
   private class Unwritable {
     @Suppress("unused")
     val self = this

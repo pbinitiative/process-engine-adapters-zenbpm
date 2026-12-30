@@ -16,7 +16,7 @@ import java.io.StringWriter
  * Jackson 2, see decision 31 in the repository's DECISIONS.md. The mapper decides how a value looks; that every variable is sent, also one that is `null`, it does
  * not.
  */
-class Jackson3VariablesConverter(mapper: ObjectMapper) : VariablesConverter {
+class Jackson3VariablesConverter(private val mapper: ObjectMapper) : VariablesConverter {
 
   // A root name would wrap every value, and is meant for documents of the application.
   private val writer = mapper.writer().without(SerializationFeature.WRAP_ROOT_VALUE)
@@ -45,5 +45,12 @@ class Jackson3VariablesConverter(mapper: ObjectMapper) : VariablesConverter {
   } catch (e: JacksonException) {
     // Neither Jackson's text nor its exception as the cause: both quote what the parser met, which is the application's data.
     throw IllegalArgumentException("The variables are no JSON object that can be read (${e.javaClass.simpleName}).")
+  }
+
+  override fun <T : Any> fromJson(json: String, type: Class<T>): T? = try {
+    mapper.readerFor(type).without(DeserializationFeature.UNWRAP_ROOT_VALUE).readValue<T?>(json)
+  } catch (e: JacksonException) {
+    // as above
+    throw IllegalArgumentException("It cannot be read as ${type.name} (${e.javaClass.simpleName}).")
   }
 }

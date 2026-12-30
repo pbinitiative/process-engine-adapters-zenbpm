@@ -66,7 +66,7 @@ is spread over two jars.
 | `VariablesConverter` | variables to JSON and back; `JacksonVariablesConverter` is the default (decision 44 in [DECISIONS.md](../../DECISIONS.md)) |
 | `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6, decision 48 in [DECISIONS.md](../../DECISIONS.md)) |
 | `ZenBpmClientConfiguration` | addresses, timeouts, client id, TLS switches |
-| DTOs under `client.api` | `JobRef`, `WaitingJobRef`, `ProcessInstanceRef`, `ProcessDefinitionRef`, `Page`, `JobFailure`, `DecisionResult` |
+| DTOs under `client.api` | `JobRef`, `WaitingJobRef`, `ProcessInstanceRef`, `ProcessDefinitionRef`, `Page`, `JobFailure`, `DecisionResult` with `EvaluatedDecision`, and `DecisionOutput`, which keeps the JSON until a type is asked for |
 
 ### zenbpm-core
 

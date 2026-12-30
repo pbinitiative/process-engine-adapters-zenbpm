@@ -14,7 +14,7 @@ internal class WithoutOptionalJarsIT {
   fun `the application starts without Jackson 3 and without Spring Boot's health`() {
     ApplicationJvm(
       "service-tasks.delivery-strategy=CUSTOM", "user-tasks.delivery-strategy=DISABLED",
-      without = listOf("spring-boot-health", "spring-boot-jackson", "jackson-core-3", "jackson-databind-3", "spring-boot-test-autoconfigure"),
+      without = listOf("spring-boot-health", "spring-boot-jackson", "jackson-core-3", "jackson-databind-3", "jackson-module-kotlin-3", "spring-boot-test-autoconfigure"),
     ).use {
       it.awaitStart()
 
