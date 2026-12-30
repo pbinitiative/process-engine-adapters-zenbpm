@@ -251,7 +251,8 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 
 The answers are read through annotated constructors and without `jackson-module-kotlin`, which would bring `kotlin-reflect` into every
 application. A field the contract promises and an answer lacks makes the answer unreadable, and an enum value the adapter does not
-know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`).
+know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`). The starter does bring `kotlin-reflect`, because Spring needs it to
+use the default values of a Kotlin class, and nothing else in a Java application has it. The client and the core stay without.
 
 **Versions.** Jackson, gRPC and protobuf are compiled against in the versions the starter's Spring Boot manages, `2.21.4`, `1.80.0` and
 `4.34.2`, and not in newer ones. An application's platform decides which versions it gets; Quarkus has newer ones. Protobuf refuses to
@@ -723,6 +724,12 @@ input, and no other variable of the process").
 ### 30. The delivery stops in an order that keeps what still runs alive
 
 *Planned with the starter: Spring Boot is the first runtime, and its lifecycle starts and stops the delivery. This is what there is to stop.*
+
+**The starter does nothing until it is asked to.** Without `dev.bpm-crafters.process-api.adapter.zenbpm.enabled` there is no bean of the adapter. The prefix is the one of the other adapters, so an
+application changes one word when it changes the engine (answer to question 12). The two delivery strategies are required, as in the Camunda 8 adapter, and have no default: whether somebody delivers tasks is for the application to say.
+
+A value that is missing or cannot work stops the start with the full name of its property and what is wrong with it, and without a stack trace. The checks stay in the client and the core, and the starter asks them about one property at a time, which is how it knows the name.
+The metadata an IDE reads is written by hand: Spring Boot's processor does not see the default values of Kotlin and writes `0` in their place. `ZenBpmAdapterPropertiesTest` holds all of this, and compares the metadata with the class.
 
 The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
 `SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits up to `shutdownGrace` for the handlers that run, and closes the stream last. A handler

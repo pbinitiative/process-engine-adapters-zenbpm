@@ -1,0 +1,2 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmPropertyFailureAnalyzer

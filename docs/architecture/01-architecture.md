@@ -96,8 +96,9 @@ is spread over two jars.
 
 | Class | Responsibility |
 |---|---|
-| `ZenBpmAdapterProperties` | the configuration of section 7 |
-| `ZenBpmAdapterConditions` | adapter enabled; delivery strategy conditions |
+| `ZenBpmAdapterProperties` | the configuration of section 7; refuses what cannot work |
+| `ConditionalOnZenBpmAdapterEnabled`, `ConditionalOnServiceTaskDeliveryStrategy`, `ConditionalOnUserTaskDeliveryStrategy` | conditions for the beans of the adapter, and for those an application brings with the strategy `CUSTOM` |
+| `ZenBpmPropertyException`, `ZenBpmPropertyFailureAnalyzer` | what Spring Boot prints about a property that cannot be used |
 | `ZenBpmClientAutoConfiguration` | `ZenBpmRestClient`, `ZenBpmJobStream` from the properties |
 | `ZenBpmAdapterAutoConfiguration` | the API beans, named `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` if no repository is present; the application's `TaskExecutionObserver` beans, passed to the subscription API and wrapped around both completion APIs |
 | `SubscribingServiceTaskDeliveryBinding` | opens the stream at `RUNNING`, closes it at `STOPPING` |
@@ -313,11 +314,11 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 
 | Property | Default | Meaning |
 |---|---|---|
-| `enabled` | must be set | turns the adapter on |
+| `enabled` | `false` | turns the adapter on; without it there is no bean of the adapter |
 | `engine.rest-address` | `http://localhost:8080` | base address of the REST API, without `/v1` |
 | `engine.grpc-address` | `localhost:9090` | address of the stream |
 | `engine.grpc-plaintext` | `true` | `false` for TLS at a proxy |
-| `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique |
+| `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique. A random one is made at every start. |
 | `engine.request-timeout` | `PT10S` | per REST call |
 | `engine.command-retry-time` | `PT30S` | how long a call that is safe to repeat is repeated (D7) |
 | `engine.startup-wait` | `PT1M` | how long the adapter waits for the engine at `INFRASTRUCTURE_READY` |
@@ -338,9 +339,13 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 Names follow `C8AdapterProperties` where a counterpart exists, and so do defaults, except
 `service-tasks.retry-timeout-in-seconds` (5 there).
 
+A value that is missing or cannot work stops the start and is reported with the full name of its property (decision 30 in [DECISIONS.md](../../DECISIONS.md)). A duration is written as `20s` or
+`PT20S`; Spring Boot takes a bare number for milliseconds.
+
 Each property can be set as an environment variable by Spring Boot's rule: dots become underscores, dashes are
 dropped, upper case. `user-tasks.delivery-strategy` is
-`DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`.
+`DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`. The name of a header loses its case and its dashes on that way, so `X-Api-Key` arrives as `xapikey`: write the names
+into a file, and their values as `${API_KEY}`.
 
 ## 8. Tests
 

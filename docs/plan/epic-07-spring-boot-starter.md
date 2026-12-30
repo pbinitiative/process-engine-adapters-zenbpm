@@ -15,7 +15,7 @@ properties.
 
 ### S7.1.1 Properties and conditions
 
-- [ ] **Depends on:** S4.1.1. The prefix is settled by the answer to question 12 (D30).
+- [x] **Depends on:** S4.1.1. The prefix is settled by the answer to question 12 (D30).
 
 **Instructions**
 
@@ -27,6 +27,17 @@ properties.
 
 - The context fails to start when a delivery strategy is missing.
 - With `enabled` absent, no adapter bean exists.
+
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *Dependencies.* The lifecycle declares Spring Boot as optional and nothing brought `kotlin-reflect`, so the starter now depends on `spring-boot-starter` and `kotlin-reflect`, both in the versions of the module (`dependency:tree`: Kotlin 2.4.21, Spring Boot 4.1.0). A consumer with
+  Spring Boot's BOM gets its Kotlin 2.3.21 for both Kotlin jars, which is newer than the 2.2 the adapter is compiled for.
+- *Instruction 3, metadata.* It is written by hand and not generated. kapt would add a processor to the build and still write wrong defaults, which a second file would have to correct. The test compares names, types and defaults with the class.
+- *Conditions.* They bind the one property instead of comparing its text, so every spelling Spring Boot accepts for an enum counts for the bean as well as for the property. A value that is no strategy is left to the binding, whose message names the origin and the valid values.
+- *Messages.* `ZenBpmPropertyException` and its failure analyzer. The rules stay where they were: each property is handed alone to `ZenBpmClientConfiguration` or `ServiceTaskDeliveryConfiguration`.
+
+**Evidence.** `ZenBpmAdapterPropertiesTest` (26 tests), which reads what Spring Boot prints, and `ZenBpmAdapterConditionsTest` (6). Ten mutants, nine killed. The one that lives takes the order from the failure analyzer: without it the class
+path decides whether Spring Boot's own comes first, and in the tests it does not.
 
 ### S7.1.2 Auto-configuration
 

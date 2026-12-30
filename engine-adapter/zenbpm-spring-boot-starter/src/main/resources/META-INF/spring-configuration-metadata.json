@@ -1,0 +1,181 @@
+{
+  "groups": [
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "description": "The ZenBPM adapter of the Process Engine API."
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "description": "Where the engine is, and how the adapter talks to it."
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "description": "The delivery of service tasks."
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.user-tasks",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$UserTasks",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "description": "The delivery of user tasks."
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.correlation",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Correlation",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "description": "The correlation of messages."
+    }
+  ],
+  "properties": [
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether the adapter is switched on. Without it there is no bean of the adapter.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties",
+      "defaultValue": false
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.rest-address",
+      "type": "java.lang.String",
+      "description": "Base address of the REST API, without /v1.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": "http://localhost:8080"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.grpc-address",
+      "type": "java.lang.String",
+      "description": "Address of the job stream, as host:port.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": "localhost:9090"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.grpc-plaintext",
+      "type": "java.lang.Boolean",
+      "description": "Whether the job stream goes without TLS. Set it to false for a proxy that offers TLS.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": true
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.client-id",
+      "type": "java.lang.String",
+      "description": "Name of this application instance on the job stream, which no other instance may have. By default the name of the host and a random suffix.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.request-timeout",
+      "type": "java.time.Duration",
+      "description": "How long one REST call may take.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": "10s"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.command-retry-time",
+      "type": "java.time.Duration",
+      "description": "How long a call that is safe to repeat is repeated while the engine cannot be asked.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.startup-wait",
+      "type": "java.time.Duration",
+      "description": "How long the start of the application waits for the engine. With zero it is asked once.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine",
+      "defaultValue": "1m"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.engine.headers",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "description": "Fixed headers for every call, for a proxy that authenticates. Write the names into a file, since an environment variable loses their case and their dashes.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Engine"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.delivery-strategy",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ServiceTaskDeliveryStrategy",
+      "description": "Required. How service tasks reach the application.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.max-active-jobs",
+      "type": "java.lang.Integer",
+      "description": "How many jobs of one type may run or wait for a thread. Tasks that are open after their handler returned come on top.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": 32
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.handler-threads",
+      "type": "java.lang.Integer",
+      "description": "How many handlers run at once, over all job types.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": 32
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.lock-time-in-seconds",
+      "type": "java.lang.Long",
+      "description": "How long a job is locked at a time, unless its subscription asks for another time. It should be several times the request timeout.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": 300
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.max-lock-time",
+      "type": "java.time.Duration",
+      "description": "How long a task may stay open before it is given up and delivered again.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": "1h"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.retry-timeout-in-seconds",
+      "type": "java.lang.Long",
+      "description": "Pause after a failure that names none. Without it the retryBackoff of the model decides.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.unmatched-max-backoff",
+      "type": "java.time.Duration",
+      "description": "Longest pause of a job that no subscription accepts.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": "1m"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.service-tasks.shutdown-grace",
+      "type": "java.time.Duration",
+      "description": "How long the stop of the application waits for the handlers that still run.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$ServiceTasks",
+      "defaultValue": "20s"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.user-tasks.delivery-strategy",
+      "type": "org.pbinitiative.zenbpm.processengineapi.adapter.task.UserTaskDeliveryStrategy",
+      "description": "Required. How user tasks reach the application.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$UserTasks"
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.user-tasks.schedule-delivery-fixed-rate-in-seconds",
+      "type": "java.lang.Long",
+      "description": "Time between two looks at the user tasks.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$UserTasks",
+      "defaultValue": 5
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.user-tasks.job-types",
+      "type": "java.util.Set<java.lang.String>",
+      "description": "The job types that are user tasks. No subscription for service tasks may name one of them.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$UserTasks",
+      "defaultValue": [
+        "user-task-type"
+      ]
+    },
+    {
+      "name": "dev.bpm-crafters.process-api.adapter.zenbpm.correlation.retry-window",
+      "type": "java.time.Duration",
+      "description": "How long a message that nothing waits for is published again. Each repetition is one message more, which can start an instance or leave one more failed instance behind.",
+      "sourceType": "org.pbinitiative.zenbpm.processengineapi.adapter.springboot.ZenBpmAdapterProperties$Correlation",
+      "defaultValue": "0s"
+    }
+  ],
+  "hints": []
+}
