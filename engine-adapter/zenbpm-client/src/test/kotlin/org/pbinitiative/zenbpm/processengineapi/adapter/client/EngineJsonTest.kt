@@ -287,6 +287,20 @@ internal class EngineJsonTest {
   }
 
   @Test
+  fun `variables that a converter of the application's cannot read make the answer unreadable, and what it throws is not quoted`() {
+    val refusing = object : VariablesConverter by JacksonVariablesConverter() {
+      override fun fromJson(json: String): Map<String, Any?> = throw IllegalStateException("secret")
+    }
+
+    for (read in listOf<(EngineJson) -> Any>(
+      { it.read(RecordedAnswers.read("instance"), ProcessInstanceRef::class.java) },
+      { it.readPartitionedPage(RecordedAnswers.read("instances"), ProcessInstanceRef::class.java, 1, 10) },
+    )) {
+      assertThatThrownBy { read(EngineJson(refusing)) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("variables").hasMessageNotContaining("secret")
+    }
+  }
+
+  @Test
   fun `a request keeps the engine's names, leaves out what is null and keeps a variable that is null`() {
     val request = json.write("messageName" to "paid", "correlationKey" to null, "variables" to json.variables(mapOf("a" to null, "b" to 1)))
 

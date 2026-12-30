@@ -35,7 +35,7 @@ internal class DmnDecisionsTest {
 
   @Test
   fun `a decision has the decisions it requires, and no input data, no knowledge and nothing of the others`() {
-    val file = "<decision id='d'>${requires("a")}<informationRequirement><requiredInput href='#i'/></informationRequirement>${requires("b")}" +
+    val file = "<decision id='d'>${requires("a")}<informationRequirement><requiredInput href='#i'/></informationRequirement><informationRequirement><requiredDecision/></informationRequirement>${requires("b")}" +
       "<authorityRequirement><requiredDecision href='#no'/></authorityRequirement></decision>" +
       "<knowledgeSource id='k'>${requires("no")}</knowledgeSource><decision id='e'><x><requiredDecision href='#no'/></x></decision>"
 

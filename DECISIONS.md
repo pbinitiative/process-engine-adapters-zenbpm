@@ -283,7 +283,7 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 
 - `EngineJson` writes the requests and reads the answers with a mapper of the client's own, on Jackson 2. Quarkus uses that one,
   Spring Boot 4 manages it beside its own Jackson 3, and the Camunda 8 adapter and the VanillaBP adapter use it.
-- `VariablesConverter` turns a map into JSON, JSON into a map, and since E09 one JSON value into a type that is asked for, which is what the result of a decision needs (decision 29). It is all an application's mapper has to do with. An
+- `VariablesConverter` turns a map into JSON, JSON into a map, and one JSON value into a type that is asked for, which is what the result of a decision needs (decision 29). It is all an application's mapper has to do with. An
   application's own converter has to write all three: a default that goes through the map would lose digits. A failure quotes no data, neither in its text nor in a cause. The client
   brings `JacksonVariablesConverter` for Jackson 2; one for Jackson 3 is a class of a few lines. A variable that is `null` is sent
   whatever the mapper is told, because the engine tells it from a variable that is missing. `JacksonVariablesConverterTest` holds that.

@@ -89,6 +89,7 @@ internal class EngineJson(private val variables: VariablesConverter) {
   // A short page is the last one as well: the total may have grown since the page before.
   private fun isLast(items: Int, totalCount: Long, page: Int, size: Int) = items < size || page.toLong() * size >= totalCount
 
+  // What a converter of the application's throws arrives as a JsonMappingException as well, with the field it was asked for.
   // Jackson does not say which field was null. Kotlin's check at the start of the constructor does, in the last word of its text.
   private fun JsonMappingException.nullField() =
     (cause as? NullPointerException)?.message?.let { ": '${it.substringAfterLast(' ')}' is null" }.orEmpty()
@@ -101,9 +102,6 @@ internal class EngineJson(private val variables: VariablesConverter) {
     throw UnreadableAnswer("${e.javaClass.simpleName} at '${e.path.joinToString(".") { it.fieldName ?: it.index.toString() }}'" + e.nullField())
   } catch (e: IOException) {
     throw UnreadableAnswer(if (json.isBlank()) "it is empty" else e.javaClass.simpleName)
-  } catch (e: RuntimeException) {
-    // a converter of the application's
-    throw UnreadableAnswer("its variables cannot be read (${e.javaClass.simpleName})")
   }
 }
 
