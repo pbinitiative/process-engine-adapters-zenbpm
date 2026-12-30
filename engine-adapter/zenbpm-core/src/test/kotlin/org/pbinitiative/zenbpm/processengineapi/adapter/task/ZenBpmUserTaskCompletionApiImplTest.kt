@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskType
 import org.assertj.core.api.Assertions.assertThat
@@ -25,6 +26,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
@@ -207,7 +209,7 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
   }
 
   @ParameterizedTest
-  @CsvSource("COMPLETED, complete, is completed all the same", "TERMINATED, delete, has ended", "FAILED, delete, has ended")
+  @CsvSource("COMPLETED, complete, is completed", "TERMINATED, delete, has ended", "FAILED, delete, has ended")
   fun `an answer that a later step failed is taken for the end when the job says so`(state: JobState, reason: String, text: String) {
     val tasks = delivered()
     whenever(client.completeJob(any(), any())).doThrow(refused(path = "/v1/jobs/1/complete"))
@@ -302,6 +304,77 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
     engine.pages = listOf(listOf(userTask(1)))
     application.look()
     assertThat(tasks.all).hasSize(2)
+  }
+
+  // BPMN error
+
+  private fun endWithError(id: Long = 1, code: String = "rejected", message: String? = null, payload: Map<String, Any?> = emptyMap()) =
+    application.completion.completeTaskByError(CompleteTaskByErrorCmd("$id", code, message, payload))
+
+  @Test
+  fun `an error is one failure with its code, and ends the task before the future`() {
+    val tasks = delivered()
+    engine.requests.clear()
+
+    endWithError(payload = mapOf("reason" to null)).thenRun { events += "completed" }.within()
+
+    verify(client).failJob(1, JobFailure("Unknown error", errorCode = "rejected", variables = mapOf("reason" to null)))
+    assertThat(engine.requests).isEmpty()
+    assertThat(events).containsExactly("terminated complete", "completed")
+    assertThat(tasks.ended).hasSize(1)
+  }
+
+  @Test
+  fun `the message of an error is passed on`() {
+    delivered()
+
+    endWithError(message = "too expensive").within()
+
+    verify(client).failJob(1, JobFailure("too expensive", errorCode = "rejected", variables = emptyMap()))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["", " "])
+  fun `an error without a code is refused by the call`(code: String) {
+    delivered()
+
+    assertThatIllegalArgumentException().isThrownBy { endWithError(code = code) }.withMessageContaining("needs a code")
+
+    verify(client, never()).failJob(any(), any())
+  }
+
+  @Test
+  fun `an error for anything but a user task is refused, and nothing is sent for it`() {
+    engine.pages = listOf(listOf(userTask(1, elementType = "SERVICE_TASK")))
+
+    assertThat(endWithError().failure()).isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("no user task")
+
+    verify(client, never()).failJob(any(), any())
+  }
+
+  @Test
+  fun `an error whose answer was lost leaves the task open, and the next look finds out`() {
+    val tasks = delivered()
+    whenever(client.failJob(any(), any())).doThrow(ZenBpmException.OutcomeUnknown("got no answer", "POST", "/v1/jobs/1/fail", null))
+
+    assertThat(endWithError().failure()).isInstanceOf(ZenBpmException.OutcomeUnknown::class.java)
+    verify(client, times(1)).failJob(any(), any())
+    assertThat(tasks.ended).isEmpty()
+    lookAt(1L to JobState.TERMINATED)
+
+    assertThat(tasks.ended.single().reason).isEqualTo("delete")
+  }
+
+  @ParameterizedTest
+  @CsvSource("COMPLETED, complete, The task is completed", "TERMINATED, delete, nothing says that this command did it", "FAILED, delete, nothing says that this command did it")
+  fun `an error behind which a step failed is no proof of what ended the task`(state: JobState, reason: String, text: String) {
+    val tasks = delivered()
+    whenever(client.failJob(any(), any())).doThrow(refused(path = "/v1/jobs/1/fail"))
+    engine.job = { userTask(it, state = state) }
+
+    assertThat(endWithError().failure()).isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining(text)
+
+    assertThat(tasks.ended.single().reason).isEqualTo(reason)
   }
 
   // Without a delivery of the adapter

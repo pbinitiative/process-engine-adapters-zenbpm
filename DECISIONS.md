@@ -658,6 +658,8 @@ dropped on 2026-12-28 on the recommendation of the ZenBPM team (question 5 of th
 
 ### 14. A BPMN error is a failure with an error code
 
+*This entry is about service tasks. What differs for a user task is in decision 19.*
+
 `completeTaskByError` sends `POST /jobs/{key}/fail` with `errorCode`, the message and the payload as variables, in the name of the delivery (decision 15). The engine
 routes the code to an error boundary event or an error event sub-process, and raises an incident when nothing catches it. The adapter does not check beforehand whether the
 model catches the code. In both cases the engine has accepted what the application asked for, so the task ends with `complete`, and the future succeeds.
@@ -887,6 +889,12 @@ What becomes of the task is as in decision 40:
 - `409` or `404`: it ends, with `complete` when the job turns out to be completed and with `delete` otherwise, and the future fails.
 - `500`: the job is read, for two seconds. Has it ended, so does the task. Otherwise the task stays open. That is so when the process instance has failed in another branch, which the engine names in its answer (gap 37).
 - any other failure: the task stays open.
+
+`completeTaskByError` fails the job with the error code, which the engine routes like any BPMN error (decision 14). The Camunda 8 adapter can do that only for user tasks that are jobs. Accepted, the task ends with `complete`, whether an event caught the error or not. Nothing in the answer says which, and
+an error nobody caught leaves a failed job, whose task comes again when the incident is resolved (decision 17).
+
+**A user task has no delivery to name** (the engine refuses a token for one), so an error cannot be repeated safely, and the client does not repeat it. When the answer is lost, the future fails with `ZenBpmException.OutcomeUnknown`, the task stays open, and the next look finds out. It then ends with
+`delete`, since nothing proves that the error ended it. For the same reason a `500` behind which the job has ended means `delete`, and the text of the exception claims nothing.
 
 *Decided by the pipeline on 2026-12-30 in the owners' place: the draft refuses "a key that is not an active user task", which would call a repeated completion of a completed task a failure, and it reads the job before every call.*
 

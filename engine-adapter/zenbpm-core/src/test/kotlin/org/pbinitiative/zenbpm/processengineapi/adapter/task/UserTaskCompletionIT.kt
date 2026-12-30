@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -129,6 +130,79 @@ internal class UserTaskCompletionIT {
       assertThat(tasks.ended.single().reason).isEqualTo("complete")
       eventually { engine.client.instance(instance)?.state == ProcessInstanceState.COMPLETED }
       assertThat(engine.client.instance(instance)?.variables).containsEntry("result", 1)
+    }
+  }
+
+  @Test
+  fun `an error leaves the task by the event that catches it`() {
+    val process = deployed("user-task-exits")
+    val instance = engine.client.startInstance(process.id, mapOf("order" to "1")).key
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+
+      completion.completeTaskByError(CompleteTaskByErrorCmd(tasks.all.single().taskId, "rejected", "too expensive", mapOf("reason" to "price"))).within()
+      assertThat(tasks.ended.single().reason).isEqualTo("complete")
+      look(3)
+
+      assertThat(tasks.ended).hasSize(1)
+      assertThat(openTasks.isEmpty).isTrue()
+      val row = checkNotNull(engine.client.instance(instance))
+      assertThat(row.state).isEqualTo(ProcessInstanceState.COMPLETED)
+      assertThat(row.variables).containsEntry("reason", "price")
+      assertThat(engine.client.history(instance).items.map { it.elementId }).contains("end-rejected").doesNotContain("end")
+    }
+  }
+
+  @Test
+  fun `an error nobody catches ends the task, which comes again when the incident is resolved, also at once`() {
+    val process = deployed("user-task")
+    val instance = engine.client.startInstance(process.id, mapOf("clerk" to "kermit")).key
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      completion.completeTaskByError(CompleteTaskByErrorCmd(task, "unknown", null)).within()
+      assertThat(tasks.ended.single().reason).isEqualTo("complete")
+      assertThat(engine.client.job(task.toLong())?.state).isEqualTo(JobState.FAILED)
+      assertThat(engine.client.instance(instance)?.state).isEqualTo(ProcessInstanceState.ACTIVE)
+      engine.resolveIncidents(instance)
+      eventually { look(); tasks.all.size == 2 }
+
+      assertThat(tasks.all.map { Triple(it.taskId, it.information.reason, it.assignee) }).containsExactly(Triple(task, "create", "kermit"), Triple(task, "create", "kermit"))
+      completion.completeTask(CompleteTaskCmd(task)).within()
+      assertThat(tasks.ended).hasSize(2)
+    }
+  }
+
+  @Test
+  fun `an error whose next step fails has ended the task, and the future fails`() {
+    val process = deployed("user-task-exits")
+    engine.client.startInstance(process.id, mapOf("order" to "1"))
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+
+      assertThat(completion.completeTaskByError(CompleteTaskByErrorCmd(tasks.all.single().taskId, "stuck", null)).failure())
+        .isInstanceOf(ZenBpmException.Permanent::class.java).hasMessageContaining("The task has ended")
+
+      assertThat(tasks.ended.single().reason).isEqualTo("delete")
+    }
+  }
+
+  @Test
+  fun `a task beside a branch that failed can be ended with an error`() {
+    val process = deployed("user-task-beside-call")
+    val instance = engine.client.startInstance(process.id).key
+    eventually { engine.client.instance(instance)?.state == ProcessInstanceState.FAILED }
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+
+      completion.completeTaskByError(CompleteTaskByErrorCmd(tasks.all.single().taskId, "unknown", null)).within()
+
+      assertThat(tasks.ended.single().reason).isEqualTo("complete")
     }
   }
 

@@ -122,7 +122,7 @@ three showed state the code did not need: a flag that the end is being told, whi
 
 ### S6.2.2 BPMN error
 
-- [ ] **Depends on:** S6.2.1.
+- [x] **Depends on:** S6.2.1.
 
 **Instructions**
 
@@ -131,6 +131,14 @@ three showed state the code did not need: a flag that the end is being told, whi
 **Tests**
 
 - The instance leaves by the error boundary event on the user task.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *An error is accepted whether an event catches it or not*, and ends the task with `complete`. One that nobody catches leaves a failed job, and its task comes again when the incident is resolved, also when that happens before the next look.
+- *A lost answer* fails the future with `OutcomeUnknown`: a user task has no delivery token, so the engine could not tell a repeated error from a second one. The next look finds out.
+- *After a `500` with an ended job* the reason is `delete`, and the text says that nothing proves this command did it, as decision 14 has it for a task without a token.
+
+**Evidence.** `ZenBpmUserTaskCompletionApiImplTest` (9 more, 42 in all), `UserTaskCompletionIT` (4 more, on the engine: caught, not caught and resolved at once, a next step that fails, a branch that failed elsewhere). 8 mutants, all killed.
 
 ## F6.3 Modification
 
