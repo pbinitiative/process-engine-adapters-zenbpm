@@ -12,6 +12,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -34,20 +35,23 @@ internal class OpenDelivery(
   lock: JobLock,
   private val clientId: String,
   private val repository: SubscriptionRepository,
+  private val slots: HeldSlots,
   val previous: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit),
   private val fail: (OpenDelivery, Throwable) -> Unit,
 ) {
 
   val key: Long = job.key
   val type: String = job.type
+  val receivedAt: Instant = job.receivedAt
   private val attempt = job.attempt
 
   /** Done when the application has heard the last of this delivery. */
   val over = CompletableFuture<Unit>()
 
   private val state = ReentrantLock()
-  private var token = job.deliveryToken
   private var lock = lock
+  private var round: ScheduledFuture<*>? = null
+  private var holdsSlot = false
   private var task: DeliveredTask? = null
   private var ended = false
 
@@ -62,7 +66,14 @@ internal class OpenDelivery(
 
   val isOpen: Boolean get() = state.withLock { !ended }
 
+  /** Of the latest delivery the engine made. `null` only from an engine that is being upgraded. */
+  var token: Long? = job.deliveryToken
+    get() = state.withLock { field }
+    private set
+
   val lockEnd: Instant get() = state.withLock { lock.end }
+
+  val lockTime: Duration get() = state.withLock { lock.time }
 
   /**
    * Takes a further delivery of the same job as a renewal of this one: the same attempt means that the engine only lost the lock, and the
@@ -81,6 +92,26 @@ internal class OpenDelivery(
     this.task = task
     repository.activateSubscriptionForTask(taskId, task.subscription)
     true
+  }
+
+  /** The engine extended the lock of the delivery with this [token], which may not be the current one any more. */
+  fun lockExtended(token: Long, end: Instant) = state.withLock {
+    if (token == this.token) lock = JobLock(end, lock.time)
+  }
+
+  /** When the lock is looked after next. It takes the place of an earlier plan, and ends with the delivery. */
+  fun nextRound(planned: ScheduledFuture<*>?): Unit = state.withLock {
+    round?.cancel(false)
+    round = planned
+    if (ended) planned?.cancel(false)
+  }
+
+  /** The handler is done, and the task may stay open for long. From now on its slot at the engine is not one of those that work goes on in. */
+  fun handlerReturned() = state.withLock {
+    if (!ended && !holdsSlot) {
+      holdsSlot = true
+      slots.take(type)
+    }
   }
 
   /**
@@ -125,13 +156,17 @@ internal class OpenDelivery(
    * Ends the delivery for the application.
    *
    * @param reason of the termination, as in [TaskInformation]
+   * @param lockRemains whether the engine keeps the job locked until its lock lapses, and counts it for as long
    * @return what is left to do, for exactly one caller, and `null` for every other
    */
-  fun end(reason: String): Ending? = state.withLock { endNow(reason) }
+  fun end(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { endNow(reason, lockRemains) }
+
+  /** As [end], unless a command of the application is under way. Then that decides. */
+  fun endUnlessCommanded(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { if (commands > 0) null else endNow(reason, lockRemains) }
 
   /** As [end], unless a repeat with another token than that of [failure] was adopted meanwhile. */
-  fun endUnlessRenewed(reason: String, failure: JobFailure): Ending? =
-    state.withLock { if (failure.deliveryToken == token) endNow(reason) else null }
+  fun endUnlessRenewed(reason: String, failure: JobFailure, lockRemains: Boolean): Ending? =
+    state.withLock { if (failure.deliveryToken == token) endNow(reason, lockRemains) else null }
 
   /** Whether a repeat was adopted after [failure] was named. */
   fun wasRenewedSince(failure: JobFailure): Boolean = state.withLock { !ended && failure.deliveryToken != token }
@@ -142,9 +177,15 @@ internal class OpenDelivery(
    */
   fun endBySuccessor(): Ending? = state.withLock { endNow(if (failed) TaskInformation.COMPLETE else TaskInformation.DELETE) }
 
-  private fun endNow(reason: String): Ending? {
+  /** The engine kept the job of a delivery that ended here, because it did not take the call that was to give it back. */
+  fun lockRemained() = slots.takeUntil(type, lockEnd)
+
+  private fun endNow(reason: String, lockRemains: Boolean = false): Ending? {
     if (ended) return null
     ended = true
+    round?.cancel(false)
+    if (holdsSlot) slots.release(type)
+    if (lockRemains) slots.takeUntil(type, lock.end)
     task?.let { repository.deactivateSubscriptionForTask(taskId) }
     return Ending(this, task, reason)
   }

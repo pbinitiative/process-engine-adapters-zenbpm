@@ -21,12 +21,11 @@ class OpenDeliveries {
   /** The delivery of a task that has not ended, or `null`. */
   internal operator fun get(jobKey: Long): OpenDelivery? = deliveries[jobKey]?.takeIf { it.isOpen }
 
-  /**
-   * Takes a job in. A repeat of an open delivery renews that one. In any other case [create] makes a new delivery, and the one before it ends.
-   *
-   * @return the new delivery, or `null` when there is none
-   */
-  internal fun receive(job: WaitingJobRef, lock: JobLock, create: (OpenDelivery?) -> OpenDelivery): OpenDelivery? {
+  /** The delivery a job belongs to, and whether it was there already. */
+  internal class Received(val delivery: OpenDelivery, val adopted: Boolean)
+
+  /** Takes a job in. A repeat of an open delivery renews that one. In any other case [create] makes a new delivery, and the one before it ends. */
+  internal fun receive(job: WaitingJobRef, lock: JobLock, create: (OpenDelivery?) -> OpenDelivery): Received {
     var before: OpenDelivery? = null
     var adopted = false
     val delivery = deliveries.compute(job.key) { _, current ->
@@ -34,7 +33,7 @@ class OpenDeliveries {
       if (adopted) current else create(current).also { before = current }
     }
     before?.endBySuccessor()?.let { concludeInBackground(it) }
-    return delivery.takeIf { !adopted }
+    return Received(checkNotNull(delivery), adopted)
   }
 
   /** Tells the application that a task ended, on this thread. What the termination handler throws is logged and changes nothing. */

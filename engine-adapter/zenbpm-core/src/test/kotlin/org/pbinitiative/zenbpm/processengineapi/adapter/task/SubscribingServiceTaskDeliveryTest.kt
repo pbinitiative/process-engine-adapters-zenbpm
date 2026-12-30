@@ -102,7 +102,7 @@ internal class SubscribingServiceTaskDeliveryTest {
 
   @Test
   fun `the lock of a job that arrives right after a change is counted with the shorter time`() {
-    val types = JobTypeSubscriptions(underTest.stream, underTest.repository, ServiceTaskDeliveryConfiguration())
+    val types = JobTypeSubscriptions(underTest.stream, underTest.repository, ServiceTaskDeliveryConfiguration(), DeliveryTimer())
     val short = underTest.subscribe(Tasks(), mapOf(CommonRestrictions.WORKER_LOCK_DURATION_IN_MILLISECONDS to "2000"))
     types.update("charge")
     underTest.subscribe(Tasks())
@@ -228,6 +228,22 @@ internal class SubscribingServiceTaskDeliveryTest {
 
     oldest.await()
     assertThat(listOf(gone, other, youngest).flatMap { it.all }).isEmpty()
+  }
+
+  @Test
+  fun `a lock that is much shorter than it was asked for is reported once`() {
+    val tasks = Tasks()
+    underTest.start().subscribe(tasks)
+
+    val log = logged {
+      underTest.push(job(1, lockUntil = Instant.now().plusSeconds(200)))
+      tasks.await()
+      underTest.push(job(2, lockUntil = Instant.now().plusSeconds(100)))
+      underTest.push(job(3, lockUntil = Instant.now().plusSeconds(100)))
+      tasks.await(3)
+    }
+
+    assertThat(log).containsOnlyOnce("PROCESS-ENGINE-ZENBPM-130").contains("The engine locked the job 2")
   }
 
   // A handler that fails
@@ -519,6 +535,7 @@ internal class SubscribingServiceTaskDeliveryTest {
   fun `a configuration that cannot work is refused`() {
     listOf(
       { ServiceTaskDeliveryConfiguration(lockTime = Duration.ZERO) },
+      { ServiceTaskDeliveryConfiguration(maxLockTime = Duration.ZERO) },
       { ServiceTaskDeliveryConfiguration(handlerThreads = 0) },
       { ServiceTaskDeliveryConfiguration(maxActiveJobs = 0) },
       { ServiceTaskDeliveryConfiguration(retryTimeout = Duration.ofSeconds(-1)) },

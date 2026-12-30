@@ -219,7 +219,7 @@ and two after tests were added: a completion that is under way when the next att
 
 ### S4.3.1 Lock keeper
 
-- [ ] **Depends on:** S2.2.3, S4.2.1.
+- [x] **Depends on:** S2.2.3, S4.2.1.
 
 **Instructions**
 
@@ -239,6 +239,22 @@ and two after tests were added: a completion that is under way when the next att
 - Cancelling the instance of an open task terminates the task within half a lock time.
 - Four handler threads and twelve tasks whose handlers wait for their own completion with `.get()`: all twelve complete.
 - With every handler thread blocked for three lock times, no task is delivered twice.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *Completed by somebody else* ends the task with `complete` and not with `delete`, as decision 17 plans it for user tasks. Decision 9.
+- *The job is read before the extension,* so that a job that has ended is not locked for longer.
+- *A virtual thread for each round* and one timer thread, instead of the small fixed pool of the plan. Decision 39.
+- *A task whose lock the engine still counts* keeps the cap up until the lock has lapsed. Decision 42.
+- *A subscription that asks for a longer lock than the maximum* gets it: the maximum is then its lock time.
+- *A delivery without a token* ends with its lock.
+- *The stop* of all extensions is part of `SubscribingServiceTaskDelivery.close()`, after the handlers and before the stream.
+
+**Evidence.** `JobLockKeeperTest` (27 tests, the client mocked), `ServiceTaskLockIT` (9, on the engine), `OpenDeliveryTest` (two more), `SubscribingServiceTaskDeliveryTest` (one more). Gap 16 is
+measured, and gap 26 for the adapter. Measured: with a cap of two and four open tasks the fifth arrived after 0.1 seconds; a cancelled instance was noticed after one second with a lock of
+two, and with a cap of one the next task arrived 0.1 seconds after that. 39 mutants: 34 killed at once, and
+five after tests were added or sharpened: a maximum that waits for the next round, a plan for a delivery that has ended, a change of the cap for each task, a warning that comes twice, and the slot of a job somebody
+else ended.
 
 ### S4.3.2 Lost locks and repeats
 

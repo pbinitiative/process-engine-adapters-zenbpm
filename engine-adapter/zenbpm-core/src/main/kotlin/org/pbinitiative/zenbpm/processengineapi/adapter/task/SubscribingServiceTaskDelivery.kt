@@ -25,6 +25,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 private val logger = KotlinLogging.logger {}
@@ -52,7 +53,9 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   private val enricher: JobEnricher = JobEnricher(calls),
 ) : TaskSubscriptionListener, AutoCloseable {
 
-  private val subscriptions = JobTypeSubscriptions(stream, subscriptionRepository, configuration)
+  private val timer = DeliveryTimer()
+  private val subscriptions = JobTypeSubscriptions(stream, subscriptionRepository, configuration, timer)
+  private val lockKeeper = JobLockKeeper(calls, openDeliveries, clientId, configuration.maxLockTime, timer)
 
   // A queue without a limit: how many jobs can wait in it is limited by what the stream asks the engine for.
   private val handlers = configuration.handlerThreads.let { threads ->
@@ -63,6 +66,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   // The job types a warning was written for.
   private val unmatchedTypes = ConcurrentHashMap.newKeySet<String>()
   private val userTaskTypes = ConcurrentHashMap.newKeySet<String>()
+  private val shortLockReported = AtomicBoolean()
 
   @Volatile
   private var stopping = false
@@ -78,7 +82,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   }
 
   /**
-   * Ends the delivery for good, see decision 30 in the repository's DECISIONS.md: unsubscribes every job type, waits for the handlers that run, and closes the stream last. A
+   * Ends the delivery for good, see decision 30 in the repository's DECISIONS.md: unsubscribes every job type, waits for the handlers that run, whose locks are still kept, and closes the stream last. A
    * job that still waits for a thread is not started, and a handler that throws from now on does not fail its task. The engine delivers whatever is open to
    * another application instance.
    */
@@ -93,6 +97,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
           "Their tasks are delivered again, to another application instance or after the next start."
       }
     }
+    // Before the stream, whose end makes the engine give up every lock.
+    timer.stop()
     stream.close()
   }
 
@@ -100,10 +106,24 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   private fun receive(job: WaitingJobRef) {
     if (stopping) return
     val lock = subscriptions.lockOf(job)
-    val delivery = openDeliveries.receive(job, lock) { before ->
-      OpenDelivery(job, lock, clientId, subscriptionRepository, before?.over ?: nothingBefore(), ::failBecause)
-    } ?: return
-    delivery.previous.thenRun { handlers.execute { handle(job, delivery) } }
+    reportShortLock(job, lock)
+    val received = openDeliveries.receive(job, lock) { before ->
+      OpenDelivery(job, lock, clientId, subscriptionRepository, subscriptions.heldSlots, before?.over ?: nothingBefore(), ::failBecause)
+    }
+    val delivery = received.delivery
+    lockKeeper.keep(delivery)
+    if (!received.adopted) delivery.previous.thenRun { handlers.execute { handle(job, delivery) } }
+  }
+
+  /** The engine lowers a lock above its maximum without saying so. Its clock may also be another one, and then nothing is wrong. */
+  private fun reportShortLock(job: WaitingJobRef, lock: JobLock) {
+    val expected = Duration.between(job.receivedAt, lock.end)
+    if (job.lockUntil < job.receivedAt + expected.dividedBy(2) && shortLockReported.compareAndSet(false, true)) {
+      logger.warn {
+        "PROCESS-ENGINE-ZENBPM-130: The engine locked the job ${job.key} of type '${job.type}' until ${job.lockUntil}, much shorter than the $expected it was asked for. Either its " +
+          "clock is behind that of this machine, which does no harm, or it allows no longer lock, and tasks are delivered twice. This is said once."
+      }
+    }
   }
 
   private fun handle(job: WaitingJobRef, delivery: OpenDelivery) {
@@ -127,6 +147,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
       subscription.action.accept(task.information.withReason(TaskInformation.CREATE), payload)
     } catch (e: Throwable) {
       threw(delivery, e)
+    } finally {
+      delivery.handlerReturned()
     }
   }
 
@@ -183,6 +205,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
       } catch (e: ZenBpmException.Gone) {
         logger.debug { "PROCESS-ENGINE-ZENBPM-110: The job ${job.key} need not go back to the engine: ${e.message}" }
       } catch (e: RuntimeException) {
+        delivery.lockRemained()
         logger.warn { "PROCESS-ENGINE-ZENBPM-111: The job ${job.key} of type '${job.type}' could not go back to the engine. Its lock lapses at ${delivery.lockEnd}: ${e.message}" }
       }
     }
@@ -217,7 +240,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
       delivery.end(TaskInformation.DELETE)
     } catch (e: RuntimeException) {
       // Without the failure the lock lapses, and the job comes again with the same attempt. Nobody works on it any more, so that has to be a new delivery.
-      val ending = delivery.endUnlessRenewed(TaskInformation.DELETE, named)
+      val ending = delivery.endUnlessRenewed(TaskInformation.DELETE, named, lockRemains = e !is ZenBpmException.Gone)
       if (ending != null) logger.warn { "PROCESS-ENGINE-ZENBPM-114: The service task ${delivery.taskId} could not be failed. If it is still open, it is delivered again when its lock lapsed: ${e.message}" }
       ending
     }

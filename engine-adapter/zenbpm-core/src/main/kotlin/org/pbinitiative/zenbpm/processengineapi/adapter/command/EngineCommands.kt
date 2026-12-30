@@ -81,6 +81,9 @@ class EngineCalls internal constructor(private val client: ZenBpmRestClient, pri
    */
   fun <T> call(lockEnd: () -> Instant? = { null }, call: ZenBpmRestClient.() -> T): T = retry.call(lockEnd) { client.call() }
 
+  /** Makes a call once, for a caller who repeats at a pace of its own. */
+  fun <T> once(call: ZenBpmRestClient.() -> T): T = client.call()
+
   /**
    * Reads until the answer is [found] or [time] is over, and returns the last one. For what somebody may have written a moment ago: a node
    * of the engine that has not seen it yet may answer.

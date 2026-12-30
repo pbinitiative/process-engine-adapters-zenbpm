@@ -95,10 +95,11 @@ internal class DeliveryUnderTest(configuration: ServiceTaskDeliveryConfiguration
       instance: Long = INSTANCE,
       retries: Int = 3,
       receivedAt: Instant = Instant.now(),
+      lockUntil: Instant = receivedAt.plusSeconds(300),
       variables: () -> Map<String, Any?> = { mapOf("a" to 1, "b" to 2) },
     ) = WaitingJobRef(
       key, type, instance, elementId, elementType, listenerEventType, mapOf("url" to "https://example.com"), Instant.parse("2026-12-29T10:00:00Z"), retries, attempt, token,
-      receivedAt.plusSeconds(300), receivedAt, variables,
+      lockUntil, receivedAt, variables,
     )
 
     fun instanceRef(key: Long, type: ProcessType = ProcessType.DEFAULT, parent: Long? = null) = ProcessInstanceRef(

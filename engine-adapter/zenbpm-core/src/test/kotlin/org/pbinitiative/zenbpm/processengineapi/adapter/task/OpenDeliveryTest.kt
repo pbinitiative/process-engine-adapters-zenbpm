@@ -9,6 +9,10 @@ import dev.bpmcrafters.processengineapi.task.TaskInformation
 import dev.bpmcrafters.processengineapi.task.TaskType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
 import java.time.Duration
@@ -16,6 +20,7 @@ import java.time.Instant
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 
 internal class OpenDeliveryTest {
 
@@ -62,9 +67,9 @@ internal class OpenDeliveryTest {
     val failure = delivery.named(JobFailure())
     delivery.adopt(job(1, token = 2), lock)
 
-    assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, failure)).isNull()
+    assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, failure, lockRemains = false)).isNull()
     assertThat(delivery.isOpen).isTrue()
-    assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, delivery.named(JobFailure()))).isNotNull()
+    assertThat(delivery.endUnlessRenewed(TaskInformation.DELETE, delivery.named(JobFailure()), lockRemains = false)).isNotNull()
   }
 
   /** The engine may hand the next attempt out before it has answered the failure that led to it. */
@@ -80,5 +85,33 @@ internal class OpenDeliveryTest {
     assertThat(refused.endBySuccessor()?.reason).isEqualTo(TaskInformation.DELETE)
   }
 
-  private fun delivery() = OpenDelivery(job(1), lock, "client", repository) { _, _ -> }
+  @Test
+  fun `a late answer to the extension of an older delivery does not count for the current one`() {
+    val delivery = delivery()
+    delivery.adopt(job(1, token = 2), lock)
+
+    delivery.lockExtended(1, lock.end.plusSeconds(60))
+    assertThat(delivery.lockEnd).isEqualTo(lock.end)
+    delivery.lockExtended(2, lock.end.plusSeconds(60))
+    assertThat(delivery.lockEnd).isEqualTo(lock.end.plusSeconds(60))
+  }
+
+  /** A plan holds the delivery with its variables, and half a lock can be long. */
+  @Test
+  fun `nothing is planned for a delivery that has ended`() {
+    val (first, second, late) = List(3) { mock<ScheduledFuture<*>>() }
+    val delivery = delivery()
+    delivery.nextRound(first)
+    verify(first, never()).cancel(any())
+
+    delivery.nextRound(second)
+    verify(first).cancel(false)
+    verify(second, never()).cancel(any())
+    delivery.end(TaskInformation.DELETE)
+    verify(second).cancel(false)
+    delivery.nextRound(late)
+    verify(late).cancel(false)
+  }
+
+  private fun delivery() = OpenDelivery(job(1), lock, "client", repository, HeldSlots(DeliveryTimer()) { }) { _, _ -> }
 }

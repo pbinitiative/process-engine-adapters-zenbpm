@@ -7,10 +7,13 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.task
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
 import dev.bpmcrafters.processengineapi.task.TaskType
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmJobStream
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.WaitingJobRef
 import java.time.Duration
 import java.time.Instant
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * The subscriptions of the job stream: one per job type, made from the subscriptions of the application, see decision 8 in the repository's
@@ -23,7 +26,11 @@ internal class JobTypeSubscriptions(
   private val stream: ZenBpmJobStream,
   private val repository: SubscriptionRepository,
   private val configuration: ServiceTaskDeliveryConfiguration,
+  timer: DeliveryTimer,
 ) {
+
+  /** The slots of the engine that the cap of a type is raised by. */
+  val heldSlots = HeldSlots(timer, ::update)
 
   private class LockTime(val current: Duration, val before: Duration, val changedAt: Instant)
 
@@ -31,6 +38,7 @@ internal class JobTypeSubscriptions(
   private val changes = Any()
   private val lockTimes = HashMap<String, LockTime>()
   private var closed = false
+  private var tooManyReported = false
 
   fun updateAll() = externalSubscriptions().mapNotNull { it.taskDescriptionKey }.distinct().forEach(::update)
 
@@ -41,7 +49,15 @@ internal class JobTypeSubscriptions(
     // The engine keeps one lock time per type.
     val lockTime = subscriptions.maxOf { workerLockDuration(it.restrictions) ?: configuration.lockTime }
     remember(jobType, lockTime)
-    stream.subscribe(jobType, lockTime, configuration.maxActiveJobs)
+    val cap = configuration.maxActiveJobs + heldSlots.of(jobType)
+    if (cap > MAX_ACTIVE_JOBS_OF_THE_ENGINE && !tooManyReported) {
+      tooManyReported = true
+      logger.warn {
+        "PROCESS-ENGINE-ZENBPM-129: The engine is asked for $cap active jobs of the type '$jobType', and allows $MAX_ACTIVE_JOBS_OF_THE_ENGINE unless it was configured otherwise. When " +
+          "that many tasks are open, no further one arrives. This is said once."
+      }
+    }
+    stream.subscribe(jobType, lockTime, cap)
   }
 
   /** The lock of a job that has just arrived, counted on the clock of this machine from its receipt. */
@@ -80,5 +96,8 @@ internal class JobTypeSubscriptions(
   private companion object {
     /** How long after a change of the lock time a job may still arrive with the one before. */
     val SETTLING: Duration = Duration.ofSeconds(10)
+
+    /** Its default, which it lowers a higher number to without saying so. */
+    const val MAX_ACTIVE_JOBS_OF_THE_ENGINE = 1000
   }
 }

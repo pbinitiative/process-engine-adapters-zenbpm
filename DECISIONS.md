@@ -267,7 +267,7 @@ completions queued behind them, and the lock extensions would wait there too. No
 | commands and reads for the API | an executor of their own, which never runs a handler |
 | handler calls, enrichment and matching; reading the variables | a pool of `service-tasks.handler-threads`, with a queue; `SubscribingServiceTaskDelivery` owns it |
 | failures and hand-backs the delivery sends, and termination handlers | a virtual thread each, so that an engine that is away holds no handler thread |
-| lock extensions and the read beside them (*planned with the lock keeper*) | a scheduler and an executor of their own |
+| lock extensions and the read beside them | a virtual thread for each job and round, begun by one timer thread that never waits itself; `SubscribingServiceTaskDelivery` owns the timer |
 
 **The executor of the commands is passed in and never makes one command wait for another.** `EngineCommands` takes it as a constructor
 parameter, and whoever creates it ends it; the adapter keeps none of its own, since that would be static state. What an application adds to
@@ -279,8 +279,10 @@ A command blocks its thread while it waits for the engine and in the pauses of a
 JDK 21 with 14 processors, 1000 calls that each took a second ended together after 1.2 seconds, and neither the JDK's HTTP client nor the pauses
 pinned a carrier thread (`jdk.tracePinnedThreads`).
 
-The engine's cap counts per job type and per partition leader, so more jobs can arrive than there are handler threads. They wait in the queue. *Planned with the
-lock keeper: their locks are extended from the moment of receipt.*
+The engine's cap counts per job type and per partition leader, so more jobs can arrive than there are handler threads. They wait in the queue, and their locks are extended from the moment of receipt.
+
+A small fixed pool for the extensions was planned and would not do: an engine that does not answer holds each call for up to ten seconds, and a few of those would let every other lock lapse.
+`ServiceTaskLockIT` holds it with forty tasks and a connection that swallows everything ("locks outlive an engine that does not answer for a while").
 
 ### 41. A preflight check is refused, a synchronous command runs on the caller's thread, and what is wrong with a command is thrown
 
@@ -448,6 +450,32 @@ announced in, and a late change cannot subscribe a type again that was unsubscri
 
 `ZenBpmTaskSubscriptionApiImplTest`, `ConcurrentSubscriptionRepositoryTest` and `SubscribingServiceTaskDeliveryTest` hold this.
 
+### 9. The adapter keeps a delivered job locked until the application completes or fails it, up to a maximum
+
+In this API a handler may return long before the task is completed. So `JobLockKeeper` extends the lock of every job this application instance holds when half of it is over, from the receipt of the
+job, also while it waits for a thread, until its task ends. Every extension names the client id and the delivery token. Without the token, an extension for an old delivery would prolong the lock
+of the next one.
+
+**Each round reads the job first.** An extension that succeeds does not say that the job still waits: the engine extends the lock of a job that was terminated as well, and that holds its slot for longer
+(gap 26). When the job has ended, its task ends: with `complete` when somebody else completed it, with `delete` otherwise. So a task whose instance was cancelled ends within half a lock time.
+A job that cannot be found or read, or has a state the adapter does not know, is no proof, and its lock is extended.
+
+**After `service-tasks.max-lock-time`, an hour by default, the task is given up.** The termination handler is called with `delete`, the lock lapses, and the engine delivers the job again. Without the
+maximum, a task the application forgot would stay locked forever. A subscription that asks for a longer lock than the maximum gets it. While a command of the application is under way, the maximum waits for it.
+
+**The lock is counted on the clock of the application,** from the receipt of the job, or from the moment an extension was sent. The engine's `lockUntil` comes from another clock, which may be ahead, and a lock
+that is believed to last longer than it does is lost. When `lockUntil` is less than half as far away as was asked for, a warning says once that either the clocks differ or the engine lowered the lock
+time to its own maximum.
+
+**An engine that does not answer** is asked again after 50 milliseconds, then after pauses that double up to an eighth of the lock time and five seconds at most, also after the end of the lock on this clock. That end is no proof
+that the lock is lost; only the answer `409` is (decision 40). An outage is one warning and not one for each task.
+
+A delivery without a token comes only from an engine that is being upgraded. Its lock cannot be extended, so its task ends with the lock.
+
+When the delivery stops, the keeper stops after the handlers and before the stream (decision 30).
+
+`JobLockKeeperTest` and `ServiceTaskLockIT` hold this.
+
 ### 10. Restrictions are matched in the adapter, and a job that matches no subscription is failed back with its retries unchanged
 
 The engine filters by job type only. The adapter compares the other restrictions after it has the job, with the entry of the same name in the task's meta. The oldest
@@ -607,8 +635,25 @@ The termination handler of the application runs on a thread of its own when the 
   repeat (gap 15).
 
 **While a command is under way, it decides.** The engine may have carried it out already and only the answer is missing. A handler that throws after it sent a command without waiting for
-it does not fail its task at once: the task fails when the command did not end it. No thread waits for that.
+it does not fail its task at once: the task fails when the command did not end it. No thread waits for that. The lock keeper goes on extending the lock, since the repetitions of the command end with
+it, and ends nothing meanwhile: a job it finds completed, or a lock that was given back, is then the work of that command.
 
-*Planned: the lock keeper, and a lock that is lost.*
+*Planned: a lock that is lost.*
 
-`OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest` and `ZenBpmServiceTaskCompletionApiImplTest` hold this.
+`OpenDeliveryTest`, `SubscribingServiceTaskDeliveryTest`, `ZenBpmServiceTaskCompletionApiImplTest` and `JobLockKeeperTest` hold this.
+
+### 42. The cap of a job type is raised by its tasks that are open after their handler returned
+
+The engine counts a locked job against `max_active_jobs` until the task is completed (gap 16). In this API a task may stay open long after its handler returned. With a fixed cap of 32, the 32nd such
+task would stop its job type, and after the maximum of decision 9 the engine would hand out the same old tasks first.
+
+So the adapter subscribes the type again with `service-tasks.max-active-jobs` plus the number of its open tasks whose handler has returned, and lowers the number when they end. The configured number then limits
+the jobs that run or wait for a thread. The locks already held stay valid. Changes are collected for a tenth of a second, so that a burst of tasks does not send a subscription each.
+
+**A task may end here before its lock ends at the engine,** and holds its slot until then: one that was given up at the maximum, one whose job was terminated or failed by somebody else, and one whose failure
+or hand-back the engine did not take. The cap counts such a job until a second after the end of its lock, or new tasks would wait for it.
+
+The Camunda client frees a job's slot when its handler returns, so an application moved from Camunda 8 is used to this. The VanillaBP adapter does the same (its decision 37). The price is that one application
+instance can collect many open tasks. The engine lowers a cap above its own maximum, 1000 by default, without saying so; the adapter warns once when it asks for more.
+
+`JobLockKeeperTest` and `ServiceTaskLockIT` hold this.
