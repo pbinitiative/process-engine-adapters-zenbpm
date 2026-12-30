@@ -653,14 +653,19 @@ failure is an incident with one as with none.
 The pause is at most two seconds up to the tenth attempt and then doubles up to `service-tasks.unmatched-max-backoff`, one minute by default. It comes from the job's `attempt`,
 which every failure raises, so it needs no memory.
 
-**The upper half of a pause is left to chance:** one or two seconds at first, thirty to sixty at the end. This was planned as an exact second and changed on 2026-12-30, because the test failed. The
-engine gives the jobs of a type to its clients strictly in turns (`reserveDelivery` in `zenbpm/internal/cluster/jobmanager/server.go`). Jobs that all come back after the same time can be
-given out in the same order again, and then an even number of them goes to the same wrong application of two each time. With ten tasks for the one application and then ten for the other,
-some had not arrived after a minute in two of five runs with an exact second, and in two of four with exactly two. With chance in the pause all twenty arrived within 6.5 seconds in each of
-three runs, and none was returned more than four times.
+**Which whole second it is, from none to that maximum, is left to chance.** The engine takes no fraction of a second, and it gives the jobs of a type to its clients strictly in turns (`reserveDelivery` in `zenbpm/internal/cluster/jobmanager/server.go`). Of two applications, two jobs can each go to the wrong one. They do so again, until one of them overtakes the other. So
+the pauses of two jobs have to differ widely, and that a job may come back at once helps most. With ten tasks for the one application and then ten for the other:
 
-500 jobs nobody accepts came back 5,800 times in the first twenty seconds and 1,050 times in the next twenty, and a new job of the type arrived after 0.1 seconds. Without the
-doubling, each second would see some 330 returns, forever, and each is a write and an entry in the job's failure history. `ServiceTaskMatchingIT` measures both.
+| Pause | Not all had arrived after a minute | Usual time |
+|---|---|---|
+| an exact second (the plan) | in two of five runs | |
+| its upper half left to chance, one or two seconds at first (2026-12-30, until the test failed in the CI) | in one of 30 runs, and in 1.8 % of 300,000 simulated ones | 7 s |
+| none to two seconds at first, as decided | in none of 30 runs, the longest took 11 s, and in 0.007 % of the simulated ones | 4 s |
+
+The simulation follows the source of the engine: its turns, its polling and the order of a batch. Chance gives no guarantee, only odds.
+
+500 jobs nobody accepts came back 6,500 times in the first twenty seconds and 800 times in the next twenty, and a new job of the type arrived after 0.1 seconds. Without the
+doubling, each second would see some 500 returns, forever, and each is a write and an entry in the job's failure history. `ServiceTaskMatchingIT` measures both.
 
 The request names the client id and the delivery token. With neither, the lock stands and the pause is ignored. A job that waited in the queue when its
 subscription ended goes back the same way.
@@ -1108,7 +1113,8 @@ An assertion that fails says where the instance stands: its active elements, tho
 **The payload.** That of a user task is the one of decision 20. For it the context remembers what the application deleted until the end of the test, whether a delivery looks for the task or not; the job's copy would show the variable again. A change of an instance's variables returns when it can be read, and fails when that is not so
 within two seconds. It is compared as JSON with one kind of number, which rounds as the engine does (gap 21).
 
-**What an operation set off is there when its future is done.** `ProcessTestRuntimeApis` asks for that, and the engine answers earlier (gap 38). So the futures of a start, a completion, an error, a failure and a message wait until the instance has come to rest: none of its tokens runs, nor one of the rows below it, and a second look finds the same. A task leads to the outermost instance
+**What an operation set off is there when its future is done.** `ProcessTestRuntimeApis` asks for that, and the engine answers earlier (gap 38). So the futures of a start, a completion, an error, a failure and a message wait until the instance has come to rest: none of its tokens runs, nor one of the rows below it, and a second look finds the same. The end of a sub-process is
+an exception: the engine stores it first and only then moves the instance around it, and no token runs in between. That takes as long as its writes do, so no pause between two looks is long enough. It is told from what is stored: a token still waits at a sub-process that has completed. A task leads to the outermost instance
 around it. The API does not tell whom a message reached, so there all instances of the test are waited for, and before the timers are moved as well. After `zenbpm.timeout` the wait is given up with a warning. It fails nothing, because the operation was carried out, and an instance that goes in circles never rests.
 
 **A query asks once.** The contract has it never wait, so it is not repeated either while the engine cannot be reached. An assertion is.

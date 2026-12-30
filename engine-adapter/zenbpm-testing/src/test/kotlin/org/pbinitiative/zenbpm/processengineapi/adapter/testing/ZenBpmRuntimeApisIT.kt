@@ -7,10 +7,14 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.testing
 import dev.bpmcrafters.processengineapi.correlation.CorrelateMessageCmd
 import dev.bpmcrafters.processengineapi.correlation.Correlation
 import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
+import dev.bpmcrafters.processengineapi.testing.api.ProcessTestContext
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.time.Duration
 
 /**
@@ -73,6 +77,40 @@ internal class ZenBpmRuntimeApisIT {
 
       assertThat(moved).isEqualTo(TIMES)
     }
+  }
+
+  @Test
+  fun `an instance rests beside a sub-process that has ended, so nobody waits for it in vain`() {
+    processTest {
+      val log = logged {
+        val process = deployed("event-sub-process")
+        val (aside, through) = listOf("aside", "through").map { order ->
+          start(process, "order" to order).also { runtime().correlationApi().correlateMessage(CorrelateMessageCmd(process.id, emptyMap<String, Any>(), Correlation.withKey(order))).get() }
+        }
+        completeTask("${process.id}-aside", aside)
+        assertThat(standsAt(aside, "task")).isTrue()
+        completeTask(process.id, through)
+        assertThat(SharedEngine.state(through)).isEqualTo(ProcessInstanceState.ACTIVE)
+        completeTask("${process.id}-aside", through)
+        assertThat(SharedEngine.state(through)).isEqualTo(ProcessInstanceState.COMPLETED)
+
+        val nested = deployed("nested-rows")
+        val instance = start(nested, "items" to listOf("a", "b"))
+        completeTask(nested.id)
+        assertThat(SharedEngine.state(instance)).isEqualTo(ProcessInstanceState.ACTIVE)
+        completeTask(nested.id)
+        assertThat(SharedEngine.state(instance)).isEqualTo(ProcessInstanceState.COMPLETED)
+      }
+
+      assertThat(log).doesNotContain("PROCESS-ENGINE-ZENBPM-503")
+    }
+  }
+
+  /** Any task of the type, or that of the instance, whose sub-processes the engine keeps as instances of their own. */
+  private fun ProcessTestContext.completeTask(type: String, instance: String? = null) {
+    val job = SharedEngine.client.jobs(JobFilter(type = type, state = JobState.ACTIVE)).items
+      .first { job -> instance == null || instance.toLong() in SharedEngine.client.instance(job.processInstanceKey)!!.let { listOf(it.key, it.parentProcessInstanceKey) } }
+    runtime().serviceTaskCompletionApi().completeTask(CompleteTaskCmd("${job.key}", emptyMap())).get()
   }
 
   private fun job(instance: String) = "${SharedEngine.client.jobs(JobFilter(processInstanceKey = instance.toLong())).items.single().key}"

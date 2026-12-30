@@ -43,12 +43,17 @@ internal class InstanceReader(private val calls: EngineCalls, private val histor
   private fun below(row: ProcessInstanceRef, wanted: (ProcessInstanceRef) -> Boolean): List<ProcessInstanceRef> =
     listOf(row) + childrenOf(row).filter(wanted).flatMap { below(it, wanted) }
 
+  /** The sub-processes a row entered itself, each under the key a token has that waits there. An event sub-process is none of them. */
+  fun subProcessesEnteredBy(row: ProcessInstanceRef): Map<Long, HistoryEntry> = enteredBy(row).filter { it.elementType == "SUB_PROCESS" }.associateBy { it.key }
+
+  private fun enteredBy(row: ProcessInstanceRef): List<HistoryEntry> = everyPage { calls.once { history(row.key, it, historyPageSize) } }.toList()
+
   /**
    * What the rows entered, the sequence flows included, in the order in which it happened. The engine notes a multi-instance element once at the row around it and once more for each item. It
    * is here as often as it has items, and once when it has none.
    */
   fun historyOf(rows: List<ProcessInstanceRef>): List<HistoryEntry> {
-    val histories = rows.associate { row -> row.key to everyPage { calls.once { history(row.key, it, historyPageSize) } }.toMutableList() }
+    val histories = rows.associate { row -> row.key to enteredBy(row).toMutableList() }
     rows.filter { it.processType == ProcessType.MULTI_INSTANCE }.forEach { body ->
       val first = histories.getValue(body.key).filterNot { it.isSequenceFlow }.minWithOrNull(IN_ORDER) ?: return@forEach
       val around = histories[body.parentProcessInstanceKey] ?: return@forEach

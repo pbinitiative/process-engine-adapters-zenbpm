@@ -130,6 +130,8 @@ mutants: 30 killed at once; the guard of the shift in the pause was killed after
 - *New gap 33:* each hand-back moves the model's `retryBackoff` list one step on. Decision 10 names it as part of the price.
 - *The pause has a part that is left to chance* (between one and two seconds up to the tenth attempt, then doubling, and always the upper half of it). With the exact second of the plan the test
   with two applications failed in two of five runs: the engine serves its clients strictly in turns, and jobs that come back in step can go to the wrong one again and again. Decision 10.
+  *Changed on 2026-12-30, after the test failed in the CI:* any second from none to that maximum. The upper half differed too little for one job to overtake another, and in about one run of fifty a
+  task had not arrived after a minute.
 - `JobEnricher` is public and can be handed to a second delivery, so that E06 shares what it remembers.
 
 **Evidence.** `JobEnricherTest` (10 tests), `SubscribingServiceTaskDeliveryTest` (4 more: read once for ten tasks), `ServiceTaskMatchingIT` (9, on the engine). Gaps 12, 13 and 33 are measured, and 2 for
