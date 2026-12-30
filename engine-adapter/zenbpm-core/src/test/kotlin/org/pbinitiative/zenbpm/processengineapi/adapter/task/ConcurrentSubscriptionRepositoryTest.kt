@@ -96,6 +96,18 @@ internal class ConcurrentSubscriptionRepositoryTest {
   }
 
   @Test
+  fun `of two equal subscriptions the one that is ended goes`() {
+    val (first, second) = subscription("type").let { it to it.copy() }
+    listOf(first, second).forEach(repository::createTaskSubscription)
+
+    repository.deleteTaskSubscription(second)
+
+    assertThat(repository.getTaskSubscriptions().single()).isSameAs(first)
+    repository.deleteTaskSubscription(second)
+    assertThat(repository.getTaskSubscriptions()).isEmpty()
+  }
+
+  @Test
   fun `the subscription of a task is known until it is deactivated`() {
     val service = subscription("type")
     val user = subscription("form", TaskType.USER)

@@ -21,33 +21,34 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
 import java.util.concurrent.CompletableFuture
 
 /**
- * Registers what the application subscribes to, and tells the deliveries, see decision 8 in the repository's DECISIONS.md. A restriction to a
- * tenant is accepted and has no effect, see decision 27 in the repository's DECISIONS.md.
+ * Registers what the application subscribes to, and tells the deliveries, see decision 8 in the repository's DECISIONS.md for service tasks, and see decision 17 in
+ * the repository's DECISIONS.md for user tasks. A restriction to a tenant is accepted and has no effect, see decision 27 in the repository's DECISIONS.md.
  *
  * @param subscriptionRepository has to be safe for concurrent use, as [ConcurrentSubscriptionRepository] is
  * @param listeners the deliveries that serve the subscriptions
  * @param userTaskJobTypes the job types that are user tasks. No subscription for a service task may name one.
  * @param observers watch every delivery and termination, in this order
+ * @param userTaskDeliveryStrategy whether there is a delivery that serves a subscription for user tasks
  */
 class ZenBpmTaskSubscriptionApiImpl @JvmOverloads constructor(
   subscriptionRepository: SubscriptionRepository,
   private val listeners: List<TaskSubscriptionListener> = emptyList(),
   private val userTaskJobTypes: Set<String> = setOf(DEFAULT_USER_TASK_JOB_TYPE),
   observers: List<TaskExecutionObserver> = emptyList(),
+  private val userTaskDeliveryStrategy: UserTaskDeliveryStrategy = UserTaskDeliveryStrategy.SCHEDULED,
 ) : AbstractTaskSubscriptionApiImpl(subscriptionRepository, observers) {
 
   /**
-   * Subscribes to the service tasks of one job type, which [SubscribeForTaskCmd.taskDescriptionKey] names. The id of an element does not serve
-   * in its place; use the restriction `activityId` to select an element.
+   * Subscribes to the service tasks of one job type, which [SubscribeForTaskCmd.taskDescriptionKey] names, or to user tasks. For service tasks the id of an
+   * element does not serve in its place; use the restriction `activityId` to select an element. For user tasks it is the id of the element, and `null` is all of them.
+   *
+   * A user task has no lock, so `workerLockDurationInMilliseconds` has no effect on one.
    *
    * @throws IllegalArgumentException for a subscription that could never receive a task, or has a restriction that is not supported
-   * @throws UnsupportedOperationException for user tasks, which are not delivered yet
+   * @throws UnsupportedOperationException for user tasks when the application has switched their delivery off
    */
   override fun subscribeForTask(cmd: SubscribeForTaskCmd): CompletableFuture<TaskSubscription> {
-    if (cmd.taskType == TaskType.USER) {
-      throw UnsupportedOperationException("User tasks are not delivered yet, so nobody can subscribe to them.")
-    }
-    requireServedJobType(cmd.taskDescriptionKey)
+    if (cmd.taskType == TaskType.USER) requireDeliveredUserTasks(cmd.taskDescriptionKey) else requireServedJobType(cmd.taskDescriptionKey)
     workerLockDuration(cmd.restrictions)
     // Copies, because the subscription keeps both for as long as it lives, and the maps are the caller's.
     val command = cmd.copy(restrictions = cmd.restrictions.toMap(), payloadDescription = cmd.payloadDescription?.toSet())
@@ -67,6 +68,17 @@ class ZenBpmTaskSubscriptionApiImpl @JvmOverloads constructor(
     }
     require(jobType !in userTaskJobTypes) {
       "The job type '$jobType' is one of user tasks, so no service task is delivered for it. The user-task job types are ${userTaskJobTypes.joinToString { "'$it'" }}."
+    }
+  }
+
+  private fun requireDeliveredUserTasks(elementId: String?) {
+    if (userTaskDeliveryStrategy == UserTaskDeliveryStrategy.DISABLED) {
+      throw UnsupportedOperationException(
+        "Nobody can subscribe to user tasks, because their delivery is switched off: the property '${UserTaskDeliveryStrategy.PROPERTY}' is ${UserTaskDeliveryStrategy.DISABLED}."
+      )
+    }
+    require(elementId == null || elementId.isNotBlank()) {
+      "The taskDescriptionKey of a subscription for user tasks is the id of their element, and is blank. Without one the subscription receives every user task."
     }
   }
 

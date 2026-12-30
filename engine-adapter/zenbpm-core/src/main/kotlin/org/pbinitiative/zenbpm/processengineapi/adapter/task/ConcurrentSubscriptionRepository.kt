@@ -29,9 +29,11 @@ class ConcurrentSubscriptionRepository : SubscriptionRepository {
     subscriptions.add(subscription)
   }
 
-  /** Removes one subscription that is equal to this one, or none. */
-  override fun deleteTaskSubscription(subscription: TaskSubscriptionHandle) {
-    subscriptions.remove(subscription)
+  /** Removes this subscription, or else one that is equal to it, or none. Which of two equal ones goes matters to a task that was delivered to one of them. */
+  override fun deleteTaskSubscription(subscription: TaskSubscriptionHandle): Unit = synchronized(subscriptions) {
+    // What is added meanwhile goes to the end, so the index stays right.
+    val index = subscriptions.indexOfFirst { it === subscription }.takeIf { it >= 0 } ?: subscriptions.indexOf(subscription)
+    if (index >= 0) subscriptions.removeAt(index)
   }
 
   override fun activateSubscriptionForTask(taskId: String, subscription: TaskSubscriptionHandle) {

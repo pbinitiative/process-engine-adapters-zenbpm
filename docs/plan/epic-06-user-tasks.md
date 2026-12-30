@@ -15,7 +15,7 @@ VanillaBP adapter for what the engine's job list does in practice (its decision 
 
 ### S6.1.1 Poller
 
-- [ ] **Depends on:** S4.1.3.
+- [x] **Depends on:** S4.1.3.
 
 **Instructions**
 
@@ -46,6 +46,20 @@ instance key it already has.
 `OpenDeliveries` and `OpenDelivery` are about a job of the stream, with a lock and a token, and a user task has neither. What carries over is their rule: ending a task is one step that one caller wins, the
 winner calls the termination handler, `complete` means that the task ended as the application asked, and everything else is `delete` (decision 40). `ZenBpmServiceTaskCompletionApiImpl` has the look at the job
 after an answer `500`, which a user task needs as well.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *Delivered "by task and subscription"* (item 3): a task has one subscription at a time, the oldest that accepts it, and another one gets it anew. Subscriptions are compared by identity, because an
+  application that registers the same handler again has an equal one. `ConcurrentSubscriptionRepository` therefore removes the very subscription that is ended, if it is there. Decision 17.
+- *The pauses of item 5 count looks* and not seconds: 1, 2, 4 and so on up to 64. The core has no clock of its own, and a pause that is no multiple of the interval would say little. A process instance that cannot be read gets the same pauses. A read
+  without an answer ends the look.
+- *All pages of all types are read before the first handler runs*, because a handler that completes its task would shift the pages.
+- *Without deleted names* (item 2) comes with S6.3.2, where they are deleted.
+- *`retries` and `topicName` are not in the meta* of a user task (decision 21), and a blank `taskDescriptionKey` is refused (decision 18).
+- The matching of the restrictions is shared with the service tasks: `ServiceTaskRestrictions.kt` is `TaskRestrictions.kt` now.
+
+**Evidence.** `PullUserTaskDeliveryTest` (20 tests), `UserTaskDeliveryIT` (14, on the engine), `ZenBpmTaskSubscriptionApiImplTest` (3 new, one of them for two keys), `ConcurrentSubscriptionRepositoryTest` and `JobEnricherTest` (1 new each). Gap 9 is measured, and the open part of gap 30.
+34 mutants. 29 were killed at once. One condition was redundant and is gone, and four needed a better test: the stop between two handlers, the stop during a read (two), and a restriction the job answers without a read.
 
 ### S6.1.2 Termination
 

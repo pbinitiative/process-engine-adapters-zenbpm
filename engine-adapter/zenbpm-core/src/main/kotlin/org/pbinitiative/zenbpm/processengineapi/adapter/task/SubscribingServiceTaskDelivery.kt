@@ -199,11 +199,6 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     it.taskType == TaskType.EXTERNAL && it.taskDescriptionKey == job.type && it.restrictions[CommonRestrictions.ACTIVITY_ID] in setOf(null, job.elementId)
   }
 
-  private val WaitingJobRef.isUserTask get() = elementType == USER_TASK && listenerEventType == null
-
-  private fun TaskSubscriptionHandle.accepts(task: TaskInformation) =
-    restrictions.all { (key, value) -> key in WITHOUT_EFFECT_ON_MATCHING || task.meta[key] == value }
-
   private fun unmatched(job: WaitingJobRef, delivery: OpenDelivery) {
     if (!job.isUserTask && unmatchedTypes.add(job.type)) {
       logger.warn {
@@ -294,13 +289,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
   }
 
   private companion object {
-    const val USER_TASK = "USER_TASK"
     val ELEMENT_INSTANCE = setOf(CommonRestrictions.ACTIVITY_INSTANCE_ID, CommonRestrictions.EXECUTION_ID)
-    val WITHOUT_EFFECT_ON_MATCHING = setOf(
-      CommonRestrictions.WORKER_LOCK_DURATION_IN_MILLISECONDS,
-      CommonRestrictions.TENANT_ID,
-      CommonRestrictions.WITHOUT_TENANT_ID,
-    )
   }
 }
 

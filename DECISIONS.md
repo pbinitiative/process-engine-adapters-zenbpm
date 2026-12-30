@@ -799,3 +799,73 @@ The Camunda client frees a job's slot when its handler returns, so an applicatio
 instance can collect many open tasks. The engine lowers a cap above its own maximum, 1000 by default, without saying so; the adapter warns once when it asks for more.
 
 `JobLockKeeperTest`, `ServiceTaskLockIT` and `ServiceTaskFailureIT` hold this.
+
+## User tasks
+
+### 17. User tasks are delivered by polling the job list, and the stream never subscribes a user-task type
+
+The engine tells nobody of a user task (gap 9), so `PullUserTaskDelivery.refresh()` looks for them: it lists the active jobs of each configured user-task job type, keeps those with the element type
+`USER_TASK` and no listener event type, and compares them with what it delivered before. The core has no clock: whoever sets the adapter up calls `refresh()` at a fixed rate (strategy `SCHEDULED`; *planned with the starter*).
+
+| What a look finds | What the adapter does |
+|---|---|
+| a task its subscription has not received yet | delivers it with reason `create` |
+| a delivered task whose assignee is not the one that was told | delivers it with reason `assign` |
+| a delivered task, unchanged | nothing |
+
+**A task has one subscription at a time,** the oldest that accepts it, as with service tasks. Subscriptions are compared by identity: an application that unsubscribes and registers the same handler again has a new one that equals the old, and the new one
+gets every open task as a new one, as the API promises. After an unsubscription the old handler hears of no change any more.
+
+**A payload is not compared.** The engine marks no change, and reading the variables of every open task at every look would cost one request per task. So a change of the payload made elsewhere is not delivered (gap 9).
+
+**The look costs little for what does not concern the application.** A task of an element nobody subscribed to, or one that was delivered and has not changed, costs no request. The process instance is read for a delivery, and for a subscription whose restriction names it when all
+else fits; what it says of itself is remembered.
+
+**All pages are read before the first handler is called.** The engine pages by position, and a handler that completes its task would shift the tasks of the next page.
+
+**The look repeats nothing within itself:** the next one is the repetition. An outage is one warning and not one per look. The tasks of the pages that were read before a failure are delivered.
+
+**The handlers run one after another on the thread of `refresh()`,** so that what happens to a task arrives in order. A handler that takes long delays the other user tasks and no service task. While a look runs, another call of `refresh()` does nothing, also one a
+handler makes itself. `close()` ends the delivery: no further handler is called, and nobody is told what becomes of the open tasks.
+
+**A handler that throws does not end the look.** The application may have stored the task before it threw, so the task stays known and its delivery stays owed with the same reason. It is offered again at the next look, then two looks later, then four, up to
+64. A new subscription does not inherit the pause. While `create` is owed, a new assignee is no `assign`: the application has not had the task yet.
+
+**The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. `DISABLED` is for an application without user tasks: nothing polls, and a
+subscription for a user task is refused with `UnsupportedOperationException`, whose message names the property, so that nothing waits for tasks that never come. Completing and changing a user task by its id are not affected.
+
+The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
+
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
+looks, and what is owed after a failure.*
+
+`PullUserTaskDeliveryTest`, `UserTaskDeliveryIT` and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+
+### 18. A user task is identified by its job key, and its `taskDescriptionKey` is the element id
+
+`taskId` is the job key as a string. A subscription's `taskDescriptionKey` is compared with the element id of the task, as in the Camunda 8 adapter, and `null` matches every user task. A blank one is refused, since no element has such an id. The other restrictions are matched as in
+decision 10. A `workerLockDurationInMilliseconds` has no effect, because a user task has no lock, but one that is no positive number is refused.
+
+The job types that count as user tasks are configured, with the engine's default `user-task-type` as the default, because the job list cannot be filtered by element type. A user task with a `taskDefinition` of its own is delivered only when its type is configured.
+
+`UserTaskDeliveryIT` ("a user task with a job type of its own is delivered only where that type is configured") and `ZenBpmTaskSubscriptionApiImplTest` hold this.
+
+### 20. A user task's assignee and payload can be changed; candidates and dates cannot
+
+**The payload of a user task** is the current variables of its instance row, plus those input variables of the job whose names the row does not have. The input variables alone would be stale: they are a copy of the whole scope, taken when the task was created. A name the row has with
+`null` is not lacking.
+
+For a task of a multi-instance element the order is reversed: the job's input variables win. They hold the item of this iteration and the mapped inputs only, while the row holds the variables all iterations share, so a process variable named like the item would hide it. The row's
+`processType` tells the two cases apart.
+
+`UserTaskDeliveryIT` holds this ("the payload has the current value of a variable, and an input mapping with a name of its own"; "each task of a multi-instance element has its own item, also where the process has a variable of that name").
+
+### 21. A user task's meta holds what the engine exposes and nothing derived from the model
+
+The meta carries `assignee`, the task headers as `header.<name>`, `creationDate`, the element id and the key of the element instance, and the process data of decision 11. The engine lists a task without an assignee in two forms, an absent field and an empty string; for both the meta has no
+assignee. It does not carry candidate users or groups, dates, priority, a form key or a task name (gap 10 of the draft). The adapter does not parse the BPMN to fill them in: most are expressions it could not evaluate, and a value that is right for some models and
+silently wrong for others is worse than an absent one. A form schema in the variable `ZEN_FORM` reaches the application as part of the payload.
+
+`retries` and `topicName`, which a service task has, are left out: they say something about the job and nothing to a person.
+
+`UserTaskDeliveryIT` holds this ("a user task is delivered once over five looks, with its assignee, its payload and what its meta says"; "a task whose model names no assignee, or whose expression gives none, has none in its meta").

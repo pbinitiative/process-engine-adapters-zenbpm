@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="definitions" targetNamespace="http://pbinitiative.org/zenbpm/test"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:process id="user-task-in-sub-process" name="Waits at a user task in a sub-process that hands one variable out" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to-sub</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-sub" sourceRef="start" targetRef="sub"/>
+    <bpmn:subProcess id="sub" name="Sub-process">
+      <bpmn:extensionElements>
+        <zenbpm:ioMapping>
+          <zenbpm:output source="=handedOn" target="handedOn"/>
+        </zenbpm:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-sub</bpmn:incoming>
+      <bpmn:outgoing>to-end</bpmn:outgoing>
+      <bpmn:startEvent id="sub-start">
+        <bpmn:outgoing>to-task</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="to-task" sourceRef="sub-start" targetRef="task"/>
+      <bpmn:userTask id="task" name="Task">
+        <bpmn:extensionElements>
+          <zenbpm:taskDefinition type="user-task-in-sub-process"/>
+        </bpmn:extensionElements>
+        <bpmn:incoming>to-task</bpmn:incoming>
+        <bpmn:outgoing>to-sub-end</bpmn:outgoing>
+      </bpmn:userTask>
+      <bpmn:sequenceFlow id="to-sub-end" sourceRef="task" targetRef="sub-end"/>
+      <bpmn:endEvent id="sub-end">
+        <bpmn:incoming>to-sub-end</bpmn:incoming>
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="to-end" sourceRef="sub" targetRef="end"/>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to-end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="user-task-in-sub-process">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="sub_di" bpmnElement="sub" isExpanded="true">
+        <dc:Bounds x="256" y="80" width="352" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="sub-start_di" bpmnElement="sub-start">
+        <dc:Bounds x="286" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task_di" bpmnElement="task">
+        <dc:Bounds x="382" y="110" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="sub-end_di" bpmnElement="sub-end">
+        <dc:Bounds x="542" y="110" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="668" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-task_di" bpmnElement="to-task">
+        <di:waypoint x="322" y="128" />
+        <di:waypoint x="352" y="128" />
+        <di:waypoint x="352" y="150" />
+        <di:waypoint x="382" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-sub-end_di" bpmnElement="to-sub-end">
+        <di:waypoint x="482" y="150" />
+        <di:waypoint x="512" y="150" />
+        <di:waypoint x="512" y="128" />
+        <di:waypoint x="542" y="128" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-sub_di" bpmnElement="to-sub">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="150" />
+        <di:waypoint x="256" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-end_di" bpmnElement="to-end">
+        <di:waypoint x="608" y="150" />
+        <di:waypoint x="638" y="150" />
+        <di:waypoint x="638" y="98" />
+        <di:waypoint x="668" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
