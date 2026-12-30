@@ -81,6 +81,9 @@ class EngineCalls internal constructor(private val client: ZenBpmRestClient, pri
    */
   fun <T> call(lockEnd: () -> Instant? = { null }, call: ZenBpmRestClient.() -> T): T = retry.call(lockEnd) { client.call() }
 
+  /** Publishes a message, and again while nothing waits for it, see [ZenBpmCommandRetry.untilSomethingWaits]. Each attempt is made with [call]. */
+  fun <T> callUntilSomethingWaits(window: Duration, publish: ZenBpmRestClient.() -> T): T = retry.untilSomethingWaits(window) { call(call = publish) }
+
   /** Makes a call once, for a caller who repeats at a pace of its own. */
   fun <T> once(call: ZenBpmRestClient.() -> T): T = client.call()
 

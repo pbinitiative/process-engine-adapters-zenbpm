@@ -29,7 +29,7 @@ sealed class ZenBpmException(
    * the application goes by. This one is the cause.
    */
   fun explained(sentence: String): ZenBpmException {
-    val text = "$reason. $sentence"
+    val text = "${reason.removeSuffix(".")}. $sentence"
     // The four that are an answer of the engine always have a status.
     return when (this) {
       is Gone -> Gone(text, method, path, status!!, this)

@@ -225,16 +225,21 @@ sequenceDiagram
   alt 201, outcome correlated
     C-->>A: Empty
   else 201, no outcome
-    C-->>A: failed future: MessageNotConsumedException
+    C-->>A: failed future: OutcomeUnknown
   else 201, outcome started
     C->>C: warn: nothing waited, a new instance was started (G7)
     C-->>A: Empty
   else 404, retry window open
     C->>E: POST /messages, again after a pause
   else 404, window closed
-    C-->>A: failed future: NoMatchingSubscriptionException
+    C-->>A: failed future: NotWaiting, which may have had an effect (G25)
+  else 500
+    C-->>A: failed future: Permanent, which may have had an effect (G25)
   end
 ```
+
+`correlated` does not prove that the instance with this key took the message: one that waits for the name without a key takes it when nothing matches, and the
+answer is the same (G7).
 
 ### 4.5 Startup and shutdown
 
@@ -284,9 +289,10 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | `409` on extend-lock | the lock of this delivery is lost | stop extending, and wait for the job to come again while the stream is away and five seconds longer. Then terminate that delivery with `delete`. A later completion is still sent, since the engine accepts it (D40). |
 | no answer to extend-lock | | again after 50 ms, then after growing pauses, also after the end of the lock (D9) |
 | the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `complete` when it was completed, with `delete` otherwise (D9) |
-| `404` on a message | nothing waits, or a step after it failed | D25 |
+| `404` on a message | nothing waits, or a step after it failed | fail the future; the text says that the message may have had an effect. A correlation may repeat it within `correlation.retry-window` (D25). |
+| `500` on a message | permanent, but a step after the message may have failed (G25) | fail the future at once, with the same text (D25) |
 | `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success (D20) |
-| `201` on a message without an outcome | not consumed | D25, D38 |
+| `201` on a message without an outcome | outcome unknown | fail the future at once (D25, D38) |
 | stream broken | | reconnect after 1 s, doubling to 30 s, with jitter; re-send every subscription. The engine drops the locks at once and hands the open jobs out again, to this application instance or another. |
 | a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete`, or as the answer to a command says that is under way for it, and then deliver the second (D40). |
 
@@ -318,7 +324,7 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 | `user-tasks.delivery-strategy` | required | `SCHEDULED` polls; `CUSTOM` creates no delivery and leaves it to the application; `DISABLED` does not poll and refuses subscriptions for user tasks (D17) |
 | `user-tasks.schedule-delivery-fixed-rate-in-seconds` | `5` | time between looks |
 | `user-tasks.job-types` | `user-task-type` | the job types that are user tasks |
-| `correlation.retry-window` | `PT0S` | how long a `404` on a correlation is repeated. A `404` can follow a message that was taken (G25); a repeat then sends a second one. |
+| `correlation.retry-window` | `PT0S` | how long a `404` on a correlation is repeated. A `404` can follow a message that was taken (G25); a repeat then sends a second one, which can start an instance, or leave one more failed instance each time (D25). |
 
 Names follow `C8AdapterProperties` where a counterpart exists, and so do defaults, except
 `service-tasks.retry-timeout-in-seconds` (5 there).

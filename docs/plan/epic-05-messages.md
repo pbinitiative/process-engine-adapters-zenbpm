@@ -45,7 +45,7 @@ sent; the suppliers asked in each attempt; no repetition of a message that could
 
 ### S5.1.2 Nothing waits
 
-- [ ] **Depends on:** S5.1.1.
+- [x] **Depends on:** S5.1.1.
 
 **Instructions**
 
@@ -61,6 +61,23 @@ sent; the suppliers asked in each attempt; no repetition of a message that could
 - Two instances that wait for the same name and key: the second is `failed`. This measures G28.
 - With a window: the same call succeeds when the instance reaches its wait state within the window.
 - A key that matches nothing, with a start event of the same message name deployed, starts a new instance, completes the future and logs a warning that names the instance. This measures G7 and is the evidence for the warning on the reference page.
+
+**Notes of 2026-12-30** (decided by the Implementor)
+
+- *The two exceptions of instruction 1 do not exist.* A `404` is `ZenBpmException.NotWaiting`, which the client has since E02, and a `201` without an outcome is `ZenBpmException.OutcomeUnknown` with status 201. The options were
+  two classes of the core, or two more in the sealed family of the client. The first would be missed by whoever catches `ZenBpmException`, and the second would say what is said already. Decision 25.
+- *`500` is in doubt as well as `404`,* and has the same text. It names the message and says that it may have started an instance or reached one. One sentence fits every publication, since the engine decides which of the
+  two a message does. It is another one than that of a start, and `inDoubtAt` takes it as a parameter.
+- *`correlated` does not prove that the key matched.* An instance that waits by name alone takes a message whose key belongs to nobody, and the answer is the same. Nothing in the adapter claims otherwise. Gap 7.
+- *The window* is the constructor parameter `retryWindow` of `CorrelationApiImpl`, and the repetition is `ZenBpmCommandRetry.untilSomethingWaits`, where the pauses and the clock are. The last message is sent when the window closes. An engine that is away
+  is waited for with the time of every command, so an attempt can end after the window and is the last one then. An interrupt ends the window with the failure of the last attempt.
+- *The harm a window can do* is more than "a second message": where the step behind a start event fails, each repetition leaves one more failed instance. Decision 25, and a test for each case.
+- *A `201` without an outcome* needs a race at the engine, so a unit test holds it. Tried by hand on 2026-12-30: of thirty messages, ten at once to each of three instances with an interrupting event sub-process, 21 were
+  answered like that, three `correlated` and six `404`.
+
+**Evidence.** `CorrelationApiIT` (12 more tests, on the engine), `CorrelationApiImplTest` (8 more), `ZenBpmCommandRetryTest` (6 more), `ZenBpmExceptionTest` (one more). Gaps 6, 7 and 28 are measured, and 21 and 25 for a message. 20 mutants, all killed: the last pause not cut short; every
+failure repeated; the number of attempts never told, or always; an interrupt ignored; a window without an end; an engine that is away not waited for; `404` or `500` not in doubt, or `400` in doubt; the window ignored, or open by default; the sentence of a
+start; an answer without an outcome taken for success, an unknown outcome for a failure; no warning, or one with the key; a negative window, or one beyond a year; a full stop too many.
 
 ## F5.2 Start by message
 

@@ -427,6 +427,9 @@ This replaces decision 24. The entry stands here, out of the order of numbers, b
 
 ### 25. A correlation that nothing waits for fails the future
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30 without the two exceptions this draft names: a `404` is `ZenBpmException.NotWaiting`, and a `201` without an outcome
+`ZenBpmException.OutcomeUnknown`.*
+
 `correlateMessage` publishes with the correlation key. `201` completes the future. `404` fails it with
 `NoMatchingSubscriptionException`, after repeating for `correlation.retry-window` when that is set; the default
 is no repetition. The adapter does not buffer messages. The restrictions `messageId` and `messageTTL` are not

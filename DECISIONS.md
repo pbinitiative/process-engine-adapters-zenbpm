@@ -416,6 +416,49 @@ case is refused: a subscription that names both restrictions, which contradict e
 The price is that nothing separates tenants. An application that passes different tenants shares definitions, instances and tasks among them
 and is not told. The reference page will say so. The adapter owner chose to ignore a tenant silently on 2026-12-28 (answer to question 16).
 
+## Messages
+
+### 25. A correlation that nothing waits for fails the future, and no answer proves which instance was meant
+
+`correlateMessage` publishes with the correlation key. What the engine answers, and what the adapter makes of it:
+
+| Answer | What it says | The future |
+|---|---|---|
+| `201`, `correlated` | an instance that waited took the message | completes |
+| `201`, `started` | no instance waited for this name and key, and the message started a new one | completes, with a warning that names the message and the instance |
+| `201` without an outcome | a message for an event sub-process did not reach its instance; or the engine is older than the pin and says so to every message | fails with `ZenBpmException.OutcomeUnknown`, status 201 |
+| `404` | nothing waits; **or** something took the message and a later step failed (gap 25) | fails with `ZenBpmException.NotWaiting` |
+| `500` | a later step failed; or the message was too large and nothing happened (gap 21) | fails with `ZenBpmException.Permanent` |
+
+*The plan named two exceptions of the adapter's own, `NoMatchingSubscriptionException` and `MessageNotConsumedException`. Decided by the pipeline on 2026-12-30 in the
+owners' place: there are none.* The classes of decision 7 say the same, and `ZenBpmException` is sealed in the client. A second family of exceptions would be missed by an
+application that catches the first.
+
+**`404` and `500` prove nothing.** The text of the exception names the message and says that it may have had an effect all the same. The engine's own text differs between
+the cases, and is no part of its contract (decision 7), so the adapter does not go by it.
+
+**`correlated` does not say that the instance with this key took the message.** A key that matches nothing goes to whatever waits for the name alone: a process that
+begins with the message, or an instance whose event has no key (gap 7). The first is answered with `started`. The second is answered like a match, and neither the adapter
+nor the application can notice it. On the other hand this is the only way through the API to an instance that waits without a key, since `Correlation` always wants one.
+So a key that belongs to nobody is passed on, and so is an empty one.
+
+`started` does not fail the future, because the instance runs already and a caller that repeats the command would start another one. An outcome this version of the
+adapter does not know completes the future as well, without a word about it: something happened, and a repetition would do it again.
+
+**The adapter keeps no message for later,** and the engine does not either (gap 6). `messageId` and `messageTTL` are refused. An application that may be faster than its
+process can set `correlation.retry-window` (*planned with the starter; today it is the constructor parameter `retryWindow`*): a `404` is then published again, after
+pauses that double from 50 milliseconds to a second, and for the last time when the window closes. It is off unless somebody sets it, because **each repetition is one
+message more, and the `404` before it may have had an effect:**
+
+- where the first step behind a start event of that name fails, every repetition leaves one more failed instance;
+- where an instance took the message and failed, the repetition can start another process that begins with the message.
+
+Only a `404` is repeated. Every other answer ends the window at once, and the failure then says how many messages there were. An engine that cannot be reached is waited
+for as with every command (decision 7), so an attempt can end after the window, and is then the last one.
+
+`CorrelationApiIT` holds this on the engine, `CorrelationApiImplTest` and `ZenBpmCommandRetryTest` hold what an engine does not do when a test wants it to: an answer
+without an outcome, and the times of the window.
+
 ## Service tasks
 
 ### 8. One stream per application, one subscription per job type, and no subscription without a job type

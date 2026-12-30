@@ -9,16 +9,24 @@ import dev.bpmcrafters.processengineapi.correlation.CorrelateMessageCmd
 import dev.bpmcrafters.processengineapi.correlation.Correlation
 import dev.bpmcrafters.processengineapi.correlation.CorrelationApi
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
+import org.pbinitiative.zenbpm.processengineapi.adapter.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.eventually
+import java.time.Duration
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 internal class CorrelationApiIT {
@@ -135,6 +143,143 @@ internal class CorrelationApiIT {
     }
     assertThat(instance(waiting.key).state).isEqualTo(ProcessInstanceState.COMPLETED)
   }
+
+  @Test
+  fun `a message nothing waits for yet is lost, and the future fails`() {
+    val process = deployed("waits-for-message")
+
+    val failure = failure(process, "1")
+    val instance = waiting(process, "1")
+
+    assertThat(failure).isInstanceOf(ZenBpmException.NotWaiting::class.java).hasMessageContaining("'${process.id}' may have had an effect all the same")
+    assertThat(failure.status).isEqualTo(404)
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.ACTIVE)
+  }
+
+  @Test
+  fun `with a window the message is taken by an instance that begins to wait later`() {
+    val process = deployed("waits-for-message")
+
+    val future = patient(Duration.ofMinutes(1)).correlateMessage(CorrelateMessageCmd(process.id, mapOf("paid" to true), Correlation.withKey("1")))
+    assertThatThrownBy { future.get(500, TimeUnit.MILLISECONDS) }.isInstanceOf(TimeoutException::class.java)
+    val instance = waiting(process, "1")
+    future.get(1, TimeUnit.MINUTES)
+
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.COMPLETED)
+    assertThat(instance(instance).variables).containsEntry("paid", true)
+  }
+
+  /** The two statuses have the same text of the adapter, because neither tells whether something happened. */
+  @ParameterizedTest
+  @CsvSource("call,404", "nowhere,500")
+  fun `an instance that takes the message and fails at the next step fails the future, and has the payload`(way: String, status: Int) {
+    val process = deployed("fails-after-message")
+    val instance = waiting(process, "1")
+
+    val failure = failure(process, "1", mapOf("way" to way))
+
+    assertThat(failure.status).isEqualTo(status)
+    assertThat(failure).hasMessageContaining("may have had an effect all the same")
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.FAILED)
+    assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "1", "way" to way))
+  }
+
+  @Test
+  fun `a message of more than four mebibytes is answered 500 as well, and had no effect`() {
+    val process = deployed("waits-for-message")
+    val instance = waiting(process, "1")
+
+    val failure = failure(process, "1", mapOf("large" to "x".repeat(5 * 1024 * 1024)))
+
+    assertThat(failure).isInstanceOf(ZenBpmException.Permanent::class.java)
+    assertThat(failure.status).isEqualTo(500)
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.ACTIVE)
+    correlate(process, "1")
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.COMPLETED)
+  }
+
+  @Test
+  fun `a key that matches nothing starts an instance where a process begins with the message, and a warning names it`() {
+    val process = deployed("started-by-message")
+
+    val log = logged { correlate(process, "nobody", mapOf("paid" to true)) }
+
+    val started = instances(process).single()
+    assertThat(started.variables).isEqualTo(mapOf("paid" to true))
+    assertThat(log).contains("WARN", "PROCESS-ENGINE-ZENBPM-133", process.id, "${started.key}").doesNotContain("nobody")
+  }
+
+  /** Nobody is told: the answer is the one an instance with that key would give. */
+  @ParameterizedTest
+  @ValueSource(strings = ["nobody", ""])
+  fun `a key that matches nothing goes to an instance that waits without a key, and there is no warning`(key: String) {
+    val process = deployed(withoutKey())
+    val instance = waiting(process, "1")
+
+    val log = logged { correlate(process, key, mapOf("paid" to true)) }
+
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.COMPLETED)
+    assertThat(instance(instance).variables).containsEntry("paid", true)
+    assertThat(log).isEmpty()
+  }
+
+  /** What the retry window can do, and why there is none unless somebody asks for it. */
+  @Test
+  fun `with a window every repetition leaves a failed instance where the step behind the start event fails`() {
+    val process = deployed("fails-after-start")
+
+    val future = patient(Duration.ofMillis(300)).correlateMessage(CorrelateMessageCmd(process.id, mapOf("way" to "call"), Correlation.withKey("nobody")))
+    assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException.NotWaiting::class.java)
+
+    val attempts = Regex("This was attempt (\\d+)").find(future.exceptionNow().message!!)!!.groupValues[1].toInt()
+    assertThat(attempts).isGreaterThan(1)
+    assertThat(instances(process).map { it.state }).hasSize(attempts).containsOnly(ProcessInstanceState.FAILED)
+  }
+
+  @Test
+  fun `with a window a message that one instance has taken can start another process`() {
+    val process = deployed("fails-after-message")
+    val another = deployed(TestModel.bpmn("started-by-message").let { it.with("name=\"${it.id}\"/>", "name=\"${process.id}\"/>") })
+    val instance = waiting(process, "1")
+
+    val future = patient(Duration.ofMinutes(1)).correlateMessage(CorrelateMessageCmd(process.id, mapOf("way" to "call"), Correlation.withKey("1")))
+    future.get(1, TimeUnit.MINUTES)
+
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.FAILED)
+    assertThat(instances(another).single().variables).isEqualTo(mapOf("way" to "call"))
+  }
+
+  @Test
+  fun `of two instances that wait for the same name and key the second one fails, and so it does without a key`() {
+    val started = listOf(deployed("waits-for-message"), deployed(withoutKey())).flatMap { process ->
+      List(2) { engine.client.startInstance(process.id, mapOf("order" to "1")) }
+    }
+
+    assertThat(started.map { it.state }).containsExactly(
+      ProcessInstanceState.ACTIVE, ProcessInstanceState.FAILED, ProcessInstanceState.ACTIVE, ProcessInstanceState.FAILED,
+    )
+    assertThat(engine.client.incidents(started[1].key).items).hasSize(1)
+  }
+
+  @Test
+  fun `an instance that waits without a key for a message a process begins with fails`() {
+    val process = deployed("started-by-message")
+    val waiting = deployed(withoutKey().let { it.with("name=\"${it.id}\"", "name=\"${process.id}\"") })
+
+    assertThat(engine.client.startInstance(waiting.id).state).isEqualTo(ProcessInstanceState.FAILED)
+  }
+
+  private fun withoutKey() = TestModel.bpmn("waits-for-message").with("<zenbpm:subscription correlationKey=\"=order\"/>", "")
+
+  private fun patient(window: Duration): CorrelationApi = CorrelationApiImpl(engine.commands, window)
+
+  private fun failure(process: TestModel, key: String, payload: Map<String, Any?> = emptyMap()): ZenBpmException {
+    val future = api.correlateMessage(CorrelateMessageCmd(process.id, payload, Correlation.withKey(key)))
+    assertThatThrownBy { future.get(1, TimeUnit.MINUTES) }.cause().isInstanceOf(ZenBpmException::class.java)
+    return future.exceptionNow() as ZenBpmException
+  }
+
+  private fun instances(process: TestModel): List<ProcessInstanceRef> = engine.client.instances(InstanceFilter(bpmnProcessId = process.id)).items
 
   private fun deployed(model: String): TestModel = deployed(TestModel.bpmn(model))
 

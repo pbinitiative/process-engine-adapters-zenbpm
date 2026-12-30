@@ -14,8 +14,13 @@ import dev.bpmcrafters.processengineapi.correlation.CorrelateMessageCmd
 import dev.bpmcrafters.processengineapi.correlation.CorrelationApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EmptyMetaInfo
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.LONGEST_TIME
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.publish
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.unknownEffect
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
 private val logger = KotlinLogging.logger {}
@@ -26,12 +31,28 @@ private val logger = KotlinLogging.logger {}
  *
  * The message goes to the instance that waits for its name and its correlation key. **When there is none, it goes to whatever waits for the name
  * alone.** So a key that belongs to nobody, or an empty one, is no mistake here: it is the only way through this API to an instance that waits
- * without a key.
+ * without a key. When what waits is a process that begins with this message, an instance of it is started, and a warning names it.
+ *
+ * That the future completes says that something took the message, and not that it was the instance with this key: the engine does not tell the
+ * two apart, see decision 25 in the repository's DECISIONS.md. When nothing waits, the future fails with [ZenBpmException.NotWaiting]. The engine
+ * keeps no message for later.
  *
  * A message whose answer is lost fails with [ZenBpmException.OutcomeUnknown] and is not repeated, see decision 7 in the repository's
  * DECISIONS.md.
+ *
+ * @param retryWindow how long a message nothing waits for is published again, for an application that may be faster than its process. **It can do harm:**
+ *   the engine gives the same answer when an instance took the message and a step after that failed, and then every repetition is one message more.
+ *   It can start an instance, or leave one more failed instance behind.
  */
-class CorrelationApiImpl(private val commands: EngineCommands) : CorrelationApi {
+class CorrelationApiImpl @JvmOverloads constructor(
+  private val commands: EngineCommands,
+  private val retryWindow: Duration = Duration.ZERO,
+) : CorrelationApi {
+
+  init {
+    require(!retryWindow.isNegative) { "A message cannot be published again for $retryWindow." }
+    require(retryWindow <= LONGEST_TIME) { "The time a message is published again is $retryWindow, and cannot be longer than ${LONGEST_TIME.toDays()} days." }
+  }
 
   /** @throws IllegalArgumentException for a restriction that is not supported; nothing is sent then */
   override fun correlateMessage(cmd: CorrelateMessageCmd): CompletableFuture<Empty> = commands.execute(cmd, { ensureSupported(cmd.restrictions) }) {
@@ -40,7 +61,15 @@ class CorrelationApiImpl(private val commands: EngineCommands) : CorrelationApi 
     // once, and not again when the call is repeated
     val correlationKey = cmd.correlation.get().correlationKey
     val payload = cmd.payloadSupplier.get()
-    call { publishMessage(cmd.messageName, correlationKey, payload) }
+    val result = publish(cmd.messageName, correlationKey, payload, retryWindow)
+    when (result.outcome) {
+      null -> throw unknownEffect(cmd.messageName)
+      // Not a failure: the instance runs, and a caller who repeats the command would start another one.
+      MessageOutcome.STARTED -> logger.warn {
+        "PROCESS-ENGINE-ZENBPM-133: No instance waited for the message '${cmd.messageName}' with its correlation key, so it started the new instance ${result.processInstanceKey}."
+      }
+      MessageOutcome.CORRELATED, MessageOutcome.UNKNOWN -> Unit
+    }
     Empty
   }
 

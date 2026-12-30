@@ -39,7 +39,8 @@ own, since a job another one hands back loses pauses of its `retryBackoff` list 
 for everything the application asked for, a failure and a BPMN error included, and `delete` for the rest (decision 40).
 
 **Note from E05, 2026-12-30.** For the section on messages: the payload of a message reaches the instance without an output mapping at the event, and with one only what it names. That is the opposite of a completion. A correlation
-key has to be a string, and `=string(order)` makes one of a number (gap 34).
+key has to be a string, and `=string(order)` makes one of a number (gap 34). A key that matches nothing is ignored: the message starts a process that begins with it, or goes to an instance that waits without a key, and of the second nobody is told (gap 7). An error does not say that the message
+had no effect (gap 25), which is also why `correlation.retry-window` can do harm (decision 25).
 
 ### S11.1.2 Quickstart and testing pages
 

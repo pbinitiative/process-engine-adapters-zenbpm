@@ -79,6 +79,38 @@ class ZenBpmCommandRetry internal constructor(private val retryTime: Duration, p
     error("The pauses never end.")
   }
 
+  /**
+   * Publishes a message, and publishes it again while the engine answers that nothing waits for it, for a sender that may be faster than the
+   * process. The last attempt is made when the [window] closes, and without a window there is one. Every other failure ends the window at
+   * once. After several attempts the failure says so.
+   *
+   * **Each attempt is a message of its own,** and [ZenBpmException.NotWaiting] does not prove that the one before had no effect, see decision 25
+   * in the repository's DECISIONS.md.
+   *
+   * @param publish may be repeated by [call] inside. An attempt that waits for the engine that way can end after the window, and is the last one then.
+   */
+  fun <T> untilSomethingWaits(window: Duration, publish: () -> T): T {
+    val end = clock.instant() + window
+    val pauses = pauses().iterator()
+    var attempt = 1
+    while (true) {
+      try {
+        return publish()
+      } catch (e: ZenBpmException) {
+        val pause = minOf(pauses.next(), Duration.between(clock.instant(), end))
+        val repeat = e is ZenBpmException.NotWaiting && pause > Duration.ZERO && run {
+          // Not the text of the engine, which quotes the correlation key.
+          logger.debug { "PROCESS-ENGINE-ZENBPM-011: Nothing waits for the message at attempt $attempt. It is published again in $pause." }
+          paused(pause)
+        }
+        if (!repeat) {
+          throw if (attempt == 1) e else e.explained("This was attempt $attempt. The engine answered 404 to each one before, and any of them may have had an effect.")
+        }
+        attempt++
+      }
+    }
+  }
+
   private fun paused(duration: Duration): Boolean = try {
     pause(duration)
     true

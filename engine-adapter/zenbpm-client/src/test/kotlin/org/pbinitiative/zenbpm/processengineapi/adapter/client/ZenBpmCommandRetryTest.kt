@@ -140,7 +140,91 @@ internal class ZenBpmCommandRetryTest {
     assertThatThrownBy { retry.readUntil(Duration.ofSeconds(1), { throw UNAVAILABLE }) { true } }.isSameAs(UNAVAILABLE)
   }
 
+  @Test
+  fun `a message is published again until something waits for it`() {
+    val answer = retry.untilSomethingWaits(Duration.ofSeconds(1)) { if (++attempts < 4) throw NOT_WAITING else "taken" }
+
+    assertThat(answer).isEqualTo("taken")
+    assertThat(pauses.map { it.toMillis() }).containsExactly(50, 100, 200)
+  }
+
+  @Test
+  fun `without a window a message is published once, and its failure is passed on as it is`() {
+    assertThatThrownBy { retry.untilSomethingWaits(Duration.ZERO) { attempts++; throw NOT_WAITING } }.isSameAs(NOT_WAITING)
+
+    assertThat(attempts).isEqualTo(1)
+    assertThat(pauses).isEmpty()
+  }
+
+  @Test
+  fun `the last message is published when the window closes, and its failure says how many there were`() {
+    val answers = mutableListOf<ZenBpmException>()
+
+    assertThatThrownBy {
+      retry.untilSomethingWaits(Duration.ofSeconds(2)) { throw ZenBpmException.NotWaiting("answer ${++attempts}", "POST", "/", 404).also(answers::add) }
+    }
+      .isInstanceOf(ZenBpmException.NotWaiting::class.java)
+      .hasMessageContaining("answer $attempts. This was attempt $attempts.")
+      .cause().isSameAs(answers.last())
+
+    assertThat(now).isEqualTo(start.plusSeconds(2))
+    assertThat(pauses.last().toMillis()).isEqualTo(450)
+    assertThat(attempts).isEqualTo(pauses.size + 1)
+  }
+
+  @Test
+  fun `every other failure closes the window, and does not hide that there were messages before`() {
+    val others = listOf(
+      ZenBpmException.Permanent("", "POST", "/", 500),
+      ZenBpmException.OutcomeUnknown("", "POST", "/", null),
+      UNAVAILABLE,
+    )
+
+    others.forEach { failure ->
+      assertThatThrownBy { retry.untilSomethingWaits(Duration.ofSeconds(9)) { throw failure } }.isSameAs(failure)
+    }
+    assertThat(pauses).isEmpty()
+
+    others.forEach { failure ->
+      attempts = 0
+      assertThatThrownBy { retry.untilSomethingWaits(Duration.ofSeconds(9)) { throw if (++attempts < 3) NOT_WAITING else failure } }
+        .hasSameClassAs(failure)
+        .hasMessageContaining("This was attempt 3.")
+        .hasCause(failure)
+      assertThat(attempts).isEqualTo(3)
+    }
+  }
+
+  /** An attempt that waited for the engine to come back. */
+  @Test
+  fun `no message is published after an attempt that outlasted the window`() {
+    assertThatThrownBy {
+      retry.untilSomethingWaits(Duration.ofSeconds(9)) {
+        attempts++
+        clock.pass(Duration.ofSeconds(10))
+        throw NOT_WAITING
+      }
+    }.isSameAs(NOT_WAITING)
+
+    assertThat(attempts).isEqualTo(1)
+  }
+
+  @Test
+  fun `an interrupt closes the window and stays with the thread`() {
+    try {
+      Thread.currentThread().interrupt()
+
+      assertThatThrownBy { ZenBpmCommandRetry().untilSomethingWaits(Duration.ofSeconds(30)) { attempts++; throw NOT_WAITING } }.isSameAs(NOT_WAITING)
+
+      assertThat(attempts).isEqualTo(1)
+      assertThat(Thread.interrupted()).isTrue()
+    } finally {
+      Thread.interrupted()
+    }
+  }
+
   private companion object {
+    val NOT_WAITING = ZenBpmException.NotWaiting("nothing waits", "POST", "/", 404)
     val UNAVAILABLE = ZenBpmException.Unavailable("no answer", "GET", "/", null)
   }
 }

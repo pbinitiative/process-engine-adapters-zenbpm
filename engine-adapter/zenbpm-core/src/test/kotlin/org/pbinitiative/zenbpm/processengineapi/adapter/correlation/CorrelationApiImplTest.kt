@@ -32,6 +32,8 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
+import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import java.time.Duration
 
 internal class CorrelationApiImplTest {
 
@@ -116,15 +118,109 @@ internal class CorrelationApiImplTest {
   }
 
   @Test
+  fun `a message that started an instance completes the future, and a warning names both without the data of the application`() {
+    answers(MessageResult(7, MessageOutcome.STARTED))
+    val started = logged { assertThat(api.correlateMessage(COMMAND)).isCompletedWithValue(Empty) }
+    answers(CORRELATED)
+    val correlated = logged { api.correlateMessage(COMMAND).join() }
+
+    assertThat(started).contains("WARN", "PROCESS-ENGINE-ZENBPM-133", "'paid'", " 7.").doesNotContain("secret")
+    assertThat(correlated).isEmpty()
+  }
+
+  @Test
+  fun `an outcome this version does not know completes the future, and nothing is claimed about it`() {
+    answers(MessageResult(7, MessageOutcome.UNKNOWN))
+
+    val log = logged { assertThat(api.correlateMessage(COMMAND)).isCompletedWithValue(Empty) }
+
+    assertThat(log).isEmpty()
+  }
+
+  /** Also not while the window is open: an older engine answers like this to a message that was taken. */
+  @Test
+  fun `an answer that names no outcome fails the future as unknown, and the message is sent once`() {
+    answers(MessageResult())
+
+    listOf(api, patient(Duration.ofSeconds(30))).forEach {
+      assertThat(it.correlateMessage(COMMAND).exceptionNow())
+        .isInstanceOfSatisfying(ZenBpmException.OutcomeUnknown::class.java) { failure -> assertThat(failure.status).isEqualTo(201) }
+        .hasMessageContainingAll("'paid'", "does not say what it did", "event sub-process", "older")
+        .hasMessageNotContaining("secret")
+    }
+
+    verify(client, times(2)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  @Test
+  fun `a message nothing waits for fails the future after one attempt, and the text says what the answer can hide`() {
+    doThrow(NOT_WAITING).whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    assertThat(api.correlateMessage(COMMAND).exceptionNow())
+      .isInstanceOf(ZenBpmException.NotWaiting::class.java)
+      .hasMessageContaining(IN_DOUBT)
+      .hasMessageNotContainingAny("attempt", "secret")
+
+    verify(client, times(1)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  @Test
+  fun `a 500 is in doubt as well and ends the window, and any other failure is passed on as it is`() {
+    val broken = ZenBpmException.Permanent("broken", "POST", "/", 500)
+    val refused = ZenBpmException.Permanent("refused", "POST", "/", 400)
+    val patient = patient(Duration.ofSeconds(30))
+
+    doThrow(broken).whenever(client).publishMessage(any(), anyOrNull(), any())
+    assertThat(patient.correlateMessage(COMMAND).exceptionNow())
+      .isInstanceOfSatisfying(ZenBpmException.Permanent::class.java) { assertThat(it.status).isEqualTo(500) }
+      .hasMessageContaining(IN_DOUBT)
+    doThrow(refused).whenever(client).publishMessage(any(), anyOrNull(), any())
+    assertThat(patient.correlateMessage(COMMAND).exceptionNow()).isSameAs(refused)
+
+    verify(client, times(2)).publishMessage(any(), anyOrNull(), any())
+  }
+
+  @Test
+  fun `with a window the message is sent until something takes it, with the key and the payload of the first time`() {
+    var asked = 0
+    doThrow(NOT_WAITING).doThrow(NOT_WAITING).doReturn(CORRELATED).whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    val future = patient(Duration.ofSeconds(30)).correlateMessage(CorrelateMessageCmd("paid", { mapOf("asked" to ++asked) }, { Correlation.withKey("${++asked}") }))
+
+    assertThat(future).isCompletedWithValue(Empty)
+    verify(client, times(3)).publishMessage("paid", "1", mapOf("asked" to 2))
+  }
+
+  @Test
+  fun `a failure at the end of the window says that there were several messages`() {
+    doThrow(NOT_WAITING).whenever(client).publishMessage(any(), anyOrNull(), any())
+
+    assertThat(patient(Duration.ofMillis(100)).correlateMessage(COMMAND).exceptionNow())
+      .isInstanceOf(ZenBpmException.NotWaiting::class.java)
+      .hasMessageContainingAll("This was attempt", IN_DOUBT)
+  }
+
+  @Test
+  fun `a window that is negative or longer than a year is refused`() {
+    listOf(Duration.ofMillis(-1), Duration.ofDays(366)).forEach {
+      assertThatThrownBy { patient(it) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("$it")
+    }
+  }
+
+  @Test
   fun `the meta info is empty and no error`() {
     assertThat(api.meta(api)).isNotNull()
   }
+
+  private fun patient(window: Duration) = CorrelationApiImpl(EngineCommands(client, ZenBpmCommandRetry()) { it.run() }, window)
 
   private fun answers(result: MessageResult) {
     doReturn(result).whenever(client).publishMessage(any(), anyOrNull(), any())
   }
 
   private companion object {
+    const val IN_DOUBT = "The message 'paid' may have had an effect all the same"
+    val NOT_WAITING = ZenBpmException.NotWaiting("nothing waits", "POST", "/v1/messages", 404)
     val CORRELATED = MessageResult(7, MessageOutcome.CORRELATED)
     val COMMAND = CorrelateMessageCmd("paid", mapOf("a" to "secret"), Correlation.withKey("secret"))
     val UNREAD = PayloadSupplier { error("The payload was asked for.") }

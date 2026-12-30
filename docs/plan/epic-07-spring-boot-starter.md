@@ -63,6 +63,9 @@ properties.
 - With strategy `CUSTOM` there is no delivery of the adapter, so `OpenDeliveries` stays empty. The completion then sends its commands without a token and calls no termination handler, which is left to the application.
 - `ObservedServiceTaskCompletionApi` wraps the completion. The observers of a delivery and a termination go into the constructor of the subscription API.
 
+**Note from E05, 2026-12-30.** `correlation.retry-window` goes into the parameter `retryWindow` of `CorrelationApiImpl`, which refuses a negative one and one of more than a year. The documentation comment of the property has to say what a window can do: each
+repetition is one message more, and can start an instance or leave one more failed instance behind (decision 25). The new beans are `CorrelationApiImpl` and `SignalApiImpl`; the second takes nothing at all, not even the engine. There are no properties `start-by-message.*` (decision 38).
+
 ## F7.2 Lifecycle and operation
 
 ### S7.2.1 Lifecycle bindings
