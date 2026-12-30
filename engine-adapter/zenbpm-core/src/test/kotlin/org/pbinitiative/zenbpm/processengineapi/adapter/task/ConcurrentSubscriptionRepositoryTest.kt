@@ -27,7 +27,8 @@ internal class ConcurrentSubscriptionRepositoryTest {
     val each = 500
     val begin = CountDownLatch(1)
     val writing = AtomicBoolean(true)
-    val executor = Executors.newVirtualThreadPerTaskExecutor()
+    // No virtual threads: the readers never pause, and on a machine with four cores they would leave none to the writers.
+    val executor = Executors.newCachedThreadPool()
     try {
       val readers = (1..4).map {
         executor.submit(Callable {
