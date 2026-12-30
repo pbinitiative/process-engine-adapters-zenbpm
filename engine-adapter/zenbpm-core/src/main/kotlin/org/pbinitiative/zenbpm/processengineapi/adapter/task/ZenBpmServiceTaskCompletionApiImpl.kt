@@ -120,7 +120,7 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     prepare = {
       val key = jobKeyOf(taskId)
       val prepared = prepare()
-      Task(key, openDeliveries[key]?.also { it.commandBegins() }) to prepared
+      Task(key, openDeliveries.commandBegins(key)) to prepared
     },
     notBegun = { (task, _) -> task.commandEnded() },
   ) { (task, prepared) ->
@@ -138,9 +138,8 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     delivery?.endByCommand(reason, lockRemains)?.let(openDeliveries::conclude)
   }
 
-  /** When the engine handed the job out anew meanwhile, the delivery ends here at the latest. */
   private fun Task.commandEnded() {
-    delivery?.commandEnded()?.let(openDeliveries::conclude)
+    delivery?.let(openDeliveries::commandEnded)
   }
 
   /**

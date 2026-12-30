@@ -40,7 +40,7 @@ import java.time.Instant
  * @param variables turns variables into JSON and back
  */
 class ZenBpmRestClient(
-  configuration: ZenBpmClientConfiguration,
+  private val configuration: ZenBpmClientConfiguration,
   variables: VariablesConverter = JacksonVariablesConverter(),
 ) : AutoCloseable {
 
@@ -57,7 +57,7 @@ class ZenBpmRestClient(
     val answer = http.send(EngineCall("GET", "/system/health/ready", HARMLESS, expected = setOf(200, 503)))
     // A proxy answers 503 as well when it does not reach the engine, with a page of its own.
     val reasons = if (answer.status == 200) emptyList() else runCatching { json.read(answer.body.orEmpty(), Health::class.java).reasons }.getOrNull()
-    return Readiness(answer.status == 200, reasons.orEmpty())
+    return Readiness(answer.status == 200, reasons.orEmpty().map(configuration::withoutSecrets))
   }
 
   // Definitions

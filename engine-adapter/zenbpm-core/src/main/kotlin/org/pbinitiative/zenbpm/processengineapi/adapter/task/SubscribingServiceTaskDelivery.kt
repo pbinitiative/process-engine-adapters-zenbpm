@@ -84,7 +84,8 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   /**
    * Ends the delivery for good, see decision 30 in the repository's DECISIONS.md: unsubscribes every job type, waits for the handlers that
-   * run, whose locks are still kept, and closes the stream last.
+   * run and then for the commands under way, while the locks are still kept, and closes the stream last. Both together may take
+   * [ServiceTaskDeliveryConfiguration.shutdownGrace].
    *
    * A job that still waits for a thread is not started, and a handler that throws from now on does not fail its task. The engine delivers
    * whatever is open to another application instance.
@@ -94,11 +95,20 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     stopping = true
     subscriptions.close()
     handlers.shutdown()
+    val begun = System.nanoTime()
     val running = if (handlers.finishWithin(configuration.shutdownGrace)) 0 else handlers.activeCount
     if (running > 0) {
       logger.warn {
         "PROCESS-ENGINE-ZENBPM-105: $running handlers of service tasks still run ${configuration.shutdownGrace} after the delivery was stopped. " +
           "Their tasks are delivered again, to another application instance or after the next start."
+      }
+    }
+    // A handler may have returned without waiting for its command. If the lock went first, somebody else would get the task that it completes.
+    val unanswered = openDeliveries.calls.awaitNone(configuration.shutdownGrace - Duration.ofNanos(System.nanoTime() - begun))
+    if (unanswered > 0) {
+      logger.warn {
+        "PROCESS-ENGINE-ZENBPM-152: $unanswered commands for service tasks are not answered ${configuration.shutdownGrace} after the delivery was stopped. " +
+          "Their tasks may be delivered again, although the engine may still carry the commands out."
       }
     }
     // Before the stream, whose end makes the engine give up every lock.
@@ -218,7 +228,7 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
     logger.debug { "PROCESS-ENGINE-ZENBPM-108: The job ${job.key} of type '${job.type}' goes back to the engine for $pause: $reason" }
     // A model may give none, and a failure that leaves none is an incident. With one left, the first real failure is one all the same.
     val failure = delivery.named(JobFailure(reason, retries = maxOf(1, job.retries), retryBackoff = pause))
-    inBackground("hand-back") {
+    tellEngine("hand-back") {
       try {
         calls.call(delivery::lockEnd) { failJob(delivery.key, failure) }
       } catch (e: ZenBpmException.Gone) {
@@ -257,7 +267,18 @@ class SubscribingServiceTaskDelivery @JvmOverloads constructor(
 
   // Not on the thread of the handler, nor on that of the command that left it to this.
   private fun failBecause(delivery: OpenDelivery, cause: Throwable) {
-    if (!stopping) inBackground("failure") { fail(delivery, JobFailure(cause.describe(), retryBackoff = configuration.retryTimeout)) }
+    if (!stopping) tellEngine("failure") { fail(delivery, JobFailure(cause.describe(), retryBackoff = configuration.retryTimeout)) }
+  }
+
+  private fun tellEngine(name: String, call: () -> Unit) {
+    openDeliveries.calls.begins()
+    inBackground(name) {
+      try {
+        call()
+      } finally {
+        openDeliveries.calls.ends()
+      }
+    }
   }
 
   private tailrec fun fail(delivery: OpenDelivery, failure: JobFailure) {

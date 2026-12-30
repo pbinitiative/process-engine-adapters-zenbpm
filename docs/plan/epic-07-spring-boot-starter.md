@@ -6,6 +6,12 @@ the process application lifecycle.
 **Done when.** A Spring Boot test context with the starter and an engine container exposes all API beans,
 delivers nothing before `RUNNING`, and closes the stream at `STOPPING`.
 
+*Met on 2026-12-30.* The first part needs no engine, the other two are tested on it:
+
+- exposes all API beans: `ZenBpmAutoConfigurationTest`, "every API is there once, under a name like those of the other adapters". The evaluation of decisions follows in S9.1.2. `TaskObserversIT` uses them on the engine.
+- delivers nothing before `RUNNING`: `DeliveryLifecycleIT`, "tasks that wait already are delivered at RUNNING and not before, however the application subscribes"
+- closes the stream at `STOPPING`: `DeliveryLifecycleIT`, "the lifecycle stops the deliveries at STOPPING, and nothing goes on after that", and `DeliveryStopIT` for what still runs then
+
 **Contract references.** D30, D32, D34, D39. [Architecture 01, section 7](../architecture/01-architecture.md) for the
 properties.
 
@@ -15,7 +21,7 @@ properties.
 
 ### S7.1.1 Properties and conditions
 
-- [ ] **Depends on:** S4.1.1. The prefix is settled by the answer to question 12 (D30).
+- [x] **Depends on:** S4.1.1. The prefix is settled by the answer to question 12 (D30).
 
 **Instructions**
 
@@ -28,9 +34,20 @@ properties.
 - The context fails to start when a delivery strategy is missing.
 - With `enabled` absent, no adapter bean exists.
 
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *Dependencies.* The lifecycle declares Spring Boot as optional and nothing brought `kotlin-reflect`, so the starter now depends on `spring-boot-starter` and `kotlin-reflect`, both in the versions of the module (`dependency:tree`: Kotlin 2.4.21, Spring Boot 4.1.0). A consumer with
+  Spring Boot's BOM gets its Kotlin 2.3.21 for both Kotlin jars, which is newer than the 2.2 the adapter is compiled for.
+- *Instruction 3, metadata.* It is written by hand and not generated. kapt would add a processor to the build and still write wrong defaults, which a second file would have to correct. The test compares names, types and defaults with the class.
+- *Conditions.* They bind the one property instead of comparing its text, so every spelling Spring Boot accepts for an enum counts for the bean as well as for the property. A value that is no strategy is left to the binding, whose message names the origin and the valid values.
+- *Messages.* `ZenBpmPropertyException` and its failure analyzer. The rules stay where they were: each property is handed alone to `ZenBpmClientConfiguration` or `ServiceTaskDeliveryConfiguration`.
+
+**Evidence.** `ZenBpmAdapterPropertiesTest` (26 tests), which reads what Spring Boot prints, and `ZenBpmAdapterConditionsTest` (6). Ten mutants, nine killed. The one that lives takes the order from the failure analyzer: without it the class
+path decides whether Spring Boot's own comes first, and in the tests it does not.
+
 ### S7.1.2 Auto-configuration
 
-- [ ] **Depends on:** S7.1.1, and the API implementations of E03 to E06. The decision bean follows in S9.1.2.
+- [x] **Depends on:** S7.1.1, and the API implementations of E03 to E06. The decision bean follows in S9.1.2.
 
 **Instructions**
 
@@ -69,11 +86,22 @@ instance behind (decision 25). An open window ends with an interrupt or when the
 `close()` would wait for the window. The new beans are `CorrelationApiImpl` and `SignalApiImpl`; the second takes nothing at all, not even the engine. There are no properties
 `start-by-message.*` (decision 38).
 
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *User tasks with `CUSTOM`.* The story wants no completion bean. There are both beans, completion and modification, with every strategy: they need no delivery (note from E06), and an application that injects one would not start without it. The test is: no delivery bean, both APIs there, and a
+  bean of the application's own wins. Decision 17.
+- *Instruction 5, the mapper.* Spring Boot 4 has a `JsonMapper` of Jackson 3, and an `ObjectMapper` of Jackson 2 only on request. The starter has a converter for Jackson 3, and the order is in decision 31, with what differs between the two.
+- *What the adapter leaves alone.* No bean of a general type, the names of the beans, the circle of an observer that completes tasks, and the end of the commands: decision 47.
+- *The commands* end with their bean and not at `STOPPING`, because the web server ends later. `ZenBpmEngineConnection` waits five seconds for them.
+
+**Evidence.** `ZenBpmAutoConfigurationTest` (12 tests), `VariablesConvertersTest` (10, each promise with both versions of Jackson), `ZenBpmEngineConnectionTest` (2) and, on the engine, `TaskObserversIT` (2). 17 mutants, 16 killed. The one that lives takes
+`@ConditionalOnClass` from the converter of Jackson 3: the condition on the bean behind it says no as well when the class is missing. A first version of the test for `engine.command-retry-time` let its mutant live, because AssertJ's `failsWithin` also holds for a future that is not done in time.
+
 ## F7.2 Lifecycle and operation
 
 ### S7.2.1 Lifecycle bindings
 
-- [ ] **Depends on:** S7.1.2.
+- [x] **Depends on:** S7.1.2.
 
 **Instructions**
 
@@ -102,9 +130,21 @@ both remember together. `OpenUserTasks` is one bean, shared with the completion 
 S7.1.2 wants no completion bean of user tasks with `CUSTOM`. `ZenBpmUserTaskCompletionApiImpl` and `ZenBpmUserTaskModificationApiImpl` need no delivery: without one they send their commands, remember nothing, and the completion tells the termination handler of a task the application's delivery registered in the `SubscriptionRepository`,
 as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM` too. `ObservedUserTaskCompletionApi` can wrap the completion; what a look ends, or what is told after a handler returned, reaches the observers through the subscription API.
 
+**Fit check and decisions, 2026-12-30** (decided by the Implementor)
+
+- *A completion nobody waits for could be lost.* Shown first on the engine, without a change of the code: the handler returned while its completion was on the way, `close()` ended the stream, and another application instance got the task. `SubscribingServiceTaskDelivery.close()` now waits for the commands under way
+  too, those of the application and the adapter's own, within the same grace.
+- *Classes.* One class starts and stops both deliveries, `ZenBpmDeliveryLifecycle`, because the two stops share one time and the guards against a second start belong in one place. There is no `SubscribingServiceTaskDeliveryBinding`, which would only have passed two calls on. The clock for user tasks is `ScheduledUserTaskDelivery`.
+- *Instruction 2, the schedule.* The time between two looks counts from the end of the first one. At a fixed rate, a handler that takes a minute would be followed by twelve looks in a row. The property keeps its name from Camunda 8.
+- *Not in the story:* the first look comes at once; a thread that keeps an application without a web server alive while tasks are delivered to it, measured with JVMs of their own in both directions; a grace for user tasks is the one of the service tasks and no property of its own; paused test contexts. All in decision 30.
+
+**Evidence.** In the core: `ServiceTaskDeliveryIT` ("a completion that is under way when the application stops ends the task, and nobody gets it again", red before the change) and 5 new tests in `SubscribingServiceTaskDeliveryTest`. In the starter: `DeliveryLifecycleIT` (8 tests: nothing before
+`RUNNING` for both kinds of tasks and three ways to subscribe, the first set of subscriptions, the stop by hand, lazy initialisation, starts that fail at three moments), `DeliveryStopIT` (6: handlers that wait for their command and that do not, handlers that outlive the stop and throw or complete, the one grace),
+`KeepAliveIT` (3), `ZenBpmDeliveryLifecycleTest` (5) and `ScheduledUserTaskDeliveryTest` (4). 25 mutants, all killed, the wrong order of the stop among them.
+
 ### S7.2.2 Startup check and health
 
-- [ ] **Depends on:** S7.2.1.
+- [x] **Depends on:** S7.2.1.
 
 **Instructions**
 
@@ -116,3 +156,48 @@ as in the Camunda 8 adapter. So decide there whether they are made with `CUSTOM`
 - The log names the engine's commit.
 - The health indicator is down while an engine container of the test's own (S1.2.1) is stopped and up again after it returns.
 - With REST reachable and gRPC not, the indicator is up and its details say that the stream is down.
+
+**Fit check and decisions, 2026-12-30** (decided by the Implementor; all in decision 48 unless it says otherwise)
+
+- *Instruction 1, the phase.* The wait is at the number below `INFRASTRUCTURE_READY`. At the phase itself a participant of the application that deploys there would run first, because participants of one phase run in the order they were registered in.
+- *An engine that is not ready in time* fails the start, and one whose answer no repetition can change does so at once. The story does not say what happens.
+- *An application that is closed while it waits.* Spring stops nothing that is still starting and closes the beans, so the wait ends with its bean.
+- *The tested commit* is in the jar of the client, written by the build. Decision 6.
+- *Instruction 2, "answers over REST".* The engine has to answer that it is ready: without a leader it answers `503` and takes no call. The phase of the lifecycle is a detail as well.
+- *The reasons an engine gives for not being ready* go through the same filter for secrets as every other text of the other side; before, `ZenBpmRestClient.ready()` returned them as they came.
+
+**Evidence.** In the client `ZenBpmEngineWaitTest` (19 tests) and, on the engine, `ZenBpmEngineWaitIT` (1). In the starter `ZenBpmHealthIndicatorTest` (6) and, on the engine, `StartupCheckIT` (4: an engine that comes later, none at all, an application that is closed while it waits, lazy initialisation), `ZenBpmHealthIT` (3: an engine that stops and
+returns, REST without gRPC, a paused context) and `WithoutOptionalJarsIT` (1: a JVM without Jackson 3 and Spring Boot's health). 21 mutants, all killed; the one that made the last pause too long lived until a test asked for a time shorter than the pause.
+
+## Answers to the reviews of E07, 2026-12-30
+
+Three independent reviews, all complete, no blocker: fourteen distinct findings, all valid. Six changed code, a test or the build, and eight are answered in the documents.
+
+**Changed in the code**
+
+- *An application that was closed while it waited for the engine could go on.* Spring closes the beans while the start still runs. The wait then asked a client that was closed, and its `IllegalStateException` hid the reason; or the engine answered just then that it is ready, and the start went on in a context that was closing.
+  The wait looks before and after every question whether it is still wanted. `ZenBpmEngineWaitTest` ("an application that ends does not go on with its start, also when the engine is ready"; "a client that is closed because the application ends is no failure of its own"; "a client that is closed while nobody gave
+  the wait up is not taken for the end of the application"). `StartupCheckIT` closes the application during a question as well as between two.
+- *The time a stop can take left out the connection of the stream,* which had five seconds of its own. It has one now, and the texts say grace and seven seconds instead of six (decision 30). No test reaches that wait: in a run of a reviewer with a network that swallowed everything, the stop did not need it.
+
+**Changed in tests and in the build**
+
+- *Three tests of `ZenBpmAdapterPropertiesTest` never ran.* A test method that returns a value is no test for JUnit, which only warns. They run now and pass, 29 instead of 26. The build fails in every module on a test that JUnit leaves out (`junit.platform.discovery.issue.severity.critical` in the root POM);
+  it named exactly these three, and no other module has one.
+- *Tests looked for threads of the adapter right after a stop,* while a thread that was told to end may take a moment. They wait for it.
+- New tests for what was right and held by nothing: the stream is connected right before `STOPPING` and closed right after it (`DeliveryLifecycleIT`); no user task is looked for while the stop waits for service tasks (`ZenBpmDeliveryLifecycleTest`); `user-tasks.delivery-strategy` and `user-tasks.job-types` reach
+  the subscription API (`ZenBpmAutoConfigurationTest`).
+
+**Answered in the documents**
+
+- After a start that failed, the version of the lifecycle the starter brings sends no `STOPPING`; the entry said it does. The adapter ends everything either way (decision 30).
+- A web server ends only after the adapter, with a time of its own on top of the grace, so the default does not fit the 30 seconds of Kubernetes for every application (decision 30, README).
+- Spring Boot's `liveness` is down while the start waits for the engine. A pod needs a startup probe (decision 48, README).
+- `engine.startup-wait` limits when the last question begins, and an engine that is ready with that answer is taken. This stays, and decision 48 says it.
+- With `enabled=false` there is no API, so a test has to bring those the application injects (decision 48, README).
+- A `RefreshableDelivery` of the application's own is closed at `STOPPING` and once more by Spring. This stays, because only `close()` tells a look that runs to stop, and the interface asks for a second `close()` that does nothing (decision 30).
+- Decision 30 was extended in place. What it said about the stop still holds, so it is not superseded, and it now says what it contained before. The limit for texts in decision 31 names the version of Jackson it belongs to.
+
+Eight mutants of the fixes, all killed.
+
+**Build** with the fixes, on four cores: `./mvnw clean verify` green, 888 unit tests and 275 engine tests, none skipped.

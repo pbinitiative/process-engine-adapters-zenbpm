@@ -32,6 +32,10 @@ and the contract suites run in CI with every exclusion named and tied to a gap.
 - On an engine without the test mode, `timePasses` fails and names the setting.
 - After `close()`, no instance the context started is active.
 
+**Note from E07, 2026-12-30.** The testing module depends on the core and not on the starter, so what is in the starter is not there for it: `ZenBpmEngineConnection`, which owns the executor of the commands, and `ScheduledUserTaskDelivery`, the clock of the looks. The first is ten lines to build again:
+`EngineCommands(client, ZenBpmCommandRetry(...), executor)` with one virtual thread per command. Instead of the second, call `PullUserTaskDelivery.refresh()`. The order at the end is that of decision 30 and 47: `PullUserTaskDelivery.close()`, `SubscribingServiceTaskDelivery.close()`, which waits for handlers and commands, then the executor, then the client.
+`ZenBpmEngineWait` of the client waits for an engine that already runs, and warns when it is not the tested one. Two streams with one client id are refused, so each context needs an id of its own.
+
 ### S8.1.2 Query and assert APIs
 
 - [ ] **Depends on:** S8.1.1, S6.1.1.

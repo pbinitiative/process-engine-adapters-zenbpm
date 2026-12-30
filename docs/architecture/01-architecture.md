@@ -64,7 +64,7 @@ is spread over two jars.
 | `ZenBpmException`, `ZenBpmErrors` | status, method and path become `Gone`, `NotWaiting`, `LockLost`, `Permanent`, `Unavailable` or `OutcomeUnknown` (D7) |
 | `ZenBpmCommandRetry` | repeats a call that ended `Unavailable`, within a time limit and before the job's lock lapses (D7); repeats a read until it finds what was written (G23) |
 | `VariablesConverter` | variables to JSON and back; `JacksonVariablesConverter` is the default (decision 44 in [DECISIONS.md](../../DECISIONS.md)) |
-| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6); planned, S7.2.2 |
+| `ZenBpmEngineWait` | waits for readiness, reads the engine's commit, warns when it is not the tested one (D6, decision 48 in [DECISIONS.md](../../DECISIONS.md)) |
 | `ZenBpmClientConfiguration` | addresses, timeouts, client id, TLS switches |
 | DTOs under `client.api` | `JobRef`, `WaitingJobRef`, `ProcessInstanceRef`, `ProcessDefinitionRef`, `Page`, `JobFailure`, `DecisionResult` |
 
@@ -86,6 +86,7 @@ is spread over two jars.
 | `JobEnricher` | | `GET /process-instances/{key}`, `GET /jobs/{key}`; cache (D11, D12) |
 | `JobLockKeeper` | | `POST /jobs/{key}/extend-lock`, `GET /jobs/{key}` (D9) |
 | `OpenDeliveries`, `OpenDelivery` | | none; the open deliveries by task id, and the state of each: token, lock, commands under way. It ends once (D40) |
+| `WorkUnderWay` | | none; counts the calls that still need the locks, so that the stop can wait for them (D30) |
 | `ConcurrentSubscriptionRepository` | `SubscriptionRepository` | none; safe while subscriptions come and go (D8) |
 | `ZenBpmServiceTaskCompletionApiImpl` | `ServiceTaskCompletionApi` | `POST /jobs/{key}/complete`, `POST /jobs/{key}/fail` |
 | `ZenBpmUserTaskCompletionApiImpl` | `UserTaskCompletionApi` | the same two calls, and `GET /jobs/{key}` |
@@ -96,13 +97,17 @@ is spread over two jars.
 
 | Class | Responsibility |
 |---|---|
-| `ZenBpmAdapterProperties` | the configuration of section 7 |
-| `ZenBpmAdapterConditions` | adapter enabled; delivery strategy conditions |
-| `ZenBpmClientAutoConfiguration` | `ZenBpmRestClient`, `ZenBpmJobStream` from the properties |
-| `ZenBpmAdapterAutoConfiguration` | the API beans, named `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` if no repository is present; the application's `TaskExecutionObserver` beans, passed to the subscription API and wrapped around both completion APIs |
-| `SubscribingServiceTaskDeliveryBinding` | opens the stream at `RUNNING`, closes it at `STOPPING` |
-| `ScheduledUserTaskDeliveryBinding` | schedules looks at `RUNNING`, cancels at `STOPPING` |
-| `ZenBpmHealthIndicator` | up while the engine answers over REST; the state of the stream is a detail |
+| `ZenBpmAdapterProperties` | the configuration of section 7; refuses what cannot work |
+| `ConditionalOnZenBpmAdapterEnabled`, `ConditionalOnServiceTaskDeliveryStrategy`, `ConditionalOnUserTaskDeliveryStrategy` | conditions for the beans of the adapter, and for those an application brings with the strategy `CUSTOM` |
+| `ZenBpmPropertyException`, `ZenBpmPropertyFailureAnalyzer` | what Spring Boot prints about a property that cannot be used |
+| `ZenBpmClientAutoConfiguration` | `ZenBpmRestClient` and, with `SUBSCRIPTION`, `ZenBpmJobStream` from the properties |
+| `ZenBpmVariablesConfigurations`, `Jackson3VariablesConverter` | which mapper of the application the variables go through (D31) |
+| `ZenBpmAdapterAutoConfiguration` | the API beans, named `zenbpm-start-process-api` and so on; `ConcurrentSubscriptionRepository` if no repository is present; what the deliveries and the APIs share; the application's `TaskExecutionObserver` beans, passed to the subscription API and wrapped around both completion APIs (decision 47 in [DECISIONS.md](../../DECISIONS.md)) |
+| `ZenBpmEngineConnection` | owns the executor of the commands, and ends it before the client |
+| `ZenBpmDeliveryLifecycle` | starts the deliveries at `RUNNING` and stops them at `STOPPING`, once each; keeps the application alive in between (D30) |
+| `ScheduledUserTaskDelivery` | the clock of `PullUserTaskDelivery`: one thread, the first look at once |
+| `ZenBpmStartupCheck`, `ZenBpmNotReadyFailureAnalyzer` | holds the start until the engine is ready, or fails it and says what to look at (decision 48) |
+| `ZenBpmHealthAutoConfiguration`, `ZenBpmHealthIndicator` | with Spring Boot's health on the class path: up when the engine says it is ready; the state of the stream and the phase of the lifecycle are details (decision 48) |
 
 ### zenbpm-testing
 
@@ -254,10 +259,11 @@ answer is the same (G7). Nor does it prove that the instance has the payload and
 
 | Lifecycle phase | What the adapter does |
 |---|---|
-| `INFRASTRUCTURE_READY` | builds the client; waits for the engine to be ready; logs the engine's commit |
+| right before `INFRASTRUCTURE_READY` | waits up to `engine.startup-wait` for the engine to be ready, and fails the start when it is not; logs the engine's version and commit. The client is there before, with the beans. An application may deploy at `INFRASTRUCTURE_READY` (decision 48 in [DECISIONS.md](../../DECISIONS.md)). |
 | `SUBSCRIPTION_REGISTRATION` | the application registers its subscriptions; nothing is delivered yet |
-| `RUNNING` | opens the stream and subscribes each job type; schedules the first look |
-| `STOPPING` | cancels the looks; unsubscribes every type; waits up to `service-tasks.shutdown-grace` for running handlers, whose locks are still extended; then stops the lock keeper and closes the stream. The engine drops the locks at once and hands the open jobs to another client (D30). |
+| `RUNNING` | opens the stream and subscribes each job type; looks for user tasks at once, and again and again |
+| `STOPPING` | cancels the looks; unsubscribes every type; waits up to `service-tasks.shutdown-grace`, all together, for running handlers and commands under way, whose locks are still extended, and for the look that runs; then stops the lock keeper and closes the stream. The engine drops the locks at once and hands the open jobs to another client (D30). |
+| after it, when the beans end | waits five seconds for the commands of a web server that was still serving, and closes the client (decision 47 in [DECISIONS.md](../../DECISIONS.md)) |
 
 A subscription added after `RUNNING` is sent on the open stream at once.
 
@@ -271,7 +277,8 @@ A subscription added after `RUNNING` is sent on the open stream at once.
 | timer of the delivery | begins the rounds of the lock keeper and collects the changes of the caps; it never waits itself | 1 |
 | lock keeper | a read of the job and an extension | one virtual thread per job and round |
 | failures, hand-backs and terminations of the delivery | the calls that need no handler thread, and the termination handler where the stream or the keeper ended a task | one virtual thread each |
-| user-task scheduler | one look at a time, with the handlers of user tasks (D17); a look that overruns skips the next | 1 |
+| user-task scheduler | one look at a time, with the handlers of user tasks (D17); the time between two looks counts from the end of the first | 1 |
+| keep-alive | nothing. It is the one thread that is no daemon, and lives from `RUNNING` to `STOPPING` while the adapter delivers something (D30) | 1 |
 
 The delivery owns the handler pool and the timer, and ends both. The handler pool, the command executor and the lock keeper are separate because a handler may wait for its own completion (D39).
 
@@ -313,14 +320,14 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 
 | Property | Default | Meaning |
 |---|---|---|
-| `enabled` | must be set | turns the adapter on |
+| `enabled` | `false` | turns the adapter on; without it there is no bean of the adapter |
 | `engine.rest-address` | `http://localhost:8080` | base address of the REST API, without `/v1` |
 | `engine.grpc-address` | `localhost:9090` | address of the stream |
 | `engine.grpc-plaintext` | `true` | `false` for TLS at a proxy |
-| `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique |
-| `engine.request-timeout` | `PT10S` | per REST call |
+| `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique. A random one is made at every start. |
+| `engine.request-timeout` | `PT10S` | per REST call, the question of the health indicator included |
 | `engine.command-retry-time` | `PT30S` | how long a call that is safe to repeat is repeated (D7) |
-| `engine.startup-wait` | `PT1M` | how long the adapter waits for the engine at `INFRASTRUCTURE_READY` |
+| `engine.startup-wait` | `PT1M` | how long the start waits for the engine to be ready. Then it fails. The last question may take `engine.request-timeout` more. `PT0S` asks once (decision 48 in [DECISIONS.md](../../DECISIONS.md)). |
 | `engine.headers.*` | none | fixed headers on every call, for a proxy that authenticates. Their values are taken out of every text the client quotes. |
 | `service-tasks.delivery-strategy` | required | `SUBSCRIPTION` or `CUSTOM` |
 | `service-tasks.max-active-jobs` | `32` | per job type: how many jobs may run or wait for a thread. Tasks that are open after their handler returned come on top (D42). |
@@ -329,18 +336,22 @@ Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer
 | `service-tasks.max-lock-time` | `PT1H` | how long the adapter keeps extending a lock for an open task |
 | `service-tasks.retry-timeout-in-seconds` | none | backoff of a failure whose command names none; without it the model's `retryBackoff` decides (D15) |
 | `service-tasks.unmatched-max-backoff` | `PT1M` | the longest pause of a job that matches no subscription (D10) |
-| `service-tasks.shutdown-grace` | `PT20S` | how long `STOPPING` waits for running handlers (D30) |
+| `service-tasks.shutdown-grace` | `PT20S` | how long `STOPPING` waits for running handlers of both kinds and for commands about service tasks that are under way. The end can take seven seconds more, and a web server ends only after that (D30). |
 | `user-tasks.delivery-strategy` | required | `SCHEDULED` polls; `CUSTOM` creates no delivery and leaves it to the application; `DISABLED` does not poll and refuses subscriptions for user tasks (D17) |
-| `user-tasks.schedule-delivery-fixed-rate-in-seconds` | `5` | time between looks |
+| `user-tasks.schedule-delivery-fixed-rate-in-seconds` | `5` | time between two looks, from the end of one to the beginning of the next |
 | `user-tasks.job-types` | `user-task-type` | the job types that are user tasks |
 | `correlation.retry-window` | `PT0S` | how long a `404` on a correlation is repeated. A `404` can follow a message that was taken (G25); a repeat then sends a second one, which can start an instance, or leave one more failed instance each time (D25). |
 
 Names follow `C8AdapterProperties` where a counterpart exists, and so do defaults, except
 `service-tasks.retry-timeout-in-seconds` (5 there).
 
+A value that is missing or cannot work stops the start and is reported with the full name of its property (decision 30 in [DECISIONS.md](../../DECISIONS.md)). A duration is written as `20s` or
+`PT20S`; Spring Boot takes a bare number for milliseconds.
+
 Each property can be set as an environment variable by Spring Boot's rule: dots become underscores, dashes are
 dropped, upper case. `user-tasks.delivery-strategy` is
-`DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`.
+`DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`. The name of a header loses its case and its dashes on that way, so `X-Api-Key` arrives as `xapikey`: write the names
+into a file, and their values as `${API_KEY}`.
 
 ## 8. Tests
 

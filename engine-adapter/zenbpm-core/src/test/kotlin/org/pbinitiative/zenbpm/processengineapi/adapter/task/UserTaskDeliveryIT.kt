@@ -17,7 +17,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime

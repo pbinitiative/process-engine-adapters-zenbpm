@@ -30,7 +30,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
 import org.pbinitiative.zenbpm.processengineapi.adapter.failure
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.userTask
 import org.pbinitiative.zenbpm.processengineapi.adapter.within

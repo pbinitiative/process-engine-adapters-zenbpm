@@ -19,8 +19,25 @@ class OpenDeliveries {
 
   private val deliveries = ConcurrentHashMap<Long, OpenDelivery>()
 
+  /** The calls to the engine that only count while it holds the locks of these deliveries, so the stream must not end before them. */
+  internal val calls = WorkUnderWay()
+
   /** The delivery of a task that has not ended, or `null`. */
   internal operator fun get(jobKey: Long): OpenDelivery? = deliveries[jobKey]?.takeIf { it.isOpen }
+
+  /** The application sends a command for a task. [commandEnded] has to follow, whatever becomes of it. `null` when the task is not held here. */
+  internal fun commandBegins(jobKey: Long): OpenDelivery? = get(jobKey)?.also {
+    calls.begins()
+    it.commandBegins()
+  }
+
+  /** The command was answered, or never ran. When the engine handed the job out anew meanwhile, the delivery ends here at the latest. */
+  internal fun commandEnded(delivery: OpenDelivery) = try {
+    delivery.commandEnded()?.let(::conclude) ?: Unit
+  } finally {
+    // Only now: a failure that waited for the command has begun by then.
+    calls.ends()
+  }
 
   /** The delivery a job belongs to, and whether it was there already. */
   internal class Received(val delivery: OpenDelivery, val adopted: Boolean)

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
@@ -27,7 +28,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.CLIENT_ID
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.gone
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.instanceRef
@@ -617,6 +618,57 @@ internal class SubscribingServiceTaskDeliveryTest {
 
     assertThat(underTest.told.last()).isEqualTo("close")
     assertThat(log).contains("PROCESS-ENGINE-ZENBPM-105: 1 handlers")
+  }
+
+  /** The engine gives up every lock with the stream, and the job would go to somebody else while the call that ends it is on its way. */
+  @ParameterizedTest
+  @ValueSource(strings = ["completion", "failure", "exception", "hand-back"])
+  fun `the end waits for a call that is under way when the handler has returned`(what: String) {
+    val calling = CountDownLatch(1)
+    val answer = { calling.countDown().also { release.await() } }
+    doAnswer { answer() }.whenever(underTest.client).completeJob(any(), any())
+    doAnswer { answer() }.whenever(underTest.client).failJob(any(), any())
+    underTest.start().subscribe(
+      Tasks {
+        when (what) {
+          "completion" -> underTest.completion.completeTask(CompleteTaskCmd(it.taskId))
+          "failure" -> underTest.completion.failTask(FailTaskCmd(it.taskId, "no", null))
+          else -> error("no")
+        }
+      },
+      restrictions = if (what == "hand-back") mapOf(CommonRestrictions.BUSINESS_KEY to "other") else emptyMap(),
+    )
+    underTest.push(job(1))
+    calling.await()
+
+    val closing = thread { underTest.delivery.close() }
+    closing.join(500)
+    assertThat(closing.isAlive).isTrue()
+    assertThat(underTest.told).doesNotContain("close")
+    release.countDown()
+    closing.join(TimeUnit.SECONDS.toMillis(10))
+
+    assertThat(underTest.told.last()).isEqualTo("close")
+  }
+
+  @Test
+  fun `the end waits for handlers and calls within one grace`() {
+    configured(shutdownGrace = Duration.ofSeconds(2)).start()
+    doAnswer { release.await() }.whenever(underTest.client).completeJob(any(), any())
+    val tasks = Tasks {
+      underTest.completion.completeTask(CompleteTaskCmd(it.taskId))
+      Thread.sleep(1500)
+    }
+    underTest.subscribe(tasks)
+    underTest.push(job(1))
+    tasks.await()
+    val begun = System.nanoTime()
+
+    val log = logged { underTest.delivery.close() }
+
+    assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3))
+    assertThat(underTest.told.last()).isEqualTo("close")
+    assertThat(log).contains("PROCESS-ENGINE-ZENBPM-152: 1 commands").doesNotContain("PROCESS-ENGINE-ZENBPM-105")
   }
 
   @Test

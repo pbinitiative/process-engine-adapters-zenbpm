@@ -56,11 +56,13 @@ which, and the proto has one line more than the engine's, `option java_package`.
 ### 6. Each adapter release is tested against one engine release, pinned by image digest
 
 The root POM names the engine in `zenbpm.commit`, `zenbpm.image` and `zenbpm.version`. A released adapter states the
-engine release it was tested with and promises nothing for newer ones. *Planned with the startup check: the adapter
-reads `GET /system/status`, logs the engine's commit, and warns when it is not the tested one.* What identifies an engine
-is the commit and not the version, because an engine built from a branch reports the version of the last release.
-`git.commitId` holds the first 12 characters of the commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the
-pin that way.
+engine release it was tested with and promises nothing for newer ones. When an application starts, the adapter
+reads `GET /system/status`, logs the engine's version and commit, and warns when the commit is not the tested one. The build writes the
+tested commit into the jar of the client. An engine that does not say which one it is gets a warning as well; nothing of this keeps an application from starting.
+
+What identifies an engine is the commit and not the version, because an engine built from a branch reports the version of the last release.
+`git.commitId` holds the first 12 characters of the commit, so the beginnings are compared. Fewer than seven characters prove nothing and count as
+another commit. `ZenBpmEngineContainerIT` holds the engine the tests meet to the pin that way, and `ZenBpmEngineWaitTest` and `ZenBpmEngineWaitIT` hold the warning.
 
 The pin should move together with the VanillaBP adapter's pin, so that one engine release is known to carry both. Nothing
 enforces that: each adapter has its own client and pins its own version.
@@ -210,8 +212,24 @@ names is on the engine's clock.
 
 ### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
 
-Payloads are written and read with the application's `ObjectMapper` when one is present. *That part is planned with the starter;
-the client offers the place to plug it in, `VariablesConverter` (decision 44).* Without one, a plain Jackson mapper is used.
+Payloads are written and read with the application's mapper when it has one, through a `VariablesConverter` (decision 44). In Spring Boot the first of these counts:
+
+1. a `VariablesConverter` bean;
+2. the one `JsonMapper` bean of Jackson 3, which Spring Boot 4 gives an application, with everything `spring.jackson.*` sets;
+3. the one `ObjectMapper` bean of Jackson 2;
+4. a plain mapper of Jackson 2, the client's own. It is also taken when there are several mappers and none is primary.
+
+The converter for Jackson 3 is `Jackson3VariablesConverter` in the starter, and Jackson 3 is an optional dependency there. Both converters pass the same tests. **What an application gets still depends on its Jackson,** because the adapter changes no
+setting of a mapper:
+
+| | Jackson 3 by itself | Jackson 2 by itself |
+|---|---|---|
+| a `LocalDate` or `Instant` | written as an ISO text | refused with an `IllegalArgumentException`, until the mapper has the module for `java.time` |
+| an enum with a `toString` of its own | written with `toString` | written with its name |
+| a text of a variable that is read | up to the limit of Jackson, 100 million characters since 3.1 | up to 20 million characters; any length with the client's own mapper |
+
+*The order and the second converter were decided by the pipeline on 2026-12-30 in the owners' place.* `ZenBpmAutoConfigurationTest` and `VariablesConvertersTest` hold this.
+
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded (gap 21); the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
 
@@ -251,7 +269,8 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 
 The answers are read through annotated constructors and without `jackson-module-kotlin`, which would bring `kotlin-reflect` into every
 application. A field the contract promises and an answer lacks makes the answer unreadable, and an enum value the adapter does not
-know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`).
+know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`). The starter does bring `kotlin-reflect`, because Spring needs it to
+use the default values of a Kotlin class, and nothing else in a Java application has it. The client and the core stay without.
 
 **Versions.** Jackson, gRPC and protobuf are compiled against in the versions the starter's Spring Boot manages, `2.21.4`, `1.80.0` and
 `4.34.2`, and not in newer ones. An application's platform decides which versions it gets; Quarkus has newer ones. Protobuf refuses to
@@ -276,7 +295,7 @@ completions queued behind them, and the lock extensions would wait there too. No
 parameter, and whoever creates it ends it; the adapter keeps none of its own, since that would be static state. What an application adds to
 a future, as with `thenApply`, may run on the thread that completed it, so on this executor, and may wait for a second command. On a bounded pool such
 callbacks could hold every thread. One virtual thread per command (`Executors.newVirtualThreadPerTaskExecutor()`) has no such limit, and
-is what the starter is planned to pass in. `EngineCommandsTest` holds it ("a callback may wait for a command of its own").
+is what the starter passes in (decision 47). `EngineCommandsTest` holds it ("a callback may wait for a command of its own").
 
 A command blocks its thread while it waits for the engine and in the pauses of a repetition. On a virtual thread that costs nothing: tried on
 JDK 21 with 14 processors, 1000 calls that each took a second ended together after 1.2 seconds, and neither the JDK's HTTP client nor the pauses
@@ -319,6 +338,26 @@ does not end it: a call that was sent cannot be taken back, and its repetitions 
 each attempt is a new message, so it ends when the future is done (decision 25).
 
 `EngineCommandsTest` holds this section.
+
+### 47. The starter adds the adapter's beans to an application and changes nothing else in it
+
+*Decided by the pipeline on 2026-12-30 in the owners' place.*
+
+**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
+`zenbpm-user-task-modification`. The subscription API is `zenbpm-task-subscription-api`; there it is called `c8-task-completion-api`, which looks like a slip.
+
+**Every bean gives way to one of the same type.** So a second adapter in the application would take the place of this one's APIs, whatever its names. Two of them do not work anyway: the lifecycle asks for the one `TaskSubscriptionApi`.
+
+**No bean has a general type.** Spring Boot leaves out its `applicationTaskExecutor` when it finds an `Executor`, and a `JsonMapper` or `TaskScheduler` of the adapter would serve the application as well. So the executor of the commands is inside `ZenBpmEngineConnection`, and the
+types of all beans are the adapter's or the API's.
+
+**Observers and listeners.** Every `TaskExecutionObserver` bean is told of what happens to tasks, in the order of `@Order`. The completion APIs are made with them, so an observer that wants to complete tasks has to ask for the API later, with an `ObjectProvider` or `@Lazy`; without
+that Spring reports the circle and does not start. Every `TaskSubscriptionListener` bean hears of the subscriptions, so a delivery of the application's own under `CUSTOM` needs nothing else.
+
+**The commands end with the context.** The lifecycle stops before the web server, and requests that are still served then send commands. So the executor and the client end with their beans, in this order: no further command is taken, the ones under way have five seconds, the rest are
+interrupted, and then the client is closed. A correlation with an open window (decision 25), or a command that is repeated because the engine is away, would hold the end for much longer.
+
+`ZenBpmAutoConfigurationTest`, `ZenBpmEngineConnectionTest` and `TaskObserversIT` hold this.
 
 ## Deployment and start
 
@@ -491,7 +530,7 @@ incident (both tried on 2026-12-30).
 adapter does not know completes the future as well, without a word about it: something happened, and a repetition would do it again.
 
 **The adapter keeps no message for later,** and the engine does not either (gap 6). `messageId` and `messageTTL` are refused. An application that may be faster than its
-process can set `correlation.retry-window` (*planned with the starter; today it is the constructor parameter `retryWindow`*): a `404` is then published again, after
+process can set `correlation.retry-window` (the parameter `retryWindow` of `CorrelationApiImpl`): a `404` is then published again, after
 pauses that double from 50 milliseconds to a second, and for the last time when the window closes. It is off unless somebody sets it, because **each repetition is one
 message more, and the `404` before it may have had an effect:**
 
@@ -509,7 +548,7 @@ without an outcome, and the times of the window.
 ### 26. The signal API exists and refuses every call
 
 ZenBPM has no signals and does not plan them (gap 1; answer to question 7 of 2026-12-14), so the refusal is the lasting behaviour. `SignalApiImpl` exists all the same,
-because applications and the testing runtime inject a `SignalApi`; the starter is to register it (*planned*). Emulating signals with messages was considered and dropped:
+because applications and the testing runtime inject a `SignalApi`; the starter registers it. Emulating signals with messages was considered and dropped:
 a signal reaches every waiting instance and needs no key, and a message reaches one.
 
 `sendSignal` returns a future that has failed with `UnsupportedOperationException`. The text names the signal and says that ZenBPM has none. **That is the one refusal
@@ -720,13 +759,40 @@ process, because the model decides what a task gets.
 `ServiceTaskDeliveryIT` holds this ("a handler receives a task with the whole payload, with a named part of it, and with none"; "a task of a multi-instance element has its item and the mapped
 input, and no other variable of the process").
 
-### 30. The delivery stops in an order that keeps what still runs alive
+### 30. Spring Boot is the first runtime; delivery starts at `RUNNING` and stops at `STOPPING`, in an order that keeps what still runs alive
 
-*Planned with the starter: Spring Boot is the first runtime, and its lifecycle starts and stops the delivery. This is what there is to stop.*
+Client and core know nothing of Spring, so that Quarkus can follow. In Spring Boot the process application lifecycle of the Process Engine API starts and stops the deliveries, through `ZenBpmDeliveryLifecycle`.
 
-The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
-`SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits up to `shutdownGrace` for the handlers that run, and closes the stream last. A handler
-that is running can still complete its task.
+**The starter does nothing until it is asked to.** Without `dev.bpm-crafters.process-api.adapter.zenbpm.enabled` there is no bean of the adapter. The prefix is the one of the other adapters, so an
+application changes one word when it changes the engine (answer to question 12). The two delivery strategies are required, as in the Camunda 8 adapter, and have no default: whether somebody delivers tasks is for the application to say.
+
+A value that is missing or cannot work stops the start with the full name of its property and what is wrong with it, and without a stack trace. The checks stay in the client and the core, and the starter asks them about one property at a time, which is how it knows the name.
+The metadata an IDE reads is written by hand: Spring Boot's processor does not see the default values of Kotlin and writes `0` in their place. `ZenBpmAdapterPropertiesTest` holds all of this, and compares the metadata with the class.
+
+**Nothing is delivered before `RUNNING`,** however the application subscribes: in a listener for `TaskSubscriptionRegistrationEvent`, in a participant of the lifecycle, or before the lifecycle begins. The first look for user tasks comes at once then, and not after the first interval as in the Camunda 8
+adapter, because an application that starts again has tasks that wait. The next one follows `user-tasks.schedule-delivery-fixed-rate-in-seconds` after the end of the one before, so that a handler that took long is not followed by all the looks it held up. A look that throws is logged, and the next one comes all
+the same.
+
+**The stop at `STOPPING`.** The engine drops the locks of a client the moment its stream ends and hands the jobs to another client at once. An unsubscription alone keeps them. So
+`SubscribingServiceTaskDelivery.close()` first unsubscribes every type, then waits for the handlers that run and for the commands that are under way, and closes the stream last. A handler
+that is running can still complete its task. It need not wait for the answer: without the second wait, a task whose completion was on its way went to another application instance (tried on 2026-12-30, `ServiceTaskDeliveryIT`). The adapter's own calls count as well, a failure after a handler threw and a hand-back.
+
+**All waits share one time, `service-tasks.shutdown-grace`,** the one for a look at the user tasks included. What still runs then goes on without its lock. With the five seconds the commands have when the context closes (decision 47), one second at the most to interrupt them, and one second at the most for the connection
+of the stream, the adapter holds the end of an application for the grace and about seven seconds, so with the default for less than the 30 seconds Kubernetes gives a pod.
+
+**The time of a web server comes on top.** The lifecycle stops before the web server, whose graceful end begins only when the deliveries have ended, takes requests until then, and has `spring.lifecycle.timeout-per-shutdown-phase`, 30 seconds, for itself. So an application with long requests lowers one of the
+two times or raises the one after which it is killed. The adapter cannot shorten this: which of the two matters more is for the application to say.
+
+**It may come without a start, or not at all.** After a start that failed, version 2026.11.2 of the lifecycle, which the starter brings, sends nothing: Spring only closes the beans, and they end everything themselves. The version after it sends `STOPPING` alone. Both work
+(`DeliveryLifecycleIT`, "a start that fails before RUNNING leaves nothing behind", and `ZenBpmDeliveryLifecycleTest`, "a stop can come without a start, and a start after it delivers nothing"). An application should not rely on `STOPPING` for what has to happen after a failed start.
+
+**A delivery of user tasks of the application's own** (a `RefreshableDelivery` bean) that is `AutoCloseable` is closed at `STOPPING`, because that tells a look that runs to call no further handler, and by Spring once more when the context closes. Its second `close()` must do nothing.
+
+**The adapter keeps an application alive while it delivers something to it,** with one thread that is no daemon, from `RUNNING` to `STOPPING`. All its other threads are daemons, and a worker without a web server would end right after its start. The Camunda 8 client has such threads as well. With `CUSTOM` for service tasks
+and `CUSTOM` or `DISABLED` for user tasks, whoever delivers has to see to that; `spring.main.keep-alive=true` does it.
+
+**A context that was paused delivers nothing any more.** The lifecycle has no way back from `STOPPED`. Spring's tests pause a context they keep for later, when a test class with another one comes, and start it again. An application whose tests need the deliveries then sets `spring.test.context.cache.pause=never` in
+`spring.properties` or as a system property; the other values are `on_context_switch`, which is the default, and `always`.
 
 A job that waits for a thread is not started, and neither is one whose variables were still being read. A handler that throws after the stop began does not fail its task: the shutdown is the cause, and with one attempt it would be an
 incident. The tasks that are open then are forgotten without a call of their termination handler, and the engine gives them to another instance of the application.
@@ -735,8 +801,44 @@ delivery: a failure without that name would spend a retry of whoever has the tas
 
 An unsubscription has the same effect on what was not started: a job whose handler was not called yet goes back.
 
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the wait for commands, the one grace, the time between two looks, and the thread that keeps the application alive.
+Until then this entry had the core only, and its stop waited for handlers and not for commands. The rest of what it said still holds.*
+
 `SubscribingServiceTaskDeliveryTest`, `JobLockKeeperTest`, `ServiceTaskDeliveryIT` ("a task that was open when the application stopped goes to the next one at once") and `ServiceTaskLockIT` ("an
-unsubscription alone keeps the lock of an open task") hold this.
+unsubscription alone keeps the lock of an open task") hold this for the core. In the starter `DeliveryLifecycleIT`, `DeliveryStopIT`, `KeepAliveIT`, `ZenBpmDeliveryLifecycleTest` and `ScheduledUserTaskDeliveryTest` do.
+
+### 48. An application starts when its engine is ready, or not at all, and its health is that of the engine's REST API
+
+*Decided by the pipeline on 2026-12-30 in the owners' place. The plan named the wait and the health indicator, and said neither what happens when the time is over nor what counts as healthy.*
+
+**The start waits for the engine** for up to `engine.startup-wait`, by asking `GET /system/health/ready` every two seconds. When a cluster or a compose file starts, engine and application come up together, and without the wait the first deployment or start of the application would fail. It waits with every delivery
+strategy, since an application may send commands without having tasks. A line in the log says when the wait begins, and one every ten seconds what the last answer was, so that it does not look like a hang.
+
+The time limits when the last question begins, and not how long its answer takes. So a start that fails can take `engine.request-timeout` longer than `engine.startup-wait`, and an engine that is ready with this last answer is taken.
+
+**When the time is over, the start fails,** with the address, the last answer and the properties to look at as the last lines of the log. An application that ran on would look healthy to whoever started it, and could do nothing. An answer that no repetition changes ends the wait at once, for example a `404` from something that is
+no ZenBPM. `PT0S` asks once. An application that has to start without an engine, in a test for example, leaves the adapter switched off.
+There is no API then, and whoever injects one brings a replacement.
+
+**Spring Boot's own `liveness` is down during the wait,** and so is `readiness`: the lifecycle begins with `ApplicationStartedEvent`, when the web server runs already and just before Spring Boot calls the application live. A liveness probe with the usual numbers restarts a pod after
+half a minute, before the wait is over and its message is written. So an application in Kubernetes has a startup probe that allows for more than `engine.startup-wait`.
+
+**It comes right before the phase `INFRASTRUCTURE_READY`,** at the number below it. Participants of one phase run in the order they were registered in, and the beans of an application register before those of an auto-configuration. An application that deploys its processes at
+`INFRASTRUCTURE_READY` would do so before the wait.
+
+**An application that is closed while it waits** gives the wait up. Spring does not stop a lifecycle that is still starting, it only closes the beans, and the start would go on asking until its time is over. It ends as well when the engine
+says just then that it is ready, so that the start does not go on in a context that is closing.
+
+**The health contributor `zenbpm`** is there when the application has Spring Boot's health, which comes with the actuator. It is up when the engine answers that it is ready. That something answers is not enough: an engine without a leader answers `503` and takes no call; its reasons are among the details. One question is one
+request, which takes `engine.request-timeout` at most. Whoever asks for the health with less patience than these ten seconds shortens it.
+
+**The job stream changes nothing in the health.** Its state is a detail, and so is the phase of the lifecycle. The stream opens again by itself, all instances of an application lose it together, and with a health that is down they would all be taken out of service, although the calls over REST work.
+The two details also say why nothing arrives after a stop or in a paused context (decision 30).
+
+Spring Boot does not make a contributor part of its groups `readiness` and `liveness`, and the adapter does not change that. An application that should get no requests without its engine adds `zenbpm` to `management.endpoint.health.group.readiness.include`. In `liveness` it does harm: a restart of the application brings no engine back.
+`management.health.zenbpm.enabled=false` switches it off.
+
+`ZenBpmEngineWaitTest` and `StartupCheckIT` hold the wait, `ZenBpmHealthIndicatorTest` and `ZenBpmHealthIT` the health, and `WithoutOptionalJarsIT` that an application without Spring Boot's health starts.
 
 ### 40. A delivery is identified by its token, and a repeat for the same application instance is adopted
 
@@ -811,7 +913,7 @@ instance can collect many open tasks. The engine lowers a cap above its own maxi
 ### 17. User tasks are delivered by polling the job list, and the stream never subscribes a user-task type
 
 The engine tells nobody of a user task (gap 9), so `PullUserTaskDelivery.refresh()` looks for them: it lists the active jobs of each configured user-task job type, keeps those with the element type
-`USER_TASK` and no listener event type, and compares them with what it delivered before. The core has no clock: whoever sets the adapter up calls `refresh()` at a fixed rate (strategy `SCHEDULED`; *planned with the starter*).
+`USER_TASK` and no listener event type, and compares them with what it delivered before. The core has no clock: whoever sets the adapter up calls `refresh()` again and again. In the starter that is `ScheduledUserTaskDelivery` (strategy `SCHEDULED`, decision 30).
 
 | What a look finds | What the adapter does |
 |---|---|
@@ -862,12 +964,13 @@ handler makes itself. `close()` ends the delivery: no further handler is called,
 - What a command learns of a task is remembered only while looks come by, which forget it again. Under the strategies `CUSTOM` and `DISABLED`, and after `close()`, a command remembers nothing. Under `CUSTOM` the termination handler is called for a task that the application's own delivery registered
   with `SubscriptionRepository.activateSubscriptionForTask`, with nothing but the task id and the reason, as the Camunda 8 adapter does.
 
-**The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. `DISABLED` is for an application without user tasks: nothing polls, and a
+**The strategy** is `SCHEDULED`, `CUSTOM` or `DISABLED`. `CUSTOM` creates no delivery, as in the Camunda 8 adapter; a subscription is still accepted, because a delivery of the application's own may serve it. Unlike there, the starter has the APIs to complete and to change
+user tasks with every strategy: they need no delivery, service tasks have theirs with `CUSTOM` as well, and an application that asks for one would not start without it. `DISABLED` is for an application without user tasks: nothing polls, and a
 subscription for a user task is refused with `UnsupportedOperationException`, whose message names the property, so that nothing waits for tasks that never come. Completing and changing a user task by its id are not affected.
 
 The stream is not used: a subscription would hold a lock for as long as a person takes, and it would not report a cancelled task. Execution listeners do not help: a `start` listener runs before the task's job exists, and none runs on cancellation.
 
-*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
+*Decided by the pipeline on 2026-12-30 in the owners' place, where the draft says less or something else: the completion with `CUSTOM`, one subscription at a time and compared by identity (the draft remembers a delivery "for each task and subscription"), the pages before the handlers, the pauses in
 looks, what is owed after a failure, that a missing job has to be missing twice, that a failed task can come back, the smaller pages, who is told of an end after an unsubscription or by which of several commands, and the exception for a handler that runs.*
 
 `PullUserTaskDeliveryTest`, `ZenBpmUserTaskCompletionApiImplTest`, `UserTaskDeliveryIT`, `UserTaskTerminationIT`, `ZenBpmTaskSubscriptionApiImplTest` and, with the `UserTaskSupport` of the API as the handler, `UserTaskProcessIT` hold this.

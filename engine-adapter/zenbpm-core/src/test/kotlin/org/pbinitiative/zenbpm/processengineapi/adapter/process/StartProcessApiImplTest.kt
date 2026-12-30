@@ -40,7 +40,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
-import org.pbinitiative.zenbpm.processengineapi.adapter.logged
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.time.Duration
 import java.time.Instant
 

@@ -27,6 +27,9 @@ requests of the example, and sees a process run to its end.
 - The scenario tests pass against the engine container.
 - The diff between the two `java-common-fixture` copies is explained in the README: the signal step, and nothing else that is not listed.
 
+**Note from E07, 2026-12-30.** The smallest `application.yml` stands in the README. The application waits for its engine for a minute, so a compose file may start both at once, and it deploys at `INFRASTRUCTURE_READY` or later (decision 48). Without a web server it stays alive while tasks are delivered to it. The names of the
+API beans are those of the Camunda 8 starter with `zenbpm-` for `c8-`, except `zenbpm-task-subscription-api` (decision 47).
+
 ### S10.1.2 Compose file and requests
 
 - [ ] **Depends on:** S10.1.1.
@@ -55,3 +58,5 @@ requests of the example, and sees a process run to its end.
 - The annotated worker receives and completes a task, with its result as a process variable.
 - A worker that throws a `BpmnErrorOccurred` ends the task with a BPMN error.
 - Twice as many waiting tasks as handler threads all complete. The worker waits for its own completion inside the handler (D39).
+
+**Note from E07, 2026-12-30.** `process-engine-worker` 0.9.1-SNAPSHOT is built with Spring Boot 3.5.16, and the starter with 4.1.0. Whether its auto-configuration works on Spring Boot 4 was not tried: try it before anything else of this story.

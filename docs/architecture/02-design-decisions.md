@@ -535,11 +535,15 @@ not started. An unsubscription alone keeps the locks (`unsubscribeClient` in
 
 A Quarkus extension comes later (epic 13) and must not be made harder: core and client use no Spring type.
 
+*Entered in [DECISIONS.md](../../DECISIONS.md) on 2026-12-30, where the stop also waits for commands under way. Decisions 47 and 48 there are new: what the starter adds to an application, and the wait for the engine with the health.*
+
 ### 31. Variables are JSON through Jackson, and the engine's number handling is documented, not hidden
 
 Payloads are written and read with the application's `ObjectMapper` when one is present. The engine keeps numbers
 as 64-bit floats (G21); the adapter does not wrap large integers in strings on its own, because the model's
 expressions would then see strings.
+
+*Entered in [DECISIONS.md](../../DECISIONS.md). With the starter the application's mapper is the `JsonMapper` of Jackson 3 first, and the `ObjectMapper` of Jackson 2 after it.*
 
 ### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
 

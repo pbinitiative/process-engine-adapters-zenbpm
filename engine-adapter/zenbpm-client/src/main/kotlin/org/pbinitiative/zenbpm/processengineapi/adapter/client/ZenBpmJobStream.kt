@@ -130,7 +130,7 @@ class ZenBpmJobStream internal constructor(
     }
   }
 
-  /** Ends the stream. The engine gives up the locks of its jobs and delivers those that are open to another client. */
+  /** Ends the stream. The engine gives up the locks of its jobs and delivers those that are open to another client. This waits for the connection for a second at most. */
   override fun close() {
     synchronized(lock) {
       if (closed) return
@@ -141,7 +141,7 @@ class ZenBpmJobStream internal constructor(
     // cancels the call as well
     channel.shutdownNow()
     try {
-      channel.awaitTermination(5, TimeUnit.SECONDS)
+      channel.awaitTermination(1, TimeUnit.SECONDS)
     } catch (e: InterruptedException) {
       Thread.currentThread().interrupt()
     }

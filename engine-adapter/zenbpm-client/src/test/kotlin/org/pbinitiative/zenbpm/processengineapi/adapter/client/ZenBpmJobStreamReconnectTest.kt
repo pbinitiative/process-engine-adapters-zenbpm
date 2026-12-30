@@ -12,8 +12,7 @@ import org.junit.jupiter.api.Timeout
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.LocalJobStreamEngine.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.LocalJobStreamEngine.OpenCall
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobStreamState
-import java.io.ByteArrayOutputStream
-import java.io.PrintStream
+import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.time.Duration
@@ -297,19 +296,6 @@ internal class ZenBpmJobStreamReconnectTest {
   }
 
   private fun threads() = Thread.getAllStackTraces().keys.filter { it.name == "zenbpm-job-stream" && it.isAlive }
-
-  /** What was logged meanwhile. The logger of the tests writes to the standard error stream. */
-  private fun logged(block: () -> Unit): String {
-    val before = System.err
-    val captured = ByteArrayOutputStream()
-    System.setErr(PrintStream(captured, true))
-    try {
-      block()
-    } finally {
-      System.setErr(before)
-    }
-    return captured.toString().also(before::print)
-  }
 
   private fun stream(engine: LocalJobStreamEngine, backoff: Backoff = ShortPauses(), headers: Map<String, String> = emptyMap()) =
     ZenBpmJobStream(ZenBpmClientConfiguration("http://localhost:1", engine.address, "client", headers = headers), JacksonVariablesConverter(), backoff)
