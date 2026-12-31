@@ -73,6 +73,24 @@ internal class ServiceTaskFailureIT {
   }
 
   @Test
+  fun `an error whose work outlasts the delivery does not end the next one`() = application {
+    val (instance, tasks) = shipping()
+    val task = tasks.await().taskId
+
+    val future = completion.completeTaskByError(CompleteTaskByErrorCmd(task, "mapped", null, PayloadSupplier {
+      engine.client.failJob(task.toLong(), JobFailure("somebody else", retries = 3, clientId = clientId))
+      tasks.await(2)
+      mapOf("missing" to 2)
+    }))
+
+    assertThatThrownBy { future.get() }.cause().isInstanceOf(ZenBpmException.Gone::class.java).hasMessageContaining("another delivery of it is the current one")
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.DELETE)
+    assertThat(engine.client.job(task.toLong())?.state).isEqualTo(JobState.ACTIVE)
+    completion.completeTask(CompleteTaskCmd(task)).get()
+    assertThat(elements(instance)).contains("shipped").doesNotContain("out-of-stock")
+  }
+
+  @Test
   fun `an error nothing catches is accepted and becomes an incident`() = application {
     val (instance, tasks) = shipping()
     val task = tasks.await().taskId

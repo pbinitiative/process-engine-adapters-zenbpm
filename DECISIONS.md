@@ -376,11 +376,13 @@ on the thread of the command the exception ended in a future nobody looked at: t
 
 - The supplier is asked once, also when the call to the engine is repeated.
 - It runs before the command begins for the task. Behind that, one that throws would leave a command that never ends, and a handler's own failure would wait for it.
+- **The command belongs to the delivery that was open when the call was made** (decision 40), however long the supplier works. When the job was delivered anew meanwhile, an error is sent in the name of the old delivery, and the engine refuses it. Otherwise it would end the next attempt with what came of the last
+  one. A completion names no delivery, and the engine takes it from anybody (decision 40).
 - The map it returns is copied, so a caller may change its own afterwards. The values in it are not copied.
 - **What happens later still fails the future only,** a value that cannot be written as JSON and a refusal of the engine included. A handler that does not look at the future does not learn of them.
 - The other commands ask on the thread of the command, as 41 says. In the Camunda 8 adapter a start and a correlation do so too.
 
-`ZenBpmServiceTaskCompletionApiImplTest`, `ZenBpmUserTaskCompletionApiImplTest` and `ServiceTaskFailureIT` ("a handler that works in the payload supplier can end the task by what that throws") hold this.
+`ZenBpmServiceTaskCompletionApiImplTest`, `ZenBpmUserTaskCompletionApiImplTest` and `ServiceTaskFailureIT` ("a handler that works in the payload supplier can end the task by what that throws"; "an error whose work outlasts the delivery does not end the next one") hold this.
 
 ### 47. The starter adds the adapter's beans to an application and changes nothing else in it
 

@@ -220,6 +220,29 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     assertThat(underTest.openDeliveries.calls.awaitNone(Duration.ZERO)).isZero()
   }
 
+  /** The work in the supplier belongs to the delivery it began with. The engine refuses its error by the token, as it does for a handler that is late. */
+  @Test
+  fun `an error whose supplier outlasts the delivery is sent in the name of that one, and leaves the next one alone`() {
+    whenever(client.failJob(any(), any())).doAnswer {
+      underTest.failures += it.getArgument<Long>(0) to it.getArgument<JobFailure>(1)
+      throw gone()
+    }
+    whenever(client.job(1)).doReturn(jobRef(1))
+    val tasks = delivered()
+
+    val future = api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null, PayloadSupplier {
+      underTest.push(job(1, attempt = 2, token = 2))
+      tasks.await(2)
+      mapOf("attempt" to 1)
+    }))
+
+    assertThat(future.failure()).isInstanceOf(ZenBpmException.Gone::class.java).hasMessageContaining("another delivery of it is the current one")
+    assertThat(underTest.failures.single().second.deliveryToken).isEqualTo(1)
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.DELETE)
+    assertThat(underTest.openDeliveries[1]?.token).isEqualTo(2)
+    assertThat(underTest.openDeliveries.calls.awaitNone(Duration.ZERO)).isZero()
+  }
+
   @Test
   fun `a payload that is changed after the call is sent as it was`() {
     val waiting = CopyOnWriteArrayList<Runnable>()

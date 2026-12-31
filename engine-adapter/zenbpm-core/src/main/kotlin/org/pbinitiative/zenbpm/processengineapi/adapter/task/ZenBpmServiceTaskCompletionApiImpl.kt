@@ -120,6 +120,8 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
   /**
    * What [prepare] throws is thrown to the caller: the payload supplier of the application may do its work in there, and tell by an exception how the task is to end, see
    * decision 51 in the repository's DECISIONS.md. So it runs before the command begins for the task. Nobody would end a command that never was.
+   *
+   * The delivery is the one that is open when the call is made, and not one that takes its place while the supplier works: what comes of that work must not end the next attempt.
    */
   private fun <P> execute(
     cmd: ExecutionModeAware, taskId: String, prepare: () -> P, work: EngineCalls.(Task, P) -> Unit,
@@ -127,8 +129,10 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     cmd,
     prepare = {
       val key = jobKeyOf(taskId)
+      val delivery = openDeliveries[key]
       val prepared = prepare()
-      Task(key, openDeliveries.commandBegins(key)) to prepared
+      delivery?.let(openDeliveries::commandBegins)
+      Task(key, delivery) to prepared
     },
     notBegun = { (task, _) -> task.commandEnded() },
   ) { (task, prepared) ->
