@@ -312,7 +312,7 @@ executor uses them, because its threads only wait: for the engine, or for the ne
 | the lock keeper finds the job no longer active | the job is gone | stop extending; terminate with `complete` when it was completed, with `delete` otherwise (D9) |
 | `404` on a message | nothing waits, or a step after it failed | fail the future; the text says that the message may have had an effect. A correlation may repeat it within `correlation.retry-window` (D25). |
 | `500` on a message | permanent, but a step after the message may have failed (G25); an instance that failed at a step takes none (G36) | fail the future at once, with the same text (D25) |
-| `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success (D20) |
+| `404` on deleting a variable | none: `false`, already gone, or not yet seen by the node asked (G23) | success; for a variable this application instance set less than two seconds ago it is asked again, and a `404` that stays fails the future (D20) |
 | `201` on a message without an outcome | outcome unknown | fail the future at once (D25, D38) |
 | stream broken | | reconnect after 1 s, doubling to 30 s, with jitter; re-send every subscription. The engine drops the locks at once and hands the open jobs out again, to this application instance or another. |
 | a job is pushed again while its delivery is open | | same `attempt`: adopt the new token, do not call the handler. Otherwise: terminate the first delivery with `delete`, or as the answer to a command says that is under way for it, and then deliver the second (D40). |
