@@ -5,6 +5,10 @@
 **Done when.** A reader clones the repository, starts the compose file and the application, sends the HTTP
 requests of the example, and sees a process run to its end.
 
+*Met, 2026-12-31.* Done once by hand from a fresh clone of the branch, with the commands of [the README](../../examples/README.md) as they stand there and on the default ports: image script (the image was there already), `package`, compose file, application, request file. All 11 requests were answered as expected. The engine
+showed three instances as `completed`: the simple process with what the tasks, the person and the message brought, the one that had an error, and the greeting. After Ctrl+C and `down` nothing was left running. CI does the same for every pull request, in the step "Run the example as its README says" of the job `build`. This is
+also the demo of milestone M4. Not tried: another system than Linux, and the image of the engine built anew from this clone, which every run of CI without a cached image does.
+
 **Contract references.** D3, D30. Every deviation the example runs into is added to the reference page.
 
 **Model to follow.** `process-engine-adapters-camunda-8/examples/`.

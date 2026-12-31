@@ -10,8 +10,8 @@ import kotlin.io.path.readText
 
 /**
  * The build reads the engine pin from the root POM only. The headers of the two copied engine files and the README repeat it
- * for people, and the compose file of the example starts the image, and this holds them to the POM. It checks what the copies say they are; what they contain is checked by
- * `bin/check-engine-copies.sh`, see decision 4 in the repository's DECISIONS.md.
+ * for people, and the compose file of the example starts its image. This holds them to the POM. It checks what the copies say
+ * they are; what they contain is checked by `bin/check-engine-copies.sh`, see decision 4 in the repository's DECISIONS.md.
  */
 internal object EnginePinConvention {
 
