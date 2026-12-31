@@ -39,6 +39,15 @@
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
     </dependency>
+    <dependency>
+      <groupId>dev.bpm-crafters.process-engine-worker</groupId>
+      <artifactId>process-engine-worker-spring-boot-starter</artifactId>
+    </dependency>
+    <!-- The worker library needs its classes and does not bring them. No transaction manager is needed. -->
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-tx</artifactId>
+    </dependency>
 
     <!-- TEST -->
     <dependency>

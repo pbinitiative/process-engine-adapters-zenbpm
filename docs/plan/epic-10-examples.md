@@ -82,7 +82,7 @@ Mutants, 7, each seen to fail: the supplier asked on the thread of the command, 
 
 ### S10.1.3 `process-engine-worker`
 
-- [ ] **Depends on:** S10.1.1.
+- [x] **Depends on:** S10.1.1.
 
 **Instructions**
 
@@ -96,3 +96,25 @@ Mutants, 7, each seen to fail: the supplier asked on the thread of the command, 
 - Twice as many waiting tasks as handler threads all complete. The worker waits for its own completion inside the handler (D39).
 
 **Note from E07, 2026-12-30.** `process-engine-worker` 0.9.1-SNAPSHOT is built with Spring Boot 3.5.16, and the starter with 4.1.0. Whether its auto-configuration works on Spring Boot 4 was not tried: try it before anything else of this story.
+
+**Decided by the Implementor, 2026-12-31.**
+
+- *A process of its own*, `greeting.bpmn`, started by `POST /greetings`, and not another handler in the simple process: a third service task there would have to be explained as a difference in the model and in the scenarios.
+- *Version 0.9.0*, the last release. A snapshot would tie the build to something that changes. It runs on Spring Boot 4.1.0 with one addition, `spring-tx`.
+- *The library deploys the process* at the start, which shows the other way beside the deployment by a request.
+- *The third test has a worker of its own*, which waits until every handler thread is in it. With the worker of the example the threads could free themselves in time, and the test would pass without the thing it is there for.
+
+**What the worker library expects of an adapter beyond the API.** Nothing the adapter does not have. No issue was opened there.
+
+| What | How it is known |
+|---|---|
+| The lifecycle bridge has to drive `SUBSCRIPTION_REGISTRATION`, where the workers subscribe, and `SUBSCRIPTIONS_REGISTERED`, where the library deploys | seen in the log of `GreetingWorkerIT` |
+| Commands must not run on the threads of the handlers, for the worker waits in the handler for a completion, an error and a failure (decision 39) | `GreetingWorkerIT`, and the mutant below |
+| `retries` in the meta of a task: the library fails it with one less, and with no number when the entry is missing | read in 0.9.0; the task of a worker that throws had three attempts and then an incident |
+| The names of the `@Variable` parameters come as `payloadDescription`, the lock duration and the tenant of the annotation as restrictions | the first seen in the log, the others read. All three are supported |
+| A Jackson mapper as a bean, for the parameters. `spring-boot-starter-webmvc` brings one | read |
+| `spring-tx`, which its POM does not name for users. Without it the application ends with `NoClassDefFoundError: org/springframework/transaction/TransactionStatus`. No transaction manager is needed unless a worker is `@Transactional` | tried; the last half sentence is read |
+| A public class for the worker. Otherwise `IllegalAccessException` at each call, and an incident | tried |
+
+**Evidence, 2026-12-31.** `GreetingWorkerIT` (3: what the worker returns is a process variable; `BpmnErrorOccurred` takes the path of the boundary event; four tasks on two handler threads, each worker waiting for the other thread, all complete). `bin/run-example.sh` sends two more requests, 11 in all, and finds the greeting on the instance.
+Mutants, 2, each seen to fail: the model without its output mapping; the commands on the pool of the handlers, where the third test alone hangs until its deadline. The full build: 1075 unit tests and 423 engine tests, one of them skipped (signals).

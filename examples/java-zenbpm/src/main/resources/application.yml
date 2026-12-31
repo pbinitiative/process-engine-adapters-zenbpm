@@ -13,10 +13,16 @@ springdoc:
     try-it-out-enabled: true
   packages-to-scan:
   - org.pbinitiative.zenbpm.example.common.adapter.in.rest
+  - org.pbinitiative.zenbpm.example.javazenbpm.worker
 
 dev:
   bpm-crafters:
     process-api:
+      # The worker library deploys the process of its worker when the application starts. The other process is deployed by a request.
+      worker:
+        deployment:
+          enabled: true
+          bpmn-resource-pattern: classpath*:/greeting.bpmn
       adapter:
         zenbpm:
           enabled: true

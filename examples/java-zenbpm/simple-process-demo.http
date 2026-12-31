@@ -1,4 +1,4 @@
-# Drives the simple process to its end, twice. Run all requests from top to bottom, in an IDE of JetBrains or with bin/run-example.sh.
+# Drives the simple process to its end twice, and the greeting once. Run all requests from top to bottom, in an IDE of JetBrains or with bin/run-example.sh.
 #
 # The pauses are needed: the application looks for user tasks every five seconds, and ZenBPM drops a message that nothing waits for yet.
 
@@ -122,5 +122,29 @@ Accept: application/json
     const variables = response.body.variables;
     client.assert(variables["second-message-delivered-value"] === "value-delivered-by-second-correlation", "second-message-delivered-value is " + variables["second-message-delivered-value"]);
     client.assert(!variables["some-user-value"], "some-user-value is " + variables["some-user-value"]);
+  });
+%}
+
+### Start the process of the annotated worker
+POST {{application}}/greetings?name=Kermit
+
+> {%
+  client.test("The process is started", function () {
+    client.assert(response.status === 201, "Response status is " + response.status);
+  });
+  client.global.set("instanceId", response.headers.valueOf("Location"));
+%}
+
+### Ask the engine for the greeting
+< {%
+  await sleep(2000);
+%}
+GET {{engine}}/v1/process-instances/{{instanceId}}
+Accept: application/json
+
+> {%
+  client.test("The process has ended with what the worker returned", function () {
+    client.assert(response.body.state === "completed", "The state is " + response.body.state);
+    client.assert(response.body.variables["greeting"] === "Hello Kermit", "greeting is " + response.body.variables["greeting"]);
   });
 %}

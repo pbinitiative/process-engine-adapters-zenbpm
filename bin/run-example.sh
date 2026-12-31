@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Process Builders Initiative
 # SPDX-License-Identifier: Apache-2.0
 #
-# Runs the example application as its README says, and ends with 0 when every request was answered as expected and both processes ended:
+# Runs the example application as its README says, and ends with 0 when every request was answered as expected and every process ended:
 #
 #   bin/build-engine-image.sh        # once
 #   ./mvnw package -DskipTests
@@ -98,4 +98,4 @@ echo "Sending the requests."
 sed -e "s|^@application = .*|@application = http://localhost:$EXAMPLE_PORT|" -e "s|^@engine = .*|@engine = http://localhost:$ZENBPM_REST_PORT|" \
   "$example/simple-process-demo.http" >"$work/simple-process-demo.http"
 docker run --rm --network host --volume "$work/simple-process-demo.http:/workdir/simple-process-demo.http:ro" "$client" --no-progress simple-process-demo.http
-echo "Both processes ended."
+echo "Every process ended."

@@ -33,15 +33,23 @@ final class ExampleUnderTest implements AutoCloseable {
   private final HttpClient http = HttpClient.newHttpClient();
   private final ConfigurableApplicationContext application;
 
-  ExampleUnderTest(String... settings) {
+  ExampleUnderTest() {
+    this(List.of());
+  }
+
+  /**
+   * @param beans classes the test adds to the application.
+   * @param settings settings of the adapter, without their common prefix.
+   */
+  ExampleUnderTest(List<Class<?>> beans, String... settings) {
     engine.start();
     try {
-      application = new SpringApplicationBuilder(JavaZenBpmExampleApplication.class).run(Stream.concat(Stream.of(
+      application = new SpringApplicationBuilder(JavaZenBpmExampleApplication.class).sources(beans.toArray(Class<?>[]::new)).run(Stream.concat(Stream.of(
         "--server.port=0",
         ADAPTER + "engine.rest-address=" + engine.getRestAddress(),
         ADAPTER + "engine.grpc-address=" + engine.getGrpcAddress(),
         ADAPTER + "user-tasks.schedule-delivery-fixed-rate-in-seconds=1"
-      ), Stream.of(settings)).toArray(String[]::new));
+      ), Stream.of(settings).map(setting -> ADAPTER + setting)).toArray(String[]::new));
     } catch (RuntimeException e) {
       engine.stop();
       throw e;

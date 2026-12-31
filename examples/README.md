@@ -7,7 +7,7 @@ engine to the other, and what does not.
 | Module | What it holds |
 |---|---|
 | `java-common-fixture` | the application: REST requests, use cases, the handlers of the tasks. It uses the Process Engine API and names no engine. |
-| `java-zenbpm` | the starter of the adapter, the configuration, the process model and the tests |
+| `java-zenbpm` | the starter of the adapter, the configuration, the process models, a worker with an annotation, and the tests |
 
 None of it is published.
 
@@ -22,7 +22,7 @@ docker compose -f examples/java-zenbpm/docker-compose.yaml up -d --wait
 java -jar examples/java-zenbpm/target/*-exec.jar
 ```
 
-Then send the requests of [simple-process-demo.http](java-zenbpm/simple-process-demo.http), from top to bottom. They deploy the process, start it, complete its user task, correlate the message, and ask the engine whether the instance has ended. Then they start one whose first task ends with an error. An IDE of
+Then send the requests of [simple-process-demo.http](java-zenbpm/simple-process-demo.http), from top to bottom. They deploy the process, start it, complete its user task, correlate the message, and ask the engine whether the instance has ended. Then they start one whose first task ends with an error, and a greeting. An IDE of
 JetBrains runs the file with a click. Without one, on Linux:
 
 ```bash
@@ -42,7 +42,7 @@ shows where it waits. *Jobs* has its tasks with their retries and what went in a
 
 `bin/run-example.sh` does all of this without a person, behind the first two commands, and stops what it started. CI runs it.
 
-## The process
+## The simple process
 
 `simple-process.bpmn`:
 
@@ -52,6 +52,25 @@ shows where it waits. *Jobs* has its tasks with their retries and what went in a
 4. The process waits for the message `message1` and ends.
 
 After an error or the minute, the process waits for the message `message2` and ends abnormally. Both messages are correlated by the variable `stringValue`.
+
+## The worker with an annotation
+
+`GreetingWorker` does a task without a subscription and without a completion of its own. [process-engine-worker](https://github.com/bpm-crafters/process-engine-worker) does both for a method with `@ProcessEngineWorker`. The Camunda 8 example has nothing like it, so it has a process
+of its own, `greeting.bpmn`, and the simple process stays comparable. `POST /greetings?name=Kermit` starts it.
+
+```java
+@ProcessEngineWorker("greet")
+public Map<String, Object> greet(@Variable("name") String name) throws BpmnErrorOccurred {
+```
+
+What to know when a worker runs on ZenBPM:
+
+- **The task needs an output mapping for each value the worker returns.** The returned map is the payload of the completion, and without a mapping the process does not get it ([gap 4](../GAPS.md)). `greeting.bpmn` has one, `=greeting`.
+- **`BpmnErrorOccurred`** ends the task with a BPMN error. Its variables arrive without a mapping. Any other exception fails the task and spends one of the `retries` of the model.
+- **The application adds `spring-tx`.** Version 0.9.0 of the library needs its classes and does not bring them. Without them the application does not start (`NoClassDefFoundError: org/springframework/transaction/TransactionStatus`). A transaction manager is needed only by a worker with `@Transactional`.
+- **The class of the worker is public**, not only the method. Otherwise each call fails with an `IllegalAccessException`, and the process ends in an incident.
+- **The library deploys** the models of `bpmn-resource-pattern` when the application starts, if `dev.bpm-crafters.process-api.worker.deployment.enabled` is `true`.
+- **At the start it writes some warnings** of `CglibAopProxy` and `BeanPostProcessorChecker`. They do no harm here.
 
 ## What differs from the Camunda 8 example
 
@@ -83,4 +102,4 @@ diff -rB -I '^import ' -I '^package ' -I '^/\*$' -I '^ \*' \
 ### In the tests
 
 `SimpleProcessIT` has the scenarios of the Camunda 8 example. Only the qualifier names the engine. The scenario in which the user task ends with an error is disabled there and runs here.
-`JavaZenBpmExampleApplicationIT` drives the application itself, with its own handlers, through its HTTP requests.
+`JavaZenBpmExampleApplicationIT` drives the application itself, with its own handlers, through its HTTP requests, and `GreetingWorkerIT` does so for the worker with an annotation. Neither is in the original.
