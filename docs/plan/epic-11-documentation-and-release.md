@@ -5,6 +5,12 @@
 **Done when.** The three pages exist and name a test for every behaviour they state, and a consumer can build an
 application from the BOM on Maven Central.
 
+*The first half is met, 2026-12-31.* The three pages exist: [quickstart](../quickstart-zenbpm.md), [reference](../reference-zenbpm.md) and [testing](../testing-zenbpm.md). `PagesConventionTest` holds them to the code and fails for a test they name that does not exist. That a sentence about behaviour names a test at all was checked by reading; three on the reference page name none,
+and S11.1.1 says which and why.
+
+*The second half waits for the first release.* An application builds from the BOM and the artifacts as they would be published, with the versions of its own Spring Boot, and runs a process: `bin/run-quickstart.sh`, in CI for every pull request. Nothing is on Maven Central yet. That needs an engine release that contains the pinned commit, from the maintainers of ZenBPM, and then the steps of the owners of
+this adapter in [Before the first release](../releasing.md#before-the-first-release).
+
 **Contract references.** D2, D6, D35, D36. Questions 9, 11, 13.
 
 **Model to follow.** `process-engine-adapters-camunda-8/docs/` and its `.github/workflows/`; the release steps of
@@ -108,6 +114,7 @@ the engine is in no registry, so a new project outside this repository needs `bi
 **The trial, 2026-12-31.** Files and commands were taken out of the page by a script and followed in an empty folder, with Maven 3.9.12 and JDK 21. Two things differed from the page: the clone was a copy of this checkout, because `main` does not have the BOM yet, and Maven got an empty local repository, so everything but the adapter came from
 Maven Central. `./mvnw install` took a minute; the image of the engine existed already. `mvn package` and the application worked, the log had both lines, and the answer to `curl` had `"state":"completed"` and `"greeting":"Hello Kermit"`. Ctrl+C ended the application. Without the engine it failed after a minute with the text the page names.
 The two Java tests and the Kotlin scenario of the testing page, which no check compiles, passed in that project as well, the Kotlin one with the array of settings the page shows.
+Followed once more at the end of the epic, after the POMs had changed for the release: the files and commands of the quickstart worked as before, up to the answer to `curl`.
 
 **Evidence.** `PagesConventionTest` (46 tests) and `EnginePinConventionTest` (9), with 19 mutants of the new parts, all killed; two survived first and got a test.
 
@@ -183,7 +190,9 @@ the process test work with them, so nothing has to be done about it. The tree wa
 **Rehearsed on 2026-12-31** on this branch, with the commands of the workflow: `refusals` with the real answers of GitHub and of the engine's repository, where all five checks refused, the engine because its tag `v1.11.0` points to another commit than the pin; `stage 2026.12.1` with every test, 14 minutes, 21 files; `rehearse`, all 21 signed and unchanged; `publish-snapshots.sh` into a folder. The project of the quickstart
 was built and tested from the staged release as well. The upload of a snapshot was not tried: it needs the token of a run on `main`.
 
-**Evidence.** `ReleaseScriptTest` (88 tests), `ReleaseWorkflowTest` (10), `PublishSnapshotsTest` (5) and `PublishedArtifactsTest` (26), with 66 mutants, all killed. The check for the licence in the javadoc jar failed without the licence. On the first real artifacts `bin/check-published.py` found a javadoc jar for the BOM and its `distributionManagement`; both are gone.
+*Changed in the clean-up of the epic:* only the job `build` saves the Maven cache now. A release and the snapshots keep next to nothing in the local repository, and saved from there a nearly empty cache would take the name of the one `build` fills. `ReleaseWorkflowTest` has a test for it, with 5 mutants, all killed.
+
+**Evidence.** `ReleaseScriptTest` (88 tests), `ReleaseWorkflowTest` (11), `PublishSnapshotsTest` (5) and `PublishedArtifactsTest` (26), with 66 mutants, all killed. The check for the licence in the javadoc jar failed without the licence. On the first real artifacts `bin/check-published.py` found a javadoc jar for the BOM and its `distributionManagement`; both are gone.
 
 ### S11.2.3 Listing
 

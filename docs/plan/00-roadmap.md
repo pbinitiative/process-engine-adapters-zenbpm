@@ -41,6 +41,8 @@ E12 runs beside all of them: each proposal can be filed as soon as the gap it cl
 story. E13 starts after M6. E12.1, E12.8 and E12.13 are done in the engine's branch that this plan is pinned to; M6 waits
 for an engine release that contains it (D6).
 
+*M6 on 2026-12-31:* the pages are there and the release is rehearsed. What is missing for it is a matter of people, the engine release first: [Before the first release](../releasing.md#before-the-first-release).
+
 ## Dependencies
 
 ```

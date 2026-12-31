@@ -106,7 +106,7 @@ left out; build output read.
 - *Left, for a later epic: the nightly workflow against the `dev` image.* It waits until the engine's `main` contains the
   pinned commit, and so does `bin/resolve-latest-engine.sh`.
 - *Left, for the maintainer: Dependabot's limit.* `open-pull-requests-limit` is 0 for Maven and Actions until the first
-  release; the maintainer raises it then.
+  release; the maintainer raises it then. *Since E11 both are in [Before the first release](../releasing.md#before-the-first-release).*
 - *The test itself was met by the pull request of this epic*: run 52551854935 of pull request 2 shows both jobs.
 
 **Evidence.** `actionlint` 1.7.12 passes. The command of the workflow was run by hand on Temurin 17 and on JDK 21: the first

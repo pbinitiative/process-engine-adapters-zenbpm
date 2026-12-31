@@ -42,7 +42,7 @@ jobs into task deliveries. `zenbpm-client` is the only module that knows HTTP an
 | `engine-adapter/zenbpm-testing` | `process-engine-adapter-zenbpm-testing` | `ProcessTestInitializer` with qualifier `zenbpm`, query, assert and payload APIs | `zenbpm-core`, `zenbpm-test-container`, `process-engine-api-testing-core` |
 | `engine-adapter/zenbpm-test-container` | `process-engine-adapter-zenbpm-test-container` | the engine container for tests; knows no other module of the adapter, so that client and core can test against it (D3) | Testcontainers |
 | `engine-adapter/adapter-testing` | not published | shared fixtures for the adapter's own tests | test libraries |
-| `bom` | `process-engine-adapter-zenbpm-bom` | versions of the published artifacts | |
+| `bom` | `process-engine-adapter-zenbpm-bom` | versions of the published artifacts, and of the Process Engine API they were built with | |
 | `examples/java-common-fixture`, `examples/java-zenbpm` | not published | the example application of the Camunda 8 adapter, on ZenBPM | starter |
 
 The client is a module of its own because it knows the engine and nothing of the Process Engine API, and a later
@@ -340,3 +340,5 @@ The engine container starts once per test JVM. Tests use unique process ids and 
 engine; a contract scenario cleans up after itself (D33). A test that moves timers runs on its own, because the
 call moves the timers of the whole engine; those of `zenbpm-testing` use the shared engine, since their JVM runs one test at a time. A nightly job runs the engine integration and contract tests against the `dev` image and may fail without failing the build;
 it starts once the engine's `main`, which that image follows, contains the pinned changes.
+
+How a version is released and what `main` publishes is in [../releasing.md](../releasing.md) (decision 52 in [DECISIONS.md](../../DECISIONS.md)).

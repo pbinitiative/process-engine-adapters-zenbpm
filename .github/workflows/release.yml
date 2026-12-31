@@ -85,6 +85,8 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: maven
+          # What staging downloads goes to a place of its own. Saved from here, a nearly empty cache would take the name of the one Checks fills.
+          cache-read-only: true
       - name: Make the engine image
         uses: ./.github/actions/engine-image
       - name: Build, test and stage the release

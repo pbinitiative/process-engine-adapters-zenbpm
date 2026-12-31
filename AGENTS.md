@@ -69,7 +69,7 @@ newer Java than 21, whatever JDK it runs on.
 - CI makes the image of the engine with the action `.github/actions/engine-image`, for `Checks` and for `Release`.
 - After the build CI runs `bin/run-example.sh`, on the jar of that build: compose file, application, the requests of `simple-process-demo.http`, and the question whether the instances have ended. It takes a minute and a half, and `EXAMPLE_PORT`, `ZENBPM_REST_PORT` and
   `ZENBPM_GRPC_PORT` give it other ports.
-- Then CI runs `bin/run-quickstart.sh`, which takes less than a minute. This build and the examples have the versions of the root POM; an application has those of its Spring Boot, which are older for JUnit, Kotlin and Awaitility. Only the
+- Then CI runs `bin/run-quickstart.sh`, which takes a little more than a minute. This build and the examples have the versions of the root POM; an application has those of its Spring Boot, which are older for JUnit, Kotlin and Awaitility. Only the
   quickstart shows whether the artifacts work with them.
 - `-DskipTests` leaves out the unit tests alone. Failsafe has a switch of its own for the engine tests, so leaving out both takes `-DskipTests -DskipITs`.
 - No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.

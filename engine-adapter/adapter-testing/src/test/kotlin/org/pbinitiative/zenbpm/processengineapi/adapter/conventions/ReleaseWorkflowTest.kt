@@ -114,6 +114,14 @@ internal class ReleaseWorkflowTest {
     assertThat(commands(snapshots)).containsExactly("bin/publish-snapshots.sh")
   }
 
+  /** The name of the cache is that of the POMs, and what is saved first stays. The other jobs keep next to nothing in the local repository. */
+  @Test
+  fun `the build alone fills the cache of Maven`() {
+    val filling = jobs().filterValues { job -> job["steps"].any { it["with"]?.get("cache")?.asText() == "maven" && it["with"]["cache-read-only"]?.asBoolean() != true } }
+
+    assertThat(filling.keys).containsExactly("build")
+  }
+
   @Test
   fun `the build can upload snapshots only, with the credentials of the job`() {
     val management = checkNotNull(Regex("(?s)<distributionManagement>(.*)</distributionManagement>").find(pom)).groupValues[1]

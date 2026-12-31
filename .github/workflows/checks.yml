@@ -90,6 +90,7 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: maven
+          cache-read-only: true
           server-id: github
           # Maven 3.10 hands credentials to no other place than the one they are for.
           mvn-server-repository-origins: github:https://maven.pkg.github.com

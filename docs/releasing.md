@@ -42,8 +42,7 @@ Then it builds the version with every test and puts what would be published into
 
 The job `publish` signs exactly these files, uploads them as one bundle, waits until Maven Central has published it, and creates the release on GitHub. It runs no Maven, so no plugin and no dependency runs where the signing key is.
 
-**The dry run** has the same steps and publishes nothing. It runs for a pull request that changes the workflow, a script it runs, or the BOM, and when somebody starts it. A pull request that changes only the root POM does not start it. Its checks write each refusal into the summary and stop nothing. It fails when a check refuses that is not on the list in the workflow, and also
-when one on the list does *not* refuse: that check has stopped working, or its reason is gone and it has to be taken off the list. Only `documents` may do either, since it refuses until a pull request names the release. The dry run rehearses the snapshots as well.
+**The dry run** has the same steps and publishes nothing. It runs for a pull request that changes the workflow, a script it runs, or the BOM, and when somebody starts it. A pull request that changes only the root POM does not start it. Its checks write each refusal into the summary and stop nothing. It fails when a check refuses that is not on the list in the workflow, and also when one on the list does *not* refuse: that check has stopped working, or its reason is gone and it has to be taken off the list. Only `documents` may do either, since it refuses until a pull request names the release. The dry run rehearses the snapshots as well.
 
 `bin/release.sh` has the steps, one command for each, and a person can run them the same way, for example `bin/release.sh engine`. `ReleaseScriptTest` runs each command against programs that stand in for GitHub, the registry and Maven Central. `ReleaseWorkflowTest` holds the workflow to this page.
 
