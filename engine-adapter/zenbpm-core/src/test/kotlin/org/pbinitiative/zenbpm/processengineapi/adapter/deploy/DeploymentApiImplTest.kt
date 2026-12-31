@@ -19,6 +19,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
@@ -55,12 +56,36 @@ internal class DeploymentApiImplTest {
     assertThat(sent()).containsExactly("<a/>", "<b/>")
   }
 
+  @Test
+  fun `processes and decisions are sent in the order of the bundle, each to its own place`() {
+    doReturn(DeployedResource(1, true), DeployedResource(4, true)).whenever(client).deployProcess(any())
+    doReturn(DeployedResource(2, true), DeployedResource(3, false)).whenever(client).deployDecisions(any())
+
+    val information = api.deploy(DeployBundleCommand(listOf(named("a.bpmn", "<a/>"), decisions("b.dmn"), decisions("c.dmn", "e"), named("d.bpmn", "<d/>")))).join()
+
+    assertThat(information.deploymentKey).isEqualTo("1,2,3,4")
+    inOrder(client) {
+      verify(client).deployProcess("<a/>".encodeToByteArray())
+      verify(client).deployDecisions("<a><decision id='d'/></a>".encodeToByteArray())
+      verify(client).deployDecisions("<a><decision id='e'/></a>".encodeToByteArray())
+      verify(client).deployProcess("<d/>".encodeToByteArray())
+    }
+  }
+
   @ParameterizedTest
-  @ValueSource(strings = ["A.BPMN", "models/v1.0/a.bpmn", "/models/a.Bpmn"])
+  @ValueSource(strings = ["A.BPMN", "models/v1.0/a.bpmn", "/models/a.Bpmn", "a.dmn.bpmn"])
   fun `case and folder of a name do not matter`(name: String) {
     doReturn(DeployedResource(1, true)).whenever(client).deployProcess(any())
 
     assertThat(api.deploy(DeployBundleCommand(listOf(named(name)))).join().deploymentKey).isEqualTo("1")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["A.DMN", "models/v1.0/a.dmn", "a.bpmn.dmn"])
+  fun `nor do they for decisions`(name: String) {
+    doReturn(DeployedResource(1, true)).whenever(client).deployDecisions(any())
+
+    assertThat(api.deploy(DeployBundleCommand(listOf(decisions(name)))).join().deploymentKey).isEqualTo("1")
   }
 
   @Test
@@ -71,13 +96,13 @@ internal class DeploymentApiImplTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["b.form", "b.dmn", "b.DMN", "b", "b.bpmn.txt", "bpmn"])
+  @ValueSource(strings = ["b.form", "b", "b.bpmn.txt", "b.dmn.txt", "bpmn", "dmn"])
   fun `a bundle with another resource is refused before anything is read or sent`(name: String) {
     val first = named("a.bpmn")
 
     assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(first, named(name)))) }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("'$name'")
+      .hasMessageContainingAll("'$name'", "'.bpmn'", "'.dmn'")
 
     assertThat(first.resourceStream.available()).isPositive()
     verifyNoInteractions(client)
@@ -189,24 +214,64 @@ internal class DeploymentApiImplTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["no bpmn", "\n<?xml version='1.0'?><a/>", "<a/>behind the root"])
-  fun `a file that is not well-formed is refused before anything is sent, with the reason`(content: String) {
-    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.bpmn"), named("b.bpmn", content)))) }
+  @ValueSource(strings = ["<a/>", "<a><process id='p'/></a>", "<a><decision/></a>", "<a><decision id=''/></a>", "<a><b><decision id='d'/></b></a>"])
+  fun `a DMN file without a decision that has an id is refused before anything is sent`(content: String) {
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.bpmn"), named("b.dmn", content)))) }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContainingAll("'b.bpmn'", "ParseError")
-      .hasMessageNotContaining("\n")
-      .hasCauseInstanceOf(XMLStreamException::class.java)
+      .hasMessageContainingAll("'b.dmn'", "no decision with an id")
 
     verifyNoInteractions(client)
   }
 
   @Test
-  fun `a file in another encoding is refused before anything is sent`() {
+  fun `a decision without an id beside another one is accepted`() {
+    doReturn(DeployedResource(1, true)).whenever(client).deployDecisions(any())
+
+    assertThat(api.deploy(DeployBundleCommand(listOf(named("a.dmn", "<a><decision/><decision/><decision id='d'/></a>")))).join().deploymentKey).isEqualTo("1")
+  }
+
+  @Test
+  fun `a DMN file with two decisions of one id is refused before anything is sent`() {
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(decisions("a.dmn", "a", "b", "c", "b")))) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContainingAll("'a.dmn'", "the id 'b'.")
+
+    verifyNoInteractions(client)
+  }
+
+  @Test
+  fun `a DMN file whose decisions require each other in a circle is refused before anything is sent`() {
+    fun decision(id: String, required: String) = "<decision id='$id'><informationRequirement><requiredDecision href='#$required'/></informationRequirement></decision>"
+
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.dmn", "<a>${decision("a", "b")}${decision("b", "a")}${decision("c", "a")}</a>")))) }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContainingAll("'a.dmn'", "decisions 'a', 'b' of")
+
+    verifyNoInteractions(client)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["no xml", "\n<?xml version='1.0'?><a/>", "<a/>behind the root"])
+  fun `a file that is not well-formed is refused before anything is sent, with the reason`(content: String) {
+    for (name in listOf("b.bpmn", "b.dmn")) {
+      assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(named("a.bpmn"), named(name, content)))) }
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasMessageContainingAll("'$name'", "ParseError")
+        .hasMessageNotContaining("\n")
+        .hasCauseInstanceOf(XMLStreamException::class.java)
+    }
+
+    verifyNoInteractions(client)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["a.bpmn", "a.dmn"])
+  fun `a file in another encoding is refused before anything is sent`(name: String) {
     val content = "<a>\u00e9</a>".toByteArray(Charsets.ISO_8859_1)
 
-    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(NamedResource("a.bpmn", content.inputStream())))) }
+    assertThatThrownBy { api.deploy(DeployBundleCommand(listOf(NamedResource(name, content.inputStream())))) }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContainingAll("'a.bpmn'", "UTF-8")
+      .hasMessageContainingAll("'$name'", "UTF-8")
 
     verifyNoInteractions(client)
   }
@@ -220,6 +285,16 @@ internal class DeploymentApiImplTest {
     assertThat(failure.status).isEqualTo(400)
     assertThat(failure).hasMessageEndingWith("refused. The resource 'c.bpmn' was not deployed. Deployed before it: 'a.bpmn', 'b.bpmn'.")
     verify(client, times(3)).deployProcess(any())
+  }
+
+  @Test
+  fun `a DMN file that fails is named with what was deployed, whatever its kind`() {
+    doReturn(DeployedResource(1, true)).whenever(client).deployProcess(any())
+    doReturn(DeployedResource(2, true)).doThrow(permanent(400)).whenever(client).deployDecisions(any())
+
+    val failure = api.deploy(DeployBundleCommand(listOf(decisions("a.dmn"), named("b.bpmn"), decisions("c.dmn")))).exceptionNow()
+
+    assertThat(failure).hasMessageEndingWith("The resource 'c.dmn' was not deployed. Deployed before it: 'a.dmn', 'b.bpmn'.")
   }
 
   @Test
@@ -256,6 +331,8 @@ internal class DeploymentApiImplTest {
   private fun deployFour() = api.deploy(DeployBundleCommand(listOf("a", "b", "c", "d").map { named("$it.bpmn") }))
 
   private fun named(name: String, content: String = "<a/>") = NamedResource(name, content.byteInputStream())
+
+  private fun decisions(name: String, vararg ids: String = arrayOf("d")) = named(name, "<a>${ids.joinToString("") { "<decision id='$it'/>" }}</a>")
 
   private fun permanent(status: Int) = ZenBpmException.Permanent("refused", "POST", "/", status)
 

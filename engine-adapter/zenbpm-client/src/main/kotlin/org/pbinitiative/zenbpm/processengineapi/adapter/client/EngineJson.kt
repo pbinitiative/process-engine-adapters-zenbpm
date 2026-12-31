@@ -7,8 +7,12 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonRawValue
+import com.fasterxml.jackson.annotation.JsonSetter
 import com.fasterxml.jackson.annotation.JsonValue
+import com.fasterxml.jackson.annotation.Nulls
+import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.databind.BeanDescription
 import com.fasterxml.jackson.databind.DeserializationConfig
 import com.fasterxml.jackson.databind.DeserializationContext
@@ -23,7 +27,10 @@ import com.fasterxml.jackson.databind.jsontype.TypeDeserializer
 import com.fasterxml.jackson.databind.module.SimpleDeserializers
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.type.MapType
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.DecisionOutput
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.DecisionResult
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.DecisionType
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.EvaluatedDecision
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.Page
 import java.io.IOException
 import java.io.StringWriter
@@ -46,6 +53,8 @@ internal class EngineJson(private val variables: VariablesConverter) {
     .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
     // a state a newer engine adds must not take the rest of a page with it
     .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE)
+    // Kotlin's types say that a list has no empty place, and Jackson does not know them. Variables are not read by this mapper.
+    .defaultSetterInfo(JsonSetter.Value.forContentNulls(Nulls.FAIL))
     .addModule(SimpleModule().apply { setDeserializers(EngineDeserializers(variables)) })
     .build()
 
@@ -76,13 +85,15 @@ internal class EngineJson(private val variables: VariablesConverter) {
 
   fun readDecision(json: String): DecisionResult = parse(json) {
     val read: DecisionAnswer = mapper.readValue(json, DecisionAnswer::class.java)
-    // The converter reads objects, and a result may be anything, so it is read as the one variable of an object.
-    DecisionResult(read.decisionInstanceKey, variables.fromJson("""{"output":${read.decisionOutput.text}}""")["output"])
+    // The contract has the decision that was asked for in front of those it requires.
+    val decision = read.evaluatedDecisions.firstOrNull() ?: throw UnreadableAnswer("'evaluatedDecisions' is empty")
+    DecisionResult(read.decisionInstanceKey, decision.toEvaluatedDecision(), DecisionOutput(read.decisionOutput.text, variables))
   }
 
   // A short page is the last one as well: the total may have grown since the page before.
   private fun isLast(items: Int, totalCount: Long, page: Int, size: Int) = items < size || page.toLong() * size >= totalCount
 
+  // What a converter of the application's throws arrives as a JsonMappingException as well, with the field it was asked for.
   // Jackson does not say which field was null. Kotlin's check at the start of the constructor does, in the last word of its text.
   private fun JsonMappingException.nullField() =
     (cause as? NullPointerException)?.message?.let { ": '${it.substringAfterLast(' ')}' is null" }.orEmpty()
@@ -95,9 +106,6 @@ internal class EngineJson(private val variables: VariablesConverter) {
     throw UnreadableAnswer("${e.javaClass.simpleName} at '${e.path.joinToString(".") { it.fieldName ?: it.index.toString() }}'" + e.nullField())
   } catch (e: IOException) {
     throw UnreadableAnswer(if (json.isBlank()) "it is empty" else e.javaClass.simpleName)
-  } catch (e: RuntimeException) {
-    // a converter of the application's
-    throw UnreadableAnswer("its variables cannot be read (${e.javaClass.simpleName})")
   }
 }
 
@@ -141,9 +149,23 @@ private class EngineDeserializers(private val variables: VariablesConverter) : S
   ): JsonDeserializer<*>? = if (type.contentType.hasRawClass(Any::class.java)) VariablesDeserializer(variables) else null
 }
 
-private fun JsonParser.currentStructure(): String {
+/** The values in a JSON list or object, each as the JSON it is. */
+internal fun jsonValues(json: String): List<String> {
+  val factory = jsonOfAnySize()
+  return factory.createParser(json).use { parser ->
+    val end = if (parser.nextToken() == JsonToken.START_ARRAY) JsonToken.END_ARRAY else JsonToken.END_OBJECT
+    buildList {
+      while (parser.nextToken() != end) {
+        if (parser.currentToken() == JsonToken.FIELD_NAME) parser.nextToken()
+        add(parser.currentStructure(factory))
+      }
+    }
+  }
+}
+
+private fun JsonParser.currentStructure(factory: JsonFactory = codec.factory): String {
   val text = StringWriter()
-  codec.factory.createGenerator(text).use { it.copyCurrentStructureExact(this) }
+  factory.createGenerator(text).use { it.copyCurrentStructureExact(this) }
   return text.toString()
 }
 
@@ -162,7 +184,32 @@ internal class PartitionedPage<T> @JsonCreator constructor(
 internal class DecisionAnswer @JsonCreator constructor(
   @JsonProperty("decisionInstanceKey", required = true) val decisionInstanceKey: Long,
   @JsonProperty("decisionOutput", required = true) val decisionOutput: RawJson,
+  @JsonProperty("evaluatedDecisions", required = true) val evaluatedDecisions: List<EvaluatedDecisionAnswer>,
 )
+
+internal class EvaluatedDecisionAnswer @JsonCreator constructor(
+  @JsonProperty("decisionId", required = true) val decisionId: String,
+  @JsonProperty("decisionName", required = true) val decisionName: String,
+  @JsonProperty("decisionType", required = true) val decisionType: DecisionType,
+  @JsonProperty("dmnResourceDefinitionId", required = true) val dmnResourceDefinitionId: String,
+  @JsonProperty("dmnResourceDefinitionKey", required = true) val dmnResourceDefinitionKey: Long,
+  @JsonProperty("matchedRules", required = true) val matchedRules: List<MatchedRule>,
+) {
+
+  internal class MatchedRule @JsonCreator constructor(@JsonProperty("evaluatedOutputs", required = true) val evaluatedOutputs: List<Output>)
+
+  internal class Output @JsonCreator constructor(@JsonProperty("outputName", required = true) val outputName: String)
+
+  fun toEvaluatedDecision() = EvaluatedDecision(
+    id = decisionId,
+    name = decisionName,
+    type = decisionType,
+    resourceId = dmnResourceDefinitionId,
+    resourceKey = dmnResourceDefinitionKey,
+    // every rule has all outputs of the table
+    outputNames = matchedRules.firstOrNull()?.evaluatedOutputs?.map { it.outputName },
+  )
+}
 
 internal class ProcessDefinitionCreated @JsonCreator constructor(
   @JsonProperty("processDefinitionKey", required = true) val key: Long,

@@ -7,7 +7,8 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 /**
  * A call to the engine failed. Which of the subclasses it is says what the caller can do about it, see decision 7 in the
- * repository's DECISIONS.md. The text is for a person: it may quote the engine, whose wording changes, so no code reads it.
+ * repository's DECISIONS.md. The text is for a person: it may quote the engine, whose wording changes, so no code reads it. The engine in
+ * turn quotes variables when an expression cannot be evaluated, so the text can hold the application's data.
  *
  * A request the client refuses itself is an [IllegalArgumentException], and a call after [ZenBpmRestClient.close] an
  * [IllegalStateException].

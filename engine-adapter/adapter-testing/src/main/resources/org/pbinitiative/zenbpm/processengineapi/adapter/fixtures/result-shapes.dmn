@@ -31,4 +31,139 @@
     <variable id="valueVariable" name="value" typeRef="string"/>
     <literalExpression id="valueExpression"><text>"a bare value"</text></literalExpression>
   </decision>
+  <!-- One output with a name. -->
+  <decision id="result-shapes-single" name="Single">
+    <decisionTable id="singleTable" hitPolicy="FIRST">
+      <input id="singleScore"><inputExpression id="singleScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="singleOutput" name="discount" typeRef="number"/>
+      <rule id="singleRule1">
+        <inputEntry id="singleRule1Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="singleRule1Output"><text>20</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- One output with a name, whose value is an object. -->
+  <decision id="result-shapes-single-object" name="Single object">
+    <decisionTable id="singleObjectTable" hitPolicy="FIRST">
+      <input id="singleObjectScore"><inputExpression id="singleObjectScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="singleObjectOutput" name="offer"/>
+      <rule id="singleObjectRule1">
+        <inputEntry id="singleObjectRule1Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="singleObjectRule1Output"><text>{id: 7, name: "winter"}</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- One output without a name. -->
+  <decision id="result-shapes-unnamed" name="Unnamed">
+    <decisionTable id="unnamedTable" hitPolicy="FIRST">
+      <input id="unnamedScore"><inputExpression id="unnamedScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="unnamedOutput" typeRef="number"/>
+      <rule id="unnamedRule1">
+        <inputEntry id="unnamedRule1Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="unnamedRule1Output"><text>20</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- One output without a name, whose value is an object with one entry. -->
+  <decision id="result-shapes-unnamed-object" name="Unnamed object">
+    <decisionTable id="unnamedObjectTable" hitPolicy="FIRST">
+      <input id="unnamedObjectScore"><inputExpression id="unnamedObjectScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="unnamedObjectOutput"/>
+      <rule id="unnamedObjectRule1">
+        <inputEntry id="unnamedObjectRule1Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="unnamedObjectRule1Output"><text>{only: 5}</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- Several rules, one output without a name. -->
+  <decision id="result-shapes-unnamed-list" name="Unnamed list">
+    <decisionTable id="unnamedListTable" hitPolicy="COLLECT">
+      <input id="unnamedListScore"><inputExpression id="unnamedListScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="unnamedListOutput" typeRef="number"/>
+      <rule id="unnamedListRule1">
+        <inputEntry id="unnamedListRule1Input"><text>&gt;= 1</text></inputEntry>
+        <outputEntry id="unnamedListRule1Output"><text>10</text></outputEntry>
+      </rule>
+      <rule id="unnamedListRule2">
+        <inputEntry id="unnamedListRule2Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="unnamedListRule2Output"><text>2.5</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- Several rules in their order. -->
+  <decision id="result-shapes-ordered" name="Ordered">
+    <decisionTable id="orderedTable" hitPolicy="RULE ORDER">
+      <input id="orderedScore"><inputExpression id="orderedScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="orderedOutput" name="discount" typeRef="number"/>
+      <rule id="orderedRule1">
+        <inputEntry id="orderedRule1Input"><text>&gt;= 1</text></inputEntry>
+        <outputEntry id="orderedRule1Output"><text>10</text></outputEntry>
+      </rule>
+      <rule id="orderedRule2">
+        <inputEntry id="orderedRule2Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="orderedRule2Output"><text>2.5</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- An aggregation, which has an object also when no rule matches. -->
+  <decision id="result-shapes-sum" name="Sum">
+    <decisionTable id="sumTable" hitPolicy="COLLECT" aggregation="SUM">
+      <input id="sumScore"><inputExpression id="sumScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="sumOutput" name="discount" typeRef="number"/>
+      <rule id="sumRule1">
+        <inputEntry id="sumRule1Input"><text>&gt;= 1</text></inputEntry>
+        <outputEntry id="sumRule1Output"><text>10</text></outputEntry>
+      </rule>
+      <rule id="sumRule2">
+        <inputEntry id="sumRule2Input"><text>&gt;= 10</text></inputEntry>
+        <outputEntry id="sumRule2Output"><text>2.5</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <!-- A bare number. -->
+  <decision id="result-shapes-number" name="Number">
+    <variable id="numberVariable" name="number"/>
+    <literalExpression id="numberExpression"><text>score / 8</text></literalExpression>
+  </decision>
+  <!-- A bare boolean. -->
+  <decision id="result-shapes-boolean" name="Boolean">
+    <variable id="booleanVariable" name="boolean"/>
+    <literalExpression id="booleanExpression"><text>score &gt; 10</text></literalExpression>
+  </decision>
+  <!-- An expression that gives an object with one entry. -->
+  <decision id="result-shapes-expression-object" name="Expression object">
+    <variable id="expressionObjectVariable" name="expressionObject"/>
+    <literalExpression id="expressionObjectExpression"><text>{only: score}</text></literalExpression>
+  </decision>
+  <!-- An expression that gives the result of a table it requires. -->
+  <decision id="result-shapes-requiring" name="Requiring">
+    <variable id="requiringVariable" name="requiring"/>
+    <informationRequirement id="requiringTable"><requiredDecision href="#result-shapes-single"/></informationRequirement>
+    <literalExpression id="requiringExpression"><text>result-shapes-single</text></literalExpression>
+  </decision>
+  <!-- A date. -->
+  <decision id="result-shapes-date" name="Date">
+    <variable id="dateVariable" name="date"/>
+    <literalExpression id="dateExpression"><text>date("2026-12-30")</text></literalExpression>
+  </decision>
+  <!-- A date as a text. -->
+  <decision id="result-shapes-date-text" name="Date text">
+    <variable id="dateTextVariable" name="dateText"/>
+    <literalExpression id="dateTextExpression"><text>string(date("2026-12-30"))</text></literalExpression>
+  </decision>
+  <!-- A context that ends with a table. -->
+  <decision id="result-shapes-context" name="Context">
+    <context>
+      <contextEntry>
+        <decisionTable id="contextTable" hitPolicy="FIRST">
+          <input id="contextScore"><inputExpression id="contextScoreExpression" typeRef="number"><text>score</text></inputExpression></input>
+          <output id="contextOutput" name="discount" typeRef="number"/>
+          <rule id="contextRule">
+            <inputEntry id="contextRuleInput"><text>&gt;= 10</text></inputEntry>
+            <outputEntry id="contextRuleOutput"><text>20</text></outputEntry>
+          </rule>
+        </decisionTable>
+      </contextEntry>
+    </context>
+  </decision>
 </definitions>

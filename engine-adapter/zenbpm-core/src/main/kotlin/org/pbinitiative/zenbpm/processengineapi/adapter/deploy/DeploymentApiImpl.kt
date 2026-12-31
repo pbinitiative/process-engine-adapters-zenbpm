@@ -25,16 +25,18 @@ import javax.xml.stream.XMLStreamException
 private val logger = KotlinLogging.logger {}
 
 /**
- * Deploys the resources of a bundle one by one, since the engine knows no bundle, see decision 28 in the repository's DECISIONS.md. The
- * whole bundle is checked before the first resource is sent, and what the engine refuses after that leaves the resources before it
- * deployed.
+ * Deploys the BPMN and DMN files of a bundle one by one, since the engine knows no bundle, see decision 28 in the repository's DECISIONS.md.
+ * The whole bundle is checked before the first file is sent, and what the engine refuses after that leaves the files before it deployed.
+ *
+ * They are deployed in the order of the bundle. Put a DMN file in front of the process that asks its decisions: an instance that starts in
+ * between fails at the business rule task.
  */
 class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
 
   /**
    * Reads the streams of the resources before it returns, and does not close them.
    *
-   * @return information whose `deploymentKey` holds the keys of the process definitions in the order of the resources, comma separated
+   * @return information whose `deploymentKey` holds one key for each resource in their order, comma separated: that of the process definition, or that of the DMN file
    * @throws IllegalArgumentException for a bundle that is empty or has a resource that cannot be deployed; nothing is deployed then
    */
   override fun deploy(cmd: DeployBundleCommand): CompletableFuture<DeploymentInformation> = commands.execute(cmd, { read(cmd.resources) }) { files ->
@@ -46,10 +48,16 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
 
   override fun meta(instance: MetaInfoAware): MetaInfo = EmptyMetaInfo
 
-  private fun EngineCalls.deploy(file: BpmnFile, before: List<BpmnFile>): Long {
+  private fun EngineCalls.deploy(file: ModelFile, before: List<ModelFile>): Long {
     var attempts = 0
     try {
-      return call { attempts++; deployProcess(file.content) }.key
+      return call {
+        attempts++
+        when (file.kind) {
+          ModelKind.BPMN -> deployProcess(file.content)
+          ModelKind.DMN -> deployDecisions(file.content)
+        }
+      }.key
     } catch (e: ZenBpmException) {
       // Only a refusal says that nothing happened, and only of its own attempt. One before it may have deployed the resource.
       val refused = attempts == 1 && e is ZenBpmException.Permanent && e.status in 400..499
@@ -58,17 +66,26 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
     }
   }
 
-  private class BpmnFile(val name: String, val content: ByteArray)
-
-  private fun read(resources: List<NamedResource>): List<BpmnFile> {
-    require(resources.isNotEmpty()) { "Resources must not be empty, at least one resource must be provided." }
-    resources.forEach { requireBpmn(it.name) }
-    return resources.map { BpmnFile(it.name, content(it)) }.onEach(::requireOneProcess)
+  private enum class ModelKind(val ending: String) {
+    BPMN(".bpmn"),
+    DMN(".dmn"),
   }
 
-  private fun requireBpmn(name: String) {
-    require(!name.endsWith(".dmn", ignoreCase = true)) { "The resource '$name' cannot be deployed: decisions are not supported yet." }
-    require(name.endsWith(".bpmn", ignoreCase = true)) { "The resource '$name' cannot be deployed: its name does not end with '.bpmn'." }
+  private class ModelFile(val name: String, val kind: ModelKind, val content: ByteArray)
+
+  private fun read(resources: List<NamedResource>): List<ModelFile> {
+    require(resources.isNotEmpty()) { "Resources must not be empty, at least one resource must be provided." }
+    val kinds = resources.map { kind(it.name) }
+    return resources.zip(kinds) { resource, kind -> ModelFile(resource.name, kind, content(resource)) }.onEach {
+      when (it.kind) {
+        ModelKind.BPMN -> requireOneProcess(it)
+        ModelKind.DMN -> requireDecisions(it)
+      }
+    }
+  }
+
+  private fun kind(name: String): ModelKind = requireNotNull(ModelKind.entries.find { name.endsWith(it.ending, ignoreCase = true) }) {
+    "The resource '$name' cannot be deployed: its name ends with neither '.bpmn' nor '.dmn'."
   }
 
   private fun content(resource: NamedResource): ByteArray {
@@ -86,8 +103,8 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
   }
 
   // The engine would take the elements of all processes for those of the last one, see decision 46 in the repository's DECISIONS.md.
-  private fun requireOneProcess(file: BpmnFile) {
-    val processes = processes(file)
+  private fun requireOneProcess(file: ModelFile) {
+    val processes = parse(file, ::bpmnProcesses)
     require(processes.dropLast(1).all { it.empty }) {
       "The resource '${file.name}' has the processes ${processes.joinToString { "'${it.id}'" }}. ZenBPM deploys one process per file: it would " +
         "run the elements of all of them as '${processes.last().id}' and know none of the others. Put each process into a file of its own."
@@ -98,12 +115,27 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
     }
   }
 
+  // The engine takes each of these without a word, see decision 50 in the repository's DECISIONS.md.
+  private fun requireDecisions(file: ModelFile) {
+    val decisions = parse(file, ::dmnDecisions)
+    val ids = decisions.mapNotNull { it.id }
+    require(ids.isNotEmpty()) { "The resource '${file.name}' has no decision with an id, so nobody could evaluate anything of it." }
+    val twice = ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    require(twice.isEmpty()) {
+      "The resource '${file.name}' has more than one decision with the id ${twice.joinToString { "'$it'" }}. ZenBPM would only ever evaluate the first one."
+    }
+    val circle = decisions.requiringThemselves()
+    require(circle.isEmpty()) {
+      "The decisions ${circle.joinToString { "'$it'" }} of the resource '${file.name}' require their own results. Evaluating one of them would end the engine."
+    }
+  }
+
   // A file the check cannot read is refused, for the engine takes some of those, and all processes in them.
-  private fun processes(file: BpmnFile): List<BpmnProcess> = try {
-    bpmnProcesses(file.content)
+  private fun <T> parse(file: ModelFile, parser: (ByteArray) -> T): T = try {
+    parser(file.content)
   } catch (e: XMLStreamException) {
     throw IllegalArgumentException("The resource '${file.name}' is no well-formed XML: ${e.message?.replace(Regex("\\s+"), " ")}", e)
   } catch (e: CharacterCodingException) {
-    throw IllegalArgumentException("The resource '${file.name}' is not encoded in UTF-8, the only encoding ZenBPM reads.", e)
+    throw IllegalArgumentException("The resource '${file.name}' is not encoded in UTF-8, the only encoding ZenBPM reads, or declares another one.", e)
   }
 }

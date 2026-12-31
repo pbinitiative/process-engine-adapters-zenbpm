@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.DecisionType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.HistoryEntry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.IncidentRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobRef
@@ -152,15 +154,63 @@ internal class EngineJsonTest {
   fun `a decision gives an object, a list, a bare value or nothing`() {
     fun output(name: String) = json.readDecision(RecordedAnswers.read(name)).also { assertThat(it.decisionInstanceKey).isPositive() }.output
 
-    assertThat(output("decision-object")).isEqualTo(mapOf("discount" to 20, "reason" to "high"))
-    assertThat(output("decision-list")).isEqualTo(listOf(mapOf("discount" to 10), mapOf("discount" to 2.5)))
-    assertThat(output("decision-value")).isEqualTo("a bare value")
-    assertThat(output("decision-null")).isNull()
+    assertThat(output("decision-object").asMap()).isEqualTo(mapOf("discount" to 20, "reason" to "high"))
+    assertThat(output("decision-list").entries()?.map { it.asMap() }).isEqualTo(listOf(mapOf("discount" to 10), mapOf("discount" to 2.5)))
+    assertThat(output("decision-value").convertTo(String::class.java)).isEqualTo("a bare value")
+    assertThat(output("decision-null").isNull).isTrue()
   }
 
   @Test
-  fun `a decision without an output is unreadable, which is not the output null`() {
-    assertThatThrownBy { json.readDecision("""{"decisionInstanceKey":1}""") }.isInstanceOf(UnreadableAnswer::class.java)
+  fun `the decision that was asked for is the first one, with the names of its outputs when a rule matched`() {
+    fun decision(name: String, change: (String) -> String = { it }) = json.readDecision(change(RecordedAnswers.read(name))).decision
+
+    val evaluated = decision("decision-object")
+    assertThat(evaluated.id).startsWith("result-shapes-").endsWith("-object")
+    assertThat(evaluated.name to evaluated.type).isEqualTo("Object" to DecisionType.DECISION_TABLE)
+    assertThat(evaluated.id).isEqualTo("${evaluated.resourceId}-object")
+    assertThat(evaluated.resourceKey).isGreaterThan(1L shl 53)
+    assertThat(evaluated.outputNames).containsExactly("discount", "reason")
+    assertThat(decision("decision-null").outputNames).isNull()
+    assertThat(decision("decision-value").type to decision("decision-value").outputNames).isEqualTo(DecisionType.LITERAL_EXPRESSION to null)
+    assertThat(decision("decision-value") { it.replace("LITERAL_EXPRESSION", "CONTEXT") }.type).isEqualTo(DecisionType.CONTEXT)
+    assertThat(decision("decision-value") { it.replace("LITERAL_EXPRESSION", "BOXED_LIST") }.type).isEqualTo(DecisionType.UNKNOWN)
+
+    val required = RecordedAnswers.read("decision-list").substringAfter("\"evaluatedDecisions\":[").substringBeforeLast("]}")
+    assertThat(decision("decision-value") { it.replaceFirst("\"matchedRules\":[]}", "\"matchedRules\":[]},$required") }.name).isEqualTo("Value")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["decisionInstanceKey", "decisionOutput", "evaluatedDecisions"])
+  fun `an evaluation that lacks what the contract promises is unreadable, and a missing output is not the output null`(field: String) {
+    val answer = JsonMapper().readTree(RecordedAnswers.read("decision-object")) as ObjectNode
+
+    assertThatThrownBy { json.readDecision(answer.without<ObjectNode>(field).toString()) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining(field)
+  }
+
+  @Test
+  fun `so is one that names no decision, or one without an id`() {
+    val answer = JsonMapper().readTree(RecordedAnswers.read("decision-object")) as ObjectNode
+
+    (answer["evaluatedDecisions"][0] as ObjectNode).remove("decisionId")
+    assertThatThrownBy { json.readDecision(answer.toString()) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("decisionId")
+    assertThatThrownBy { json.readDecision(answer.apply { putArray("evaluatedDecisions") }.toString()) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("empty")
+  }
+
+  /** A rule that is `null` would be read as no rule at all, which says something else about the output. */
+  @Test
+  fun `so is one with an empty place in a list`() {
+    fun answer() = JsonMapper().readTree(RecordedAnswers.read("decision-object")) as ObjectNode
+    fun ObjectNode.rules() = this["evaluatedDecisions"][0]["matchedRules"] as ArrayNode
+    val places = mapOf(
+      "evaluatedDecisions" to answer().apply { (this["evaluatedDecisions"] as ArrayNode).insertNull(0) },
+      "matchedRules" to answer().apply { rules().insertNull(0) },
+      "evaluatedOutputs" to answer().apply { (rules()[0]["evaluatedOutputs"] as ArrayNode).insertNull(0) },
+    )
+
+    for ((field, answer) in places) {
+      assertThatThrownBy { json.readDecision(answer.toString()) }.describedAs(field).isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining(field)
+    }
+    assertThatThrownBy { json.readPage("""{"items":[null],"totalCount":1}""", ProcessDefinitionCreated::class.java, page = 1, size = 10) }.isInstanceOf(UnreadableAnswer::class.java)
   }
 
   @ParameterizedTest
@@ -252,6 +302,20 @@ internal class EngineJsonTest {
       .isInstanceOf(UnreadableAnswer::class.java)
       .hasNoCause()
       .message().doesNotContain("secret").isNotBlank()
+  }
+
+  @Test
+  fun `variables that a converter of the application's cannot read make the answer unreadable, and what it throws is not quoted`() {
+    val refusing = object : VariablesConverter by JacksonVariablesConverter() {
+      override fun fromJson(json: String): Map<String, Any?> = throw IllegalStateException("secret")
+    }
+
+    for (read in listOf<(EngineJson) -> Any>(
+      { it.read(RecordedAnswers.read("instance"), ProcessInstanceRef::class.java) },
+      { it.readPartitionedPage(RecordedAnswers.read("instances"), ProcessInstanceRef::class.java, 1, 10) },
+    )) {
+      assertThatThrownBy { read(EngineJson(refusing)) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("variables").hasMessageNotContaining("secret")
+    }
   }
 
   @Test

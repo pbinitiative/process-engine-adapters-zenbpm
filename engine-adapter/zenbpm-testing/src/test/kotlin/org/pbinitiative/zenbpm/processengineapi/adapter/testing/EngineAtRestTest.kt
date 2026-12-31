@@ -102,6 +102,61 @@ internal class EngineAtRestTest {
   }
 
   @Test
+  fun `an instance rests in the second of two items, also when the engine began it in the millisecond in which it created the first`() {
+    // The engine makes the keys of all items before it begins with the first one, and its times have milliseconds.
+    engine(
+      instance = { row(1, token("TokenStateWaiting", 12)) },
+      children = { listOf(subProcess(20, "completed", "12.780"), subProcess(21, "failed", "12.780")) },
+      history = listOf(entry(11, "SUB_PROCESS", "12.779", "12.900"), entry(12, "SUB_PROCESS", "12.780")),
+    ) { rest, _ ->
+      rest.await { listOf(1) }
+
+      assertThat(looks).hasValue(2)
+    }
+  }
+
+  @Test
+  fun `an instance rests in a sub-process, also when a process it called in the same millisecond has ended`() {
+    // The first child is a sub-process of an earlier round, without which nobody would ask what the token waits for.
+    engine(
+      instance = { row(1, token("TokenStateWaiting", 11)) },
+      children = { listOf(subProcess(9, "completed", "12.700"), row(20, state = "completed", parent = 1), subProcess(21, "failed", "12.780")) },
+      history = listOf(entry(8, "SUB_PROCESS", "12.700", "12.750"), entry(11, "SUB_PROCESS", "12.780")),
+    ) { rest, _ ->
+      rest.await { listOf(1) }
+
+      assertThat(looks).hasValue(2)
+    }
+  }
+
+  @Test
+  fun `an instance rests in a sub-process, also when an event sub-process ended before it was entered`() {
+    // The history has no entry for an event sub-process. The key tells the first from the one the token waits for, and the time the second, for the token may have had its key for long.
+    engine(
+      instance = { row(1, token("TokenStateWaiting", 11)) },
+      children = { listOf(subProcess(9, "completed", "12.780"), subProcess(12, "completed", "12.700"), subProcess(21, "failed", "12.780")) },
+      history = listOf(entry(11, "SUB_PROCESS", "12.780")),
+    ) { rest, _ ->
+      rest.await { listOf(1) }
+
+      assertThat(looks).hasValue(2)
+    }
+  }
+
+  @Test
+  fun `the end of a sub-process is seen behind one that had no items and so no child`() {
+    engine(
+      instance = { row(1, if (it < 6) token("TokenStateWaiting", 12) else token("TokenStateWaiting", 13)) },
+      children = { listOf(subProcess(22, "completed", "12.810")) },
+      history = listOf(entry(11, "SUB_PROCESS", "12.789", "12.790"), entry(12, "SUB_PROCESS", "12.809"), entry(13, "SERVICE_TASK", "13.000")),
+    ) { rest, _ ->
+      rest.await { listOf(1) }
+
+      assertThat(looks).hasValue(7)
+    }
+  }
+
+  @Test
   fun `an instance that a node does not know yet, and an engine that does not answer, are asked again`() {
     engine(instance = { if (it < 3) null else row(1, token("TokenStateWaiting")) }) { rest, _ ->
       rest.await { listOf(1) }
@@ -186,8 +241,8 @@ internal class EngineAtRestTest {
 
   private fun token(state: String, element: Int = 11) = """{"elementInstanceKey": $element, "elementId": "e", "state": "$state", "createdAt": "2026-12-30T15:14:12Z"}"""
 
-  private fun entry(element: Int, type: String, second: String = "12.780") =
-    """{"key": $element, "processInstanceKey": 1, "elementId": "e", "elementType": "$type", "createdAt": "2026-12-30T15:14:${second}Z", "inputVariables": {}}"""
+  private fun entry(element: Int, type: String, second: String = "12.780", end: String? = null) =
+    """{"key": $element, "processInstanceKey": 1, "elementId": "e", "elementType": "$type", "createdAt": "2026-12-30T15:14:${second}Z", ${end?.let { "\"completedAt\": \"2026-12-30T15:14:${it}Z\", " }.orEmpty()}"inputVariables": {}}"""
 
   private fun subProcess(key: Int, state: String, second: String = "12.780") = row(key, state = state, parent = 1).replace("callActivity", "subprocess").replace("12.78Z", "${second}Z")
 

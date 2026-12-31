@@ -8,6 +8,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.springboot
 
 import dev.bpmcrafters.processengineapi.correlation.CorrelationApi
 import dev.bpmcrafters.processengineapi.correlation.SignalApi
+import dev.bpmcrafters.processengineapi.decision.EvaluateDecisionApi
 import dev.bpmcrafters.processengineapi.deploy.DeploymentApi
 import dev.bpmcrafters.processengineapi.impl.task.ObservedServiceTaskCompletionApi
 import dev.bpmcrafters.processengineapi.impl.task.ObservedUserTaskCompletionApi
@@ -27,6 +28,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.correlation.CorrelationApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.correlation.SignalApiImpl
+import org.pbinitiative.zenbpm.processengineapi.adapter.decision.EvaluateDecisionApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.deploy.DeploymentApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.process.StartProcessApiImpl
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ConcurrentSubscriptionRepository
@@ -94,6 +96,10 @@ class ZenBpmAdapterAutoConfiguration {
   @Bean("zenbpm-deploy-api")
   @ConditionalOnMissingBean
   fun zenBpmDeploymentApi(commands: EngineCommands): DeploymentApi = DeploymentApiImpl(commands)
+
+  @Bean("zenbpm-evaluate-decision-api")
+  @ConditionalOnMissingBean
+  fun zenBpmEvaluateDecisionApi(commands: EngineCommands): EvaluateDecisionApi = EvaluateDecisionApiImpl(commands)
 
   /**
    * One of the application's own has to be safe for concurrent use, and to hand out the very objects it was given: subscriptions are told apart by identity, also when they

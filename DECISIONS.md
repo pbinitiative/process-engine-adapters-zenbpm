@@ -241,12 +241,17 @@ setting of a mapper:
 |---|---|---|
 | a `LocalDate` or `Instant` | written as an ISO text | refused with an `IllegalArgumentException`, until the mapper has the module for `java.time` |
 | an enum with a `toString` of its own | written with `toString` | written with its name |
+| a date that is read as a `LocalDate`, in the result of a decision | read from an ISO text | refused, until the mapper has that module |
+| a `null` or an empty text that is read as a number of a primitive type | refused | 0; the adapter keeps a result that is `null` itself from it (decision 29) |
+| a property the class does not have | left out | refused |
 | a text of a variable that is read | up to the limit of Jackson, 100 million characters since 3.1 | up to 20 million characters; any length with the client's own mapper |
 
 *The order and the second converter were decided by the pipeline on 2026-12-30 in the owners' place.* `ZenBpmAutoConfigurationTest` and `VariablesConvertersTest` hold this.
 
 The engine keeps numbers as 64-bit floats, so a whole number above 2^53 comes back rounded (gap 21); the adapter does not wrap large
 integers in strings on its own, because the model's expressions would then see strings.
+
+A Kotlin data class needs a mapper with `jackson-module-kotlin`. Spring Boot adds the module when it is on the class path, and the adapter does not bring it.
 
 ### 32. Log messages carry ids of the form `PROCESS-ENGINE-ZENBPM-nnn`
 
@@ -278,12 +283,13 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 
 - `EngineJson` writes the requests and reads the answers with a mapper of the client's own, on Jackson 2. Quarkus uses that one,
   Spring Boot 4 manages it beside its own Jackson 3, and the Camunda 8 adapter and the VanillaBP adapter use it.
-- `VariablesConverter` turns a map into JSON and JSON into a map, and is all an application's mapper has to do with. The client
+- `VariablesConverter` turns a map into JSON, JSON into a map, and one JSON value into a type that is asked for, which is what the result of a decision needs (decision 29). It is all an application's mapper has to do with. An
+  application's own converter has to write all three: a default that goes through the map would lose digits. A failure quotes no data, neither in its text nor in a cause. The client
   brings `JacksonVariablesConverter` for Jackson 2; one for Jackson 3 is a class of a few lines. A variable that is `null` is sent
   whatever the mapper is told, because the engine tells it from a variable that is missing. `JacksonVariablesConverterTest` holds that.
 
 The answers are read through annotated constructors and without `jackson-module-kotlin`, which would bring `kotlin-reflect` into every
-application. A field the contract promises and an answer lacks makes the answer unreadable, and an enum value the adapter does not
+application. A field the contract promises and an answer lacks makes the answer unreadable, and so does an empty place in a list, and an enum value the adapter does not
 know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`). The starter does bring `kotlin-reflect`, because Spring needs it to
 use the default values of a Kotlin class, and nothing else in a Java application has it. The client and the core stay without.
 
@@ -358,7 +364,7 @@ each attempt is a new message, so it ends when the future is done (decision 25).
 
 *Decided by the pipeline on 2026-12-30 in the owners' place.*
 
-**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
+**Names.** The API beans are named as in the Camunda 8 starter, with `zenbpm-` in place of `c8-`: `zenbpm-start-process-api`, `zenbpm-correlation-api`, `zenbpm-signal-api`, `zenbpm-deploy-api`, `zenbpm-evaluate-decision-api`, `zenbpm-service-task-completion`, `zenbpm-user-task-completion` and
 `zenbpm-user-task-modification`. The subscription API is `zenbpm-task-subscription-api`; there it is called `c8-task-completion-api`, which looks like a slip.
 
 **Every bean gives way to one of the same type.** So a second adapter in the application would take the place of this one's APIs, whatever its names. Two of them do not work anyway: the lifecycle asks for the one `TaskSubscriptionApi`.
@@ -378,9 +384,12 @@ interrupted, and then the client is closed. A correlation with an open window (d
 
 ### 28. A bundle is deployed resource by resource, and its key lists the definition keys
 
-Resources ending in `.bpmn`, in upper or lower case, go to `POST /process-definitions` in the order given. *Planned: those ending in `.dmn` go to
-`POST /dmn-resource-definitions`; until then they are refused.* Any other resource is refused before the first call. The engine has no
-deployment entity (gap 18), so `deploymentKey` is the list of definition keys, comma separated, and `deploymentTime` is `null`.
+Resources ending in `.bpmn`, in upper or lower case, go to `POST /process-definitions`, and those ending in `.dmn` to `POST /dmn-resource-definitions`,
+in the order given. Any other resource is refused before the first call. The engine has no deployment entity (gap 18), so `deploymentKey` is the list of
+definition keys, comma separated and one for each file, and `deploymentTime` is `null`.
+
+**The adapter does not reorder a bundle.** An instance that reaches a business rule task before its decision is deployed fails there, so a DMN file belongs in front of the
+process that asks its decisions (`DeploymentApiIT`, "an instance that asks a decision nobody has deployed yet fails, ...").
 
 All streams are read before `deploy` returns, on the caller's thread: a repetition needs the bytes a second time, and a caller may close its
 streams as soon as it has the future. The adapter does not close them.
@@ -390,16 +399,24 @@ that one that it was not deployed only when the engine refused the first attempt
 whose answer was lost may have deployed it. Repeating
 the bundle, with streams that are open again, is safe, since the engine answers an unchanged resource with its existing key.
 
-**That holds only while nothing else was deployed in between.** A definition without a version tag that is sent again after a newer one becomes
+**That holds only while nothing else was deployed in between.** A process without a version tag that is sent again after a newer one becomes
 the latest version once more; one with a tag keeps its key and its place (`DeploymentApiIT`, "an older version ..."). Two releases of an
 application that both deploy at startup can therefore switch the latest version back and forth during a rolling update. The reference page
 will recommend version tags.
+
+**For DMN files it holds less.** A version tag does not keep one in its place: an older file that is sent again is the latest one once more, tag or not ("an older DMN file ..."). *Until E09 this entry spoke of processes only, since DMN files were refused.* So two releases switch
+what is evaluated at the latest version. An evaluation that names the tag gets the content of that tag, unless somebody deployed other content under it.
+
+And two DMN files need two ids for their `definitions`. The engine takes files with one id for versions of one file and compares a file with the latest of them only. Both can be evaluated all the same, but each deployment of such a bundle adds a version of both ("two DMN files with one id ...").
+
+**A DMN file that is deployed several times at the same moment** can be stored more than once, with the same content, and an answer can name a key that the engine does not have (gap 39). What is evaluated is right whichever wins, and no command of the API takes such a key. The adapter does nothing about it: a second deployment to learn the
+key could put an older file on top.
 
 The client's own repetition (decision 7) has the same limit, and the normal time of 30 seconds. It is not rare: the engine itself tries for up to
 15 seconds to reach a leader (`deployRetryFor` in `zenbpm/internal/cluster/node.go`), longer than the client waits for an answer, so during an
 election a deployment is usually sent more than once. The repetition finds the version the first request left and adds none ("a deployment
 whose answer is lost is repeated, and there is one version"). Only when somebody else deployed a newer version of the same process within those seconds does it put
-the older one on top again, and only without a version tag. A shorter time would make that rarer and give up on elections, so there is none.
+the older one on top again, and a process only without a version tag. A shorter time would make that rarer and give up on elections, so there is none.
 
 A `500` can leave a definition behind too: a second process that begins with a message somebody else holds is stored and can be started by definition,
 but its message does not reach it (gap 35). The text "may be deployed all the same" is right for it. Deploying it again helps as soon as nobody holds the
@@ -424,7 +441,64 @@ process without an id is refused when another one stands in front of it.
 The file is read with the parser of the JDK, without its document type and external entities. **A file that is not well-formed is refused as well.** The
 engine is more lenient: it takes one with a line break in front of the XML declaration or with text behind the root element, and merges the
 processes in it like those of any other. A check that let through what it cannot read would miss exactly these. A file in another encoding than
-UTF-8 is refused too; the engine answers `400` to it. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this.
+UTF-8 is refused too, and so is one that declares another encoding or another version of XML than 1.0, whatever its bytes are; the engine answers `400` to it, which would come after the files in front of it were deployed. `BpmnProcessesTest`, `DeploymentApiImplTest` and `DeploymentApiIT` hold this. Which DMN files are refused says decision 50.
+
+### 29. A decision is evaluated at its latest version unless a version tag is given
+
+`decisionRef` is the id of the decision. Without a restriction its latest version is evaluated, whichever DMN file has it. The restriction `processDefinitionVersionTag` selects the latest version that has this tag; one without a text is refused, since the engine would take it for
+"without a tag". A tenant is ignored (decision 27).
+
+**An evaluation is repeated** when its answer is lost (decision 7). It changes nothing but the engine's history, which then has a row more (`EvaluateDecisionApiIT`, "an evaluation whose answer is lost is repeated, ...").
+
+**The result has the engine's shape and not that of Camunda 8:**
+
+| Decision | The engine answers | `asType` | `asMap` | `asList` |
+|---|---|---|---|---|
+| table, one output with a name | `{"discount":20}` | the value of the output, 20 | the object | fails |
+| table, several outputs | `{"discount":20,"reason":"high"}` | the object as a class | the object | fails |
+| table, one output without a name | `20` | the value | fails, unless the value is an object | fails, unless it is a list |
+| `RULE ORDER`, and `COLLECT` without an aggregation | a list, also for one rule or none | the whole list | fails | one output for each rule, each like those above |
+| `COLLECT` with an aggregation | like a table with one output | the value | the object, if the output has a name | fails |
+| literal expression, context | the value | the value | the object, if it is one | the list, if it is one |
+| no rule matches | `null`; for an aggregation `{"discount":null}`, for `COUNT` `{"discount":0}` | `null`, or the 0 | `null`, or the object | an empty list for `null`, else fails |
+
+"Fails" is an `IllegalStateException` that names the decision, the shape of its result and the type, and not a word of the value, which is the application's data and would get into a log. That holds for what a deserializer of the application throws as well.
+
+**A failed evaluation can hold the application's data.** The engine quotes all variables when an expression cannot be evaluated (gap 45), and the exception passes its text on, as that of every call does (decision 7). It is the only place that says what is wrong with the model. The text comes in many forms, so cutting the
+variables out would be a guess that stops working without anybody noticing. The KDoc warns, and the reference page will. *Decided by the pipeline on 2026-12-31 in the owners' place, after two reviews had asked.*
+
+**An object with one value is taken apart only when it is the named output of a table.** A literal expression that returns `{"only":5}`, and a table whose output has no name and that value, look the same. There the object is what the model returns, and an application that asks for a class gets it filled. The answer tells the cases apart: it has the type of
+the decision and the names of the outputs of the rules that matched. When no rule matched it names none, and an object is then the result of an aggregation. *The draft took every object with one entry apart; changed on 2026-12-30, because such an object could not have been read as a class at all.*
+A decision that only returns the result of a table it requires is a literal expression, so its `asType` gets the object; `asMap` has the value.
+
+**`null` is no result, for every type.** `Double::class.java` is the primitive type in Kotlin, and Jackson 2 makes 0 of a `null` for it: "no discount" would be a discount of 0. So the adapter looks before it asks a mapper.
+
+**The value goes from the engine's text into the type that is asked for**, through the application's converter (decision 31) and without a stop at a map or a `Double`. What nearly fits is the mapper's affair: both Jacksons read 10.5 as the `Int` 10.
+
+**`meta`** has `decisionDefinitionId`, `decisionDefinitionName`, `decisionRequirementsId`, `decisionRequirementsKey` and `decisionInstanceKey`, named as other adapters name them, for the decision that was asked for. The version in the answer is left out: it counts the DMN file, and not the decision ("the engine takes an empty version tag ..., and tells the version of the file").
+
+**A dot in `decisionRef`.** At the latest version `a.b` is the decision `b` of the file whose `definitions` have the id `a`. That is passed on, since two files may have a decision of one id. So a decision with a dot in its own id is found with a version tag only (gap 43), and the exception says so.
+
+What the engine cannot evaluate fails the future: the hit policies `PRIORITY` and `OUTPUT ORDER`, and the other cases of gap 40. **One case does not fail:** a decision that calls a business knowledge model returns `null` (gap 44), which looks like "no rule matched". *The draft said that the engine refuses the two policies; it deploys them.*
+
+`DecisionEvaluationResultImplTest`, `EvaluateDecisionApiImplTest` and `EvaluateDecisionApiIT` hold this, and `DecisionsIT` in an application with Jackson 3.
+
+### 50. A DMN file is refused when nobody could evaluate its decisions, or when evaluating one would end the engine
+
+*Decided by the pipeline on 2026-12-30 in the owners' place; no question was open for it.*
+
+The engine takes nearly every XML file as DMN and answers `201` (gap 40). The application would hear of a mistake only when it evaluates, or never. So the adapter reads a DMN file as it reads a BPMN file (decision 46) and refuses the bundle before the first call when the file
+
+- is not well-formed, or not UTF-8. The engine keeps what is in the first root element and drops what follows;
+- has no decision with an id, like a BPMN file under the wrong name. Nobody could evaluate anything of it. A decision without an id beside others is accepted: the others work;
+- has two decisions with one id. The engine evaluates the first one always;
+- has decisions that require their own results, directly or through each other. **Evaluating one ends the engine's process** (gap 41), and the client would repeat the evaluation, because a broken connection does no harm as a rule (decision 7). With several nodes it would probably reach the next one; that was not tried.
+
+A decision is what the engine takes for one: a child of the root element with that local name, whatever its namespace, and what it requires are the `requiredDecision` elements in its `informationRequirement` elements.
+
+**Nothing else is checked:** not the hit policies, not the FEEL expressions, not whether a required decision is there. Such a check would be a second engine that goes stale with the first change of the real one, and only the decision itself is affected. Gap 40 says what cannot be evaluated. A business knowledge model is not refused either, although the engine leaves it out without an error (gap 44): modelers also draw one as a note, and a file with such a note works.
+
+`DmnDecisionsTest`, `DeploymentApiImplTest` and `DeploymentApiIT` ("the engine takes DMN files of which nobody can evaluate anything, ..."; "the engine takes a decision that requires itself ...") hold this.
 
 ### 22. A start by definition starts the latest version and may carry a business key
 
@@ -473,8 +547,8 @@ engine node cannot show.
 The engine has no tenants (gap 2). `tenantId` and `withoutTenantId` are in every supported set, so that an application written for several engines, which passes a tenant
 on every call, runs unchanged. The one set without them is that of the signals, which are all refused (decision 26). The adapter does nothing with the value: it is not
 sent to the engine, a `DeployBundleCommand` with a tenant is deployed for everybody, a start with one is a start like any other, a message with one goes to whoever waits
-for it, and no error or warning is written. `DeploymentInformation` and `ProcessInformation` carry no tenant. `DeploymentApiIT`, `StartProcessApiIT` and
-`CorrelationApiIT` hold this ("a tenant changes nothing").
+for it, a decision is evaluated as without one, and no error or warning is written. `DeploymentInformation`, `ProcessInformation` and the meta of a decision's result carry no tenant. `DeploymentApiIT`, `StartProcessApiIT`,
+`CorrelationApiIT` and `EvaluateDecisionApiIT` hold this ("a tenant changes nothing").
 
 A subscription restricted to a tenant is registered like any other and receives every task, whose meta carries no tenant (`ServiceTaskMatchingIT`, `UserTaskDeliveryIT`). One
 case is refused: a subscription that names both restrictions, which contradict each other. `AbstractTaskSubscriptionApiImpl` of the API checks that
@@ -1114,7 +1188,8 @@ An assertion that fails says where the instance stands: its active elements, tho
 within two seconds. It is compared as JSON with one kind of number, which rounds as the engine does (gap 21).
 
 **What an operation set off is there when its future is done.** `ProcessTestRuntimeApis` asks for that, and the engine answers earlier (gap 38). So the futures of a start, a completion, an error, a failure and a message wait until the instance has come to rest: none of its tokens runs, nor one of the rows below it, and a second look finds the same. The end of a sub-process is
-an exception: the engine stores it first and only then moves the instance around it, and no token runs in between. That takes as long as its writes do, so no pause between two looks is long enough. It is told from what is stored: a token still waits at a sub-process that has completed. A task leads to the outermost instance
+an exception: the engine stores it first and only then moves the instance around it, and no token runs in between. That takes as long as its writes do, so no pause between two looks is long enough. It is told from what is stored: a token still waits at a sub-process that has completed. The engine does not say which child a token belongs to, so
+the children are given to the entries of the history in the order of both, each to one. A task leads to the outermost instance
 around it. The API does not tell whom a message reached, so there all instances of the test are waited for, and before the timers are moved as well. After `zenbpm.timeout` the wait is given up with a warning. It fails nothing, because the operation was carried out, and an instance that goes in circles never rests.
 
 **A query asks once.** The contract has it never wait, so it is not repeated either while the engine cannot be reached. An assertion is.

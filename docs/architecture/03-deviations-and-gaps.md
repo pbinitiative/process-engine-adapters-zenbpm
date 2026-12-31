@@ -76,7 +76,14 @@ repeat such a call. (Gap 25)
 
 **A collected decision result keeps its output names.** For a `COLLECT` or `RULE ORDER` table with one named output
 Camunda 8 returns a list of values; ZenBPM returns a list of objects with one entry each. `asType` with a scalar type
-gives the value, and `asMap` the object. (D29)
+gives the value, and `asMap` the object. A table with a single result has its name in the same way. An object with one entry that comes from a literal
+expression, or from an output without a name, stays an object for `asType` too. (D29)
+
+**A date in the result of a decision is no date.** The engine returns the inside of the library it computes with. Let the model return a text, with `string(...)`. (Gap 42)
+
+**A decision with a dot in its id needs a version tag.** Without one `a.b` is the decision `b` of the DMN file `a`. (Gap 43)
+
+**A DMN file belongs in front of the process that asks its decisions** in a bundle, and a version tag does not keep an older file from becoming the latest version again when it is deployed once more. (Gap 18)
 
 **Two instances cannot wait for the same message name and correlation key.** The second one fails with an incident.
 (Gap 28)

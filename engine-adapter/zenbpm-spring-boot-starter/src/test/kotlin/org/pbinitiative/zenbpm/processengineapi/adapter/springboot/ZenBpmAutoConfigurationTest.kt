@@ -8,6 +8,7 @@ import dev.bpmcrafters.processengineapi.correlation.CorrelateMessageCmd
 import dev.bpmcrafters.processengineapi.correlation.Correlation
 import dev.bpmcrafters.processengineapi.correlation.CorrelationApi
 import dev.bpmcrafters.processengineapi.correlation.SignalApi
+import dev.bpmcrafters.processengineapi.decision.EvaluateDecisionApi
 import dev.bpmcrafters.processengineapi.deploy.DeploymentApi
 import dev.bpmcrafters.processengineapi.impl.task.SubscriptionRepository
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
@@ -158,6 +159,7 @@ class ZenBpmAutoConfigurationTest {
     val converter = object : VariablesConverter {
       override fun toJson(variables: Map<String, Any?>) = "own"
       override fun fromJson(json: String) = emptyMap<String, Any?>()
+      override fun <T : Any> fromJson(json: String, type: Class<T>): T? = null
     }
 
     // Spring Boot's own, of Jackson 3
@@ -272,6 +274,7 @@ class ZenBpmAutoConfigurationTest {
       "zenbpm-correlation-api" to CorrelationApi::class,
       "zenbpm-signal-api" to SignalApi::class,
       "zenbpm-deploy-api" to DeploymentApi::class,
+      "zenbpm-evaluate-decision-api" to EvaluateDecisionApi::class,
       "zenbpm-task-subscription-api" to TaskSubscriptionApi::class,
       "zenbpm-service-task-completion" to ServiceTaskCompletionApi::class,
       "zenbpm-user-task-completion" to UserTaskCompletionApi::class,

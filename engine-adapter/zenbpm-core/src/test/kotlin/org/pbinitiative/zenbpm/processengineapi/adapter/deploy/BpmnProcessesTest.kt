@@ -59,6 +59,24 @@ internal class BpmnProcessesTest {
     assertThat(printed).isEmpty()
   }
 
+  /** The engine goes by what the file declares, also when every byte would be right. */
+  @ParameterizedTest
+  @ValueSource(strings = ["ISO-8859-1", "US-ASCII", "UTF8", "UTF-16"])
+  fun `a declared encoding other than UTF-8 is an error`(encoding: String) {
+    assertThatThrownBy { bpmnProcesses("<?xml version='1.0' encoding='$encoding'?><a/>".encodeToByteArray()) }.isInstanceOf(CharacterCodingException::class.java)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["", "<?xml version='1.0'?>", "<?xml version='1.0' encoding='utf-8'?>", "<?xml version='1.0' encoding='Utf-8' standalone='yes'?>"])
+  fun `one without an encoding, or with UTF-8 in any case, is read`(declaration: String) {
+    assertThat(bpmnProcesses("$declaration<a><process id='p'/></a>".encodeToByteArray()).map { it.id }).containsExactly("p")
+  }
+
+  @Test
+  fun `another version of XML than 1 point 0 is an error`() {
+    assertThatThrownBy { bpmnProcesses("<?xml version='1.1'?><a/>".encodeToByteArray()) }.isInstanceOf(XMLStreamException::class.java).hasMessageContaining("1.1")
+  }
+
   @Test
   fun `a byte order mark is passed over`() {
     assertThat(bpmnProcesses("\uFEFF<?xml version='1.0' encoding='UTF-8'?><a><process id='p'/></a>".encodeToByteArray()).map { it.id }).containsExactly("p")
