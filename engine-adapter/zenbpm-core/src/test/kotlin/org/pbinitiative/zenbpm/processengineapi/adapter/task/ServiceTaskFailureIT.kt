@@ -56,6 +56,22 @@ internal class ServiceTaskFailureIT {
     assertThat(engine.client.instance(instance)?.variables).isEqualTo(mapOf("before" to true, "receipt" to null, "missing" to 2, "note" to "x"))
   }
 
+  /** The pattern of the bpm-crafters examples: the work is done in the payload supplier, nobody waits for the futures, and an exception decides how the task ends. */
+  @Test
+  fun `a handler that works in the payload supplier can end the task by what that throws`() = application {
+    val (instance, tasks) = shipping(Tasks { task ->
+      try {
+        completion.completeTask(CompleteTaskCmd(task.taskId, PayloadSupplier { throw NoSuchElementException("nothing left") }))
+      } catch (e: NoSuchElementException) {
+        completion.completeTaskByError(CompleteTaskByErrorCmd(task.taskId, "mapped", e.message, mapOf("missing" to 2)))
+      }
+    })
+
+    assertThat(tasks.awaitEnd().reason).isEqualTo(TaskInformation.COMPLETE)
+
+    assertThat(elements(instance)).contains("out-of-stock").doesNotContain("shipped")
+  }
+
   @Test
   fun `an error nothing catches is accepted and becomes an incident`() = application {
     val (instance, tasks) = shipping()
@@ -221,9 +237,8 @@ internal class ServiceTaskFailureIT {
   private fun application(test: ApplicationUnderTest.() -> Unit) = ApplicationUnderTest(engine).use { it.start().test() }
 
   /** An instance that waits at the second task, and the handler that got it. */
-  private fun ApplicationUnderTest.shipping(): Pair<Long, Tasks> {
+  private fun ApplicationUnderTest.shipping(tasks: Tasks = Tasks()): Pair<Long, Tasks> {
     val process = deployed(TestModel.bpmn("two-tasks"))
-    val tasks = Tasks()
     subscribe("${process.id}-charge", Tasks { completion.completeTask(CompleteTaskCmd(it.taskId)) })
     subscribe("${process.id}-ship", tasks)
     return (engine.client.startInstance(process.id, mapOf("before" to true)).key to tasks).also { tasks.await() }

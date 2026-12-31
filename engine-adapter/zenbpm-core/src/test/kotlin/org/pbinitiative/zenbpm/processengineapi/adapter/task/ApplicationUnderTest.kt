@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
+import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.task.ServiceTaskCompletionApi
 import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd
 import dev.bpmcrafters.processengineapi.task.TaskHandler
@@ -83,6 +84,18 @@ internal class Tasks(private val then: (HandledTask) -> Unit = {}) : TaskHandler
   fun awaitEnd(number: Int = 1): TaskInformation {
     eventually { ended.size >= number }
     return ended[number - 1]
+  }
+}
+
+/** A payload supplier that throws, and keeps on which threads it was asked. */
+internal class FailingSupplier : PayloadSupplier {
+
+  val thrown = IllegalStateException("out of stock")
+  val askedOn: MutableList<Thread> = CopyOnWriteArrayList()
+
+  override fun get(): Map<String, Any?> {
+    askedOn += Thread.currentThread()
+    throw thrown
   }
 }
 

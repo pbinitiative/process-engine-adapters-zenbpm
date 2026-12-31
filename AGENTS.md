@@ -32,7 +32,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
   files with the engine, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
-- `examples`: *planned: E10.*
+- `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the model and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
+  list or is not made. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
 - `docs`: the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
@@ -46,6 +47,7 @@ and no reflection beyond Jackson's.
 ```bash
 bin/build-engine-image.sh                                      # once per engine pin; takes some minutes
 ./mvnw clean verify                                            # everything: unit tests, engine tests, conventions
+./mvnw clean verify -DskipExamples                             # without the examples
 ./mvnw -pl engine-adapter/adapter-testing clean test           # the conventions alone
 ./mvnw -pl engine-adapter/zenbpm-core -am clean verify         # one module with what it needs
 ./mvnw -pl engine-adapter/adapter-testing clean test -Dtest=SourceFileConventionsTest                  # one test class

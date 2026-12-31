@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.Empty
+import dev.bpmcrafters.processengineapi.PayloadSupplier
 import dev.bpmcrafters.processengineapi.impl.task.TaskSubscriptionHandle
 import dev.bpmcrafters.processengineapi.task.ChangeAssignmentModifyTaskCmd.UnassignTaskCmd
 import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
@@ -26,9 +27,11 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmCommandRetry
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobState
+import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCommands
 import org.pbinitiative.zenbpm.processengineapi.adapter.failure
 import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.logged
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
@@ -393,6 +396,41 @@ internal class ZenBpmUserTaskCompletionApiImplTest {
     assertThatIllegalArgumentException().isThrownBy { endWithError(code = code) }.withMessageContaining("needs a code")
 
     verify(client, never()).failJob(any(), any())
+  }
+
+  @Test
+  fun `what a payload supplier throws is thrown by the call, on the thread of the caller, and leaves the task as it is`() {
+    val failing = FailingSupplier()
+    val tasks = delivered()
+    engine.requests.clear()
+
+    val completion = runCatching { application.completion.completeTask(CompleteTaskCmd("1", failing)) }
+    val error = runCatching { application.completion.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null, failing)) }
+
+    assertThat(listOf(completion, error)).allMatch { it.exceptionOrNull() === failing.thrown }
+    assertThat(failing.askedOn).hasSize(2).containsOnly(Thread.currentThread())
+    assertThat(engine.requests).isEmpty()
+    assertThat(tasks.ended).isEmpty()
+    // No command is under way that a look would leave the end to.
+    lookAt(1L to JobState.COMPLETED)
+    assertThat(tasks.ended).hasSize(1)
+  }
+
+  @Test
+  fun `a payload that is changed after the call is sent as it was, and is asked for once`() {
+    val waiting = CopyOnWriteArrayList<Runnable>()
+    val later = ZenBpmUserTaskCompletionApiImpl(EngineCommands(client, ZenBpmCommandRetry(Duration.ofMillis(300)), waiting::add), application.openTasks)
+    val payload = mutableMapOf("a" to 0)
+    val supplier = PayloadSupplier { payload.also { it.compute("a") { _, asked -> checkNotNull(asked) + 1 } } }
+    delivered()
+
+    later.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null, supplier))
+    later.completeTask(CompleteTaskCmd("1", supplier))
+    payload.clear()
+    waiting.forEach(Runnable::run)
+
+    verify(client).failJob(1, JobFailure("Unknown error", errorCode = "code", variables = mapOf("a" to 1)))
+    verify(client).completeJob(1, mapOf("a" to 2))
   }
 
   @Test

@@ -30,6 +30,8 @@ This is the layout of the Camunda 8 adapter plus two modules. Engine translation
 properties in the starter, the `ProcessTestInitializer` in testing. The examples come with the example application;
 there is no module for them yet.
 
+*Since 2026-12-31 there is: `examples/java-common-fixture` and `examples/java-zenbpm`, in a Maven profile that is active unless `-DskipExamples` is given. They are not published and not in the BOM. Their packages start with `org.pbinitiative.zenbpm.example`.*
+
 The client has a module of its own because it knows the engine and nothing of the Process Engine API: core
 translates, the client only talks to ZenBPM, and a later Quarkus extension uses it as it is. It is not a library
 shared with the VanillaBP adapter.
@@ -329,6 +331,8 @@ A small fixed pool for the extensions was planned and would not do: an engine th
 
 ### 41. A preflight check is refused, a synchronous command runs on the caller's thread, and what is wrong with a command is thrown
 
+*What it says of payload suppliers is superseded by 51 on 2026-12-31 for the commands that end a task: their supplier is asked on the caller's thread, and what it throws is thrown. The rest holds.*
+
 *The first part was planned; how a refusal arrives was decided by the pipeline on 2026-12-29 in the owners' place.*
 
 Commands carry an `ExecutionMode`, and `EngineCommands` handles it for every API:
@@ -359,6 +363,24 @@ does not end it: a call that was sent cannot be taken back, and its repetitions 
 each attempt is a new message, so it ends when the future is done (decision 25).
 
 `EngineCommandsTest` holds this section.
+
+### 51. The payload that ends a task is asked for on the caller's thread, and what its supplier throws is thrown
+
+*Decided by the pipeline on 2026-12-31 in the owners' place. It supersedes a sentence each in 13 and 41.*
+
+`completeTask` and `completeTaskByError`, of service tasks and of user tasks, ask their `PayloadSupplier` before they return, on the thread that called them. What it throws is thrown by the call: nothing was sent, no command is under way for the task, and the caller can
+end the task another way.
+
+The example application of the Camunda 8 adapter relies on it. Its handlers do their work inside the supplier, do not look at the future, and catch what the work throws to end the task with a BPMN error or a failure. The Camunda 8 adapter asks on the caller's thread, so that works there. With the supplier
+on the thread of the command the exception ended in a future nobody looked at: the task stayed open, its lock was kept, and nothing was logged. The API leaves the thread open, and the adapter for Camunda 7 asks on that of its executor.
+
+- The supplier is asked once, also when the call to the engine is repeated.
+- It runs before the command begins for the task. Behind that, one that throws would leave a command that never ends, and a handler's own failure would wait for it.
+- The map it returns is copied, so a caller may change its own afterwards. The values in it are not copied.
+- **What happens later still fails the future only,** a value that cannot be written as JSON and a refusal of the engine included. A handler that does not look at the future does not learn of them.
+- The other commands ask on the thread of the command, as 41 says. In the Camunda 8 adapter a start and a correlation do so too.
+
+`ZenBpmServiceTaskCompletionApiImplTest`, `ZenBpmUserTaskCompletionApiImplTest` and `ServiceTaskFailureIT` ("a handler that works in the payload supplier can end the task by what that throws") hold this.
 
 ### 47. The starter adds the adapter's beans to an application and changes nothing else in it
 
@@ -773,6 +795,8 @@ The engine keeps a sub-process and a multi-instance body as instance rows of the
 process is an instance of its own, as on Camunda 8. A type this version of the adapter does not know ends the walk as well: whether such a row belongs to its parent, nobody can say.
 
 ### 13. A completion payload is sent with the completion only and reaches the process through the model's output mappings
+
+*On which thread the payload is asked for is superseded by 51 on 2026-12-31: on the caller's. It is still asked for once. The rest holds.*
 
 The engine passes the variables of a completion to the process only where an output mapping of the task names them, and it does so on purpose: an instance should hold
 only the variables a mapping names (gap 4). The adapter follows the engine. `completeTask` sends the payload with `POST /jobs/{key}/complete` and writes nothing else: one

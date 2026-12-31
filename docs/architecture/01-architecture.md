@@ -365,7 +365,7 @@ into a file, and their values as `${API_KEY}`.
 | Unit | `zenbpm-client`, `zenbpm-core` | mocked client; a local gRPC server for the stream's reconnect logic |
 | Engine integration | `zenbpm-client`, `zenbpm-core`, starter | the pinned engine in Testcontainers |
 | Contract | `zenbpm-testing` | the six suites, with models under `contract/zenbpm/`; one scenario is skipped (G1), and CI fails for any other |
-| Example | `examples/java-zenbpm` | the example's scenario tests on the pinned engine |
+| Example | `examples/java-zenbpm` | the example's scenario tests on the pinned engine, and the application itself with an engine of its own |
 
 The engine container starts once per test JVM. Tests use unique process ids and business keys instead of a clean
 engine; a contract scenario cleans up after itself (D33). A test that moves timers runs on its own, because the

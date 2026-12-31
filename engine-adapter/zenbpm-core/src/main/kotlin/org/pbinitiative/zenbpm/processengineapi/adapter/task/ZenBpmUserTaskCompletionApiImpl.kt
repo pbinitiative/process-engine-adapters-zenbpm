@@ -41,10 +41,11 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
   /**
    * Completes a task. The payload reaches the process only where an output mapping of the task names it, see decision 13 in the repository's DECISIONS.md.
    *
+   * It is asked for by this call. What the supplier throws is thrown to the caller, and the task stays open.
+   *
    * The future fails with [IllegalArgumentException] when the id is that of another kind of task.
    */
-  override fun completeTask(cmd: CompleteTaskCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, { }) { task ->
-    val payload = cmd.get()
+  override fun completeTask(cmd: CompleteTaskCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, { cmd.get().toMap() }) { task, payload ->
     requireUserTask(task)
     logger.debug { "PROCESS-ENGINE-ZENBPM-146: Completing the user task ${task.key}." }
     send(task) { completeJob(task.key, payload) }
@@ -58,14 +59,14 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
    * A user task has no delivery to name, so the engine could not tell a repeated error from a second one. When the answer is lost, the future fails with
    * [ZenBpmException.OutcomeUnknown]: the task stays open here, and the next look of the delivery finds out.
    *
-   * The future fails with [IllegalArgumentException] when the id is that of another kind of task.
+   * The payload is asked for as in [completeTask]. The future fails with [IllegalArgumentException] when the id is that of another kind of task.
    *
    * @throws IllegalArgumentException for a blank error code, which the engine would take for a failure without one
    */
   override fun completeTaskByError(cmd: CompleteTaskByErrorCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, {
     require(cmd.errorCode.isNotBlank()) { "A BPMN error needs a code, and that of the task '${cmd.taskId}' has none." }
-  }) { task ->
-    val failure = JobFailure(cmd.errorMessage ?: "Unknown error", errorCode = cmd.errorCode, variables = cmd.get())
+    JobFailure(cmd.errorMessage ?: "Unknown error", errorCode = cmd.errorCode, variables = cmd.get().toMap())
+  }) { task, failure ->
     requireUserTask(task)
     logger.debug { "PROCESS-ENGINE-ZENBPM-147: Ending the user task ${task.key} with the BPMN error '${cmd.errorCode}'." }
     send(task) { failJob(task.key, failure) }
@@ -73,9 +74,13 @@ class ZenBpmUserTaskCompletionApiImpl(private val commands: EngineCommands, priv
     openUserTasks.end(task, TaskInformation.COMPLETE, final = false)
   }
 
-  private fun execute(cmd: ExecutionModeAware, taskId: String, check: () -> Unit, work: EngineCalls.(OpenUserTask) -> Unit): CompletableFuture<Empty> =
-    commands.execute(cmd, prepare = { jobKeyOf(taskId).also { check() } }) { key ->
-      openUserTasks.during(key) { work(it) }
+  /**
+   * What [prepare] throws is thrown to the caller: the payload supplier of the application may do its work in there, and tell by an exception how the task is to end, see
+   * decision 51 in the repository's DECISIONS.md.
+   */
+  private fun <P> execute(cmd: ExecutionModeAware, taskId: String, prepare: () -> P, work: EngineCalls.(OpenUserTask, P) -> Unit): CompletableFuture<Empty> =
+    commands.execute(cmd, prepare = { jobKeyOf(taskId) to prepare() }) { (key, prepared) ->
+      openUserTasks.during(key) { work(it, prepared) }
       Empty
     }
 

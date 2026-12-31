@@ -51,10 +51,11 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
   /**
    * Completes a task. The payload reaches the process only where an output mapping of the task names it, see decision 13 in the repository's
    * DECISIONS.md.
+   *
+   * It is asked for by this call. What the supplier throws is thrown to the caller, and the task stays open.
    */
-  override fun completeTask(cmd: CompleteTaskCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, { }) { task, _ ->
+  override fun completeTask(cmd: CompleteTaskCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, { cmd.get().toMap() }) { task, payload ->
     logger.debug { "PROCESS-ENGINE-ZENBPM-118: Completing the service task ${task.key}." }
-    val payload = cmd.get()
     try {
       call(task::lockEnd) { completeJob(task.key, payload) }
     } catch (e: ZenBpmException.Gone) {
@@ -71,13 +72,16 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
    *
    * The job of an execution listener cannot end with an error. The engine refuses it, and the task stays open.
    *
+   * The payload is asked for as in [completeTask].
+   *
    * @throws IllegalArgumentException for a blank error code, which the engine would take for a failure without one
    */
   override fun completeTaskByError(cmd: CompleteTaskByErrorCmd): CompletableFuture<Empty> = execute(cmd, cmd.taskId, {
     require(cmd.errorCode.isNotBlank()) { "A BPMN error needs a code, and that of the task '${cmd.taskId}' has none." }
-  }) { task, _ ->
+    JobFailure(cmd.errorMessage ?: "Unknown error", errorCode = cmd.errorCode, variables = cmd.get().toMap())
+  }) { task, failure ->
     logger.debug { "PROCESS-ENGINE-ZENBPM-120: Ending the service task ${task.key} with the BPMN error '${cmd.errorCode}'." }
-    report(task, JobFailure(cmd.errorMessage ?: "Unknown error", errorCode = cmd.errorCode, variables = cmd.get()))
+    report(task, failure)
   }
 
   /**
@@ -113,6 +117,10 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     }
   }
 
+  /**
+   * What [prepare] throws is thrown to the caller: the payload supplier of the application may do its work in there, and tell by an exception how the task is to end, see
+   * decision 51 in the repository's DECISIONS.md. So it runs before the command begins for the task. Nobody would end a command that never was.
+   */
   private fun <P> execute(
     cmd: ExecutionModeAware, taskId: String, prepare: () -> P, work: EngineCalls.(Task, P) -> Unit,
   ): CompletableFuture<Empty> = commands.execute(
