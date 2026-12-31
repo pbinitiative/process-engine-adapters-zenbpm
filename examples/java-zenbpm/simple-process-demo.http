@@ -1,3 +1,5 @@
+# Ported from bpm-crafters/process-engine-adapters-camunda-8, see NOTICE.
+#
 # Drives the simple process to its end twice, and the greeting once. Run all requests from top to bottom, in an IDE of JetBrains or with bin/run-example.sh.
 #
 # The pauses are needed: the application looks for user tasks every five seconds, and ZenBPM drops a message that nothing waits for yet.

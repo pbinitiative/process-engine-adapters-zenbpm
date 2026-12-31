@@ -32,12 +32,30 @@ fi
 
 # A project of its own, so that an engine a person started with the same file stays.
 compose=(docker compose --project-name "zenbpm-example-run-$$" --file "$example/docker-compose.yaml")
+client_name="zenbpm-example-client-$$"
 work="$(mktemp -d)"
 application=""
+running=""
+
+# Runs a command that takes long. The shell obeys a signal only between two commands, but at once while it waits for one in the background.
+interruptibly() {
+  local status=0
+  "$@" &
+  running=$!
+  wait "$running" || status=$?
+  running=""
+  return "$status"
+}
 
 stop() {
   local status=$?
   trap - EXIT
+  if [ -n "$running" ]; then
+    kill "$running" 2>/dev/null || true
+    wait "$running" 2>/dev/null || true
+  fi
+  # Ending the command line of Docker does not surely end its container.
+  docker rm --force "$client_name" >/dev/null 2>&1 || true
   if [ "$status" -ne 0 ]; then
     if [ -f "$work/application.log" ]; then
       echo "--- The log of the application:" >&2
@@ -63,7 +81,7 @@ start_engine() {
   local attempt
   for attempt in 1 2 3; do
     echo "Starting the engine, attempt $attempt."
-    if "${compose[@]}" up --detach --wait zenbpm; then return 0; fi
+    if interruptibly "${compose[@]}" up --detach --wait zenbpm; then return 0; fi
     "${compose[@]}" logs --tail 20 zenbpm >&2 || true
     "${compose[@]}" down --volumes
   done
@@ -97,5 +115,5 @@ echo "Sending the requests."
 # A variable in the file wins over one on the command line of the client, so the ports go into a copy.
 sed -e "s|^@application = .*|@application = http://localhost:$EXAMPLE_PORT|" -e "s|^@engine = .*|@engine = http://localhost:$ZENBPM_REST_PORT|" \
   "$example/simple-process-demo.http" >"$work/simple-process-demo.http"
-docker run --rm --network host --volume "$work/simple-process-demo.http:/workdir/simple-process-demo.http:ro" "$client" --no-progress simple-process-demo.http
+interruptibly docker run --rm --name "$client_name" --network host --volume "$work/simple-process-demo.http:/workdir/simple-process-demo.http:ro" "$client" --no-progress simple-process-demo.http
 echo "Every process ended."

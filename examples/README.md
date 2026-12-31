@@ -51,7 +51,8 @@ shows where it waits. *Jobs* has its tasks with their retries and what went in a
 3. A send task, done by `SendingTaskHandler`.
 4. The process waits for the message `message1` and ends.
 
-After an error or the minute, the process waits for the message `message2` and ends abnormally. Both messages are correlated by the variable `stringValue`.
+After an error or the minute, the process waits for the message `message2` and ends abnormally. Both messages are correlated by the variable `stringValue`, which is the `value` of the request that starts the process.
+**Give each instance a `value` of its own.** ZenBPM lets one instance only wait for a message with the same key. A second one is started and answered `201` as well, and fails with an incident when it reaches the message ([gap 28](../GAPS.md)).
 
 ## The worker with an annotation
 
@@ -98,6 +99,11 @@ diff -rB -I '^import ' -I '^package ' -I '^/\*$' -I '^ \*' \
 - **No candidate users and groups.** The user task has its assignee only ([gap 10](../GAPS.md)).
 - **No form and no `userTask` element.** A user task without a type of its own is found by the adapter as it is.
 - **A message catch event** for the signal, and the namespace of the extension elements is that of ZenBPM.
+
+### In the request file and the configuration
+
+- **`simple-process-demo.http`** deploys the process itself and makes its keys without a request to another server. It waits longer for the user task, runs a second process to its other end, starts the greeting, and asks the engine whether each has ended. The original stops behind the message. `wait.js` is not needed.
+- **`application.yml`** has the properties of this adapter, takes its ports from variables, has the settings of the worker library, and other loggers. The profiles for the other ways to run Camunda 8 are gone.
 
 ### In the tests
 

@@ -14,6 +14,7 @@ import dev.bpmcrafters.processengineapi.process.StartProcessByDefinitionCmd;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -25,6 +26,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.pbinitiative.zenbpm.example.javazenbpm.ExampleUnderTest.eventually;
 
 /** Workers of the library process-engine-worker, in the application, on two threads for all handlers. */
 class GreetingWorkerIT {
@@ -55,6 +57,20 @@ class GreetingWorkerIT {
     String instance = greeted("");
 
     assertThat(example.history(instance)).contains("not-greeted").doesNotContain("greeted");
+  }
+
+  /** Without the variable the library cannot call the worker, and fails the task as it does when the worker throws. */
+  @Test
+  void spendsTheRetriesOfATaskThatCannotBeDone() throws Exception {
+    String instance = example.bean(StartProcessApi.class).startProcess(new StartProcessByDefinitionCmd("greeting", Map::of, Map.of())).get().getInstanceId();
+
+    String incidents = "/v1/process-instances/" + instance + "/incidents";
+    eventually(() -> !example.engine(incidents).get("items").isEmpty());
+
+    JsonNode job = example.engine("/v1/jobs?processInstanceKey=" + instance).at("/partitions/0/items/0");
+    assertThat(job.get("lastFailureMessage").asString()).contains("name");
+    assertThat(job.get("retries").asInt()).isZero();
+    assertThat(job.get("attempts").asInt()).isEqualTo(3);
   }
 
   /** The library waits for the completion inside the handler. Were completions sent on the threads of the handlers, none would ever be sent here. */

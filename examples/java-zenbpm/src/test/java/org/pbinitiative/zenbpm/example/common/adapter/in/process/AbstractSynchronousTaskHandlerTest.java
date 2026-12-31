@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -47,10 +48,31 @@ class AbstractSynchronousTaskHandlerTest {
     ArgumentCaptor<FailTaskCmd> failure = ArgumentCaptor.captor();
     when(completion.failTask(failure.capture())).thenReturn(CompletableFuture.completedFuture(Empty.INSTANCE));
 
-    handler.accept(new TaskInformation("1", Map.of(TaskInformation.RETRIES, "3")), Map.of());
+    handle();
 
     verify(completion).completeTask(any(CompleteTaskCmd.class));
     assertThat(failure.getValue().getReason()).contains("refused");
     assertThat(failure.getValue().getRetryCount()).isEqualTo(2);
+  }
+
+  /** What the handler throws fails the task, so a refusal is not lost. */
+  @Test
+  void throwsWhenTheEngineRefusesTheErrorOfATask() {
+    when(completion.completeTask(any())).thenThrow(new TaskHandlerException("code"));
+    when(completion.completeTaskByError(any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("refused")));
+
+    assertThatThrownBy(this::handle).hasRootCauseMessage("refused");
+  }
+
+  @Test
+  void throwsWhenTheEngineRefusesTheFailureOfATask() {
+    when(completion.completeTask(any())).thenThrow(new IllegalStateException("out of order"));
+    when(completion.failTask(any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("refused")));
+
+    assertThatThrownBy(this::handle).hasRootCauseMessage("refused");
+  }
+
+  private void handle() {
+    handler.accept(new TaskInformation("1", Map.of(TaskInformation.RETRIES, "3")), Map.of());
   }
 }

@@ -22,12 +22,14 @@ internal object EnginePinConvention {
   private val anyCommit = Regex("""\b[0-9a-f]{40}\b""")
   // a tag may contain a dot, but the dot behind it ends the sentence
   private val anyImage = Regex("""\bzenbpm(?::\w(?:[\w.-]*\w)?|@sha256:[0-9a-f]{64})""")
+  private val imageOfAService = Regex("""(?m)(?<=^    image: )\S+""")
 
   fun violations(repository: RepositoryFiles): List<String> {
     val pom = repository.root.resolve("pom.xml").readText()
     val commit = property(pom, "zenbpm.commit")
+    val started = property(pom, "zenbpm.image")
     // without the registry, which a local tag does not have
-    val image = property(pom, "zenbpm.image").substringAfterLast('/')
+    val image = started.substringAfterLast('/')
 
     val places = mapOf(
       "the header of $CLIENT/zenbpm/api.yaml" to header(repository, "$CLIENT/zenbpm/api.yaml", "#"),
@@ -39,7 +41,13 @@ internal object EnginePinConvention {
         difference(place, "commit", anyCommit.findAll(text), commit),
         difference(place, "image", anyImage.findAll(text), image),
       )
-    } + listOfNotNull(difference(COMPOSE, "image", anyImage.findAll(repository.root.resolve(COMPOSE).readText()), image))
+    } + listOfNotNull(difference(COMPOSE, "image", imagesOfTheEngine(repository.root.resolve(COMPOSE).readText()), started))
+  }
+
+  // Of the service with the engine alone: the pin in a comment or at another service starts nothing.
+  private fun imagesOfTheEngine(compose: String): Sequence<MatchResult> {
+    val service = compose.substringAfter("\n  zenbpm:\n", "").lineSequence().takeWhile { it.isBlank() || it.startsWith("   ") }.joinToString("\n")
+    return imageOfAService.findAll(service)
   }
 
   // An old value left beside the new one is as wrong as a missing one.

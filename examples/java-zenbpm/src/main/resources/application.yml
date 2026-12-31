@@ -1,3 +1,4 @@
+# Ported from bpm-crafters/process-engine-adapters-camunda-8, see NOTICE.
 spring:
   banner:
     location: classpath:banner.txt

@@ -136,7 +136,8 @@ same and caches the image. `bin/build-engine-image.sh <commit> <tag>` builds ano
    still names the old one.
 
 When a release of the engine is pinned, its published image goes into `zenbpm.image` by digest, and
-`bin/build-engine-image.sh` is no longer needed.
+`bin/build-engine-image.sh` is no longer needed. For the example, take `pull_policy: never` out of the compose file then, and the first command out of
+[its README](examples/README.md#running-it).
 
 ## What the adapter will offer
 

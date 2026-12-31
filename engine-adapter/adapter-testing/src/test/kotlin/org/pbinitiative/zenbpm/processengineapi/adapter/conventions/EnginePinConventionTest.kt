@@ -52,6 +52,16 @@ internal class EnginePinConventionTest {
   }
 
   @Test
+  fun `a compose file that names the pin anywhere but at the engine is a violation`() {
+    copyOfThisRepository()
+    val pinned = Regex("image: (zenbpm:.*)").find(directory.resolve(COMPOSE).readText())!!.groupValues[1]
+    replaceIn(COMPOSE, Regex("image: zenbpm:.*"), "image: other # $pinned")
+    replaceIn(COMPOSE, Regex("image: ghcr.*"), "image: $pinned")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(COMPOSE).contains("other")
+  }
+
+  @Test
   fun `an old commit left beside the new one is a violation`() {
     copyOfThisRepository()
     replaceIn("README.md", Regex("## Supported engine\n"), "## Supported engine\n\nBefore: 0123456789abcdef0123456789abcdef01234567\n")
