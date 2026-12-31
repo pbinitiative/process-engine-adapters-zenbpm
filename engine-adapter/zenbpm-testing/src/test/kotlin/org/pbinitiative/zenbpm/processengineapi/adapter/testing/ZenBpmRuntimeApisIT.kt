@@ -106,6 +106,44 @@ internal class ZenBpmRuntimeApisIT {
     }
   }
 
+  @Test
+  fun `the variables an event sub-process hands out are there behind the operation that ended it`() {
+    processTest {
+      val model = TestModel.bpmn("event-sub-process").with(
+        """triggeredByEvent="true">""",
+        """triggeredByEvent="true"><bpmn:extensionElements><zenbpm:ioMapping><zenbpm:output source="=order" target="taken"/></zenbpm:ioMapping></bpmn:extensionElements>""",
+      ).also(::deploy)
+      val log = logged {
+        repeat(TIMES) {
+          val order = "hands-out-$it"
+          val instance = start(model, "order" to order)
+          runtime().correlationApi().correlateMessage(CorrelateMessageCmd(model.id, emptyMap<String, Any>(), Correlation.withKey(order))).get()
+          completeTask("${model.id}-aside", instance)
+
+          assertThat(payloads().getProcessPayload(instance)).describedAs(order).containsEntry("taken", order)
+        }
+      }
+
+      assertThat(log).doesNotContain("PROCESS-ENGINE-ZENBPM-50")
+    }
+  }
+
+  @Test
+  fun `an instance rests behind an error nobody catches, also when a sub-process ended before it`() {
+    processTest {
+      val model = TestModel.bpmn("sub-process-outputs")
+        .with("""<bpmn:incoming>to-end</bpmn:incoming>""", """<bpmn:incoming>to-end</bpmn:incoming><bpmn:errorEventDefinition id="error-definition" errorRef="error"/>""")
+        .with("""<bpmn:process id=""", """<bpmn:error id="error" errorCode="nobody-catches-it"/><bpmn:process id=""")
+        .also(::deploy)
+      val instance = start(model)
+
+      val log = logged { completeTask(model.id) }
+
+      assertThat(log).doesNotContain("PROCESS-ENGINE-ZENBPM-50")
+      assertThat(SharedEngine.client.incidents(instance.toLong()).items).hasSize(1)
+    }
+  }
+
   /** Any task of the type, or that of the instance, whose sub-processes the engine keeps as instances of their own. */
   private fun ProcessTestContext.completeTask(type: String, instance: String? = null) {
     val job = SharedEngine.client.jobs(JobFilter(type = type, state = JobState.ACTIVE)).items
