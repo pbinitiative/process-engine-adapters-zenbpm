@@ -11,6 +11,37 @@ engine to the other, and what does not.
 
 None of it is published.
 
+## Running it
+
+It needs JDK 21 or newer, git, make and Docker with compose. Nothing is published yet, neither the adapter nor the image of the engine, so both are built from this repository. From its root:
+
+```bash
+bin/build-engine-image.sh                                             # once, takes some minutes
+./mvnw package -DskipTests
+docker compose -f examples/java-zenbpm/docker-compose.yaml up -d --wait
+java -jar examples/java-zenbpm/target/*-exec.jar
+```
+
+Then send the requests of [simple-process-demo.http](java-zenbpm/simple-process-demo.http), from top to bottom. They deploy the process, start it, complete its user task, correlate the message, and ask the engine whether the instance has ended. Then they start one whose first task ends with an error. An IDE of
+JetBrains runs the file with a click. Without one, on Linux:
+
+```bash
+docker run --rm --network host --volume "$PWD/examples/java-zenbpm:/workdir:ro" jetbrains/intellij-http-client:2026.3.2 --no-progress simple-process-demo.http
+```
+
+It prints each request and ends with `RUN SUCCESSFUL`. Single requests can be sent from `http://localhost:18082/swagger-ui/index.html`.
+
+**In the user interface of ZenBPM.** `docker compose -f examples/java-zenbpm/docker-compose.yaml --profile ui up -d --wait` starts it on `http://localhost:8081`. It is made for ZenBPM v1.11.0 and not for the pinned commit; the pages named here work with the pinned one as well. Under *Processes*, *Instances* choose an instance. The diagram
+shows where it waits. *Jobs* has its tasks with their retries and what went in and out, *Variables* what the output mappings brought into the process.
+
+**The end.** Stop the application with Ctrl+C, and the engine with `docker compose -f examples/java-zenbpm/docker-compose.yaml --profile ui down`. The engine has no volume, so it forgets everything then.
+
+**Other ports.** Set `EXAMPLE_PORT` (18082), `ZENBPM_REST_PORT` (8080), `ZENBPM_GRPC_PORT` (9090) and `ZENBPM_UI_PORT` (8081) for the compose file and the application alike, and change the first two lines with an address in the request file.
+
+**When the engine does not start.** Now and then a new one gives up with `failed to bootstrap cluster: boot timeout`. Start it again.
+
+`bin/run-example.sh` does all of this without a person, behind the first two commands, and stops what it started. CI runs it.
+
 ## The process
 
 `simple-process.bpmn`:

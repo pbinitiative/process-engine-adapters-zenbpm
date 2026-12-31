@@ -129,10 +129,11 @@ same and caches the image. `bin/build-engine-image.sh <commit> <tag>` builds ano
 3. Copy `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto` of that commit over
    `engine-adapter/zenbpm-client/src/main/zenbpm/api.yaml` and `engine-adapter/zenbpm-client/src/main/proto/zenbpm.proto`. Keep
    the comment lines the copies start with, and the line `option java_package` below `go_package` in the proto.
-4. Name the new commit and image in those comment lines and in the table above.
+4. Name the new commit and image in those comment lines and in the table above, and the image in
+   `examples/java-zenbpm/docker-compose.yaml`.
 5. Run `bin/check-engine-copies.sh`, which compares the copies with the engine's files on GitHub. Read what changed in them.
-6. Run `./mvnw clean verify`. It fails where the engine reports another commit, or where a copy or this section still names the
-   old one.
+6. Run `./mvnw clean verify`. It fails where the engine reports another commit, or where a copy, this section or the compose file
+   still names the old one.
 
 When a release of the engine is pinned, its published image goes into `zenbpm.image` by digest, and
 `bin/build-engine-image.sh` is no longer needed.

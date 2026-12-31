@@ -10,12 +10,13 @@ import kotlin.io.path.readText
 
 /**
  * The build reads the engine pin from the root POM only. The headers of the two copied engine files and the README repeat it
- * for people, and this holds them to the POM. It checks what the copies say they are; what they contain is checked by
+ * for people, and the compose file of the example starts the image, and this holds them to the POM. It checks what the copies say they are; what they contain is checked by
  * `bin/check-engine-copies.sh`, see decision 4 in the repository's DECISIONS.md.
  */
 internal object EnginePinConvention {
 
   private const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+  private const val COMPOSE = "examples/java-zenbpm/docker-compose.yaml"
   private const val SECTION = "## Supported engine"
 
   private val anyCommit = Regex("""\b[0-9a-f]{40}\b""")
@@ -38,7 +39,7 @@ internal object EnginePinConvention {
         difference(place, "commit", anyCommit.findAll(text), commit),
         difference(place, "image", anyImage.findAll(text), image),
       )
-    }
+    } + listOfNotNull(difference(COMPOSE, "image", anyImage.findAll(repository.root.resolve(COMPOSE).readText()), image))
   }
 
   // An old value left beside the new one is as wrong as a missing one.

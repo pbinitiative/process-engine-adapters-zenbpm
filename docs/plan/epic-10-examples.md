@@ -54,7 +54,7 @@ Mutants, 7, each seen to fail: the supplier asked on the thread of the command, 
 
 ### S10.1.2 Compose file and requests
 
-- [ ] **Depends on:** S10.1.1.
+- [x] **Depends on:** S10.1.1.
 
 **Instructions**
 
@@ -65,6 +65,20 @@ Mutants, 7, each seen to fail: the supplier asked on the thread of the command, 
 **Tests**
 
 - CI starts the compose file, starts the application, runs the requests with an HTTP client and checks that the instance is finished.
+
+**Decided by the Implementor, 2026-12-31.**
+
+- *The test in CI is a script*, `bin/run-example.sh`, that a person can run as well. It is a step of the job `build` behind the Maven build and uses its jar: only `build` is required, so a job of its own could be red without holding a merge.
+- *Pauses, and no polling.* The HTTP client of JetBrains cannot repeat a request until its answer fits (its documentation has nothing for it, read on 2026-12-31). So the file waits 15 seconds for the user task, which is looked for every five, and five before each message, which ZenBPM drops when nothing waits yet (gap 6).
+- *A second run in the request file*, with `intValue=42`, shows the BPMN error and the second message, which nothing else in the file would.
+- *The keys are made in the first request.* The client runs the script in front of a request once more for the line it prints, so a request that made a key and used it would be printed with another key than it was sent with (tried).
+- *The ports of the request file* are two lines at its top, and the script changes them in a copy: a variable in the file wins over one given with `-V` (tried).
+- *When the application is ready* is read from the log line of the lifecycle's phase `RUNNING`. Spring's own "Started" comes before the wait for the engine; with that one a wrong engine address was reported as a failed request.
+- *The compose file binds to `127.0.0.1`*, because the engine has no login, and never pulls the engine's image, which no registry has. It has no volume.
+- *The user interface* is that of v1.11.0, behind the profile `ui`. It was opened on the pinned engine: the lists of processes and of instances, and the page of an instance with its diagram, *Jobs* and *Variables*, show what the README says.
+
+**Evidence, 2026-12-31.** `bin/run-example.sh` ends with 0 after nine requests and in about 80 seconds, on ports of its own. It was seen to end with 1, print the logs and leave nothing behind: with a wrong value expected in the request file, with an application that does not find its engine, with a port that is taken; and with 143 when it was terminated.
+`EnginePinConventionTest` holds the compose file to the pin ("a compose file that still starts another image is a violation"; with another image in the compose file five of its tests fail). `actionlint` and `shellcheck` are clean. The full build: 1075 unit tests and 420 engine tests, one of them skipped (signals).
 
 ### S10.1.3 `process-engine-worker`
 

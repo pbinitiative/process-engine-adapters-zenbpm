@@ -1,0 +1,126 @@
+# Drives the simple process to its end, twice. Run all requests from top to bottom, in an IDE of JetBrains or with bin/run-example.sh.
+#
+# The pauses are needed: the application looks for user tasks every five seconds, and ZenBPM drops a message that nothing waits for yet.
+
+@application = http://localhost:18082
+@engine = http://localhost:8080
+
+### Deploy the process
+< {%
+  client.global.clearAll();
+  client.global.set("correlationKey", $random.uuid);
+  client.global.set("secondCorrelationKey", $random.uuid);
+%}
+POST {{application}}/simple-service-tasks/deploy
+
+> {%
+  client.test("The process is deployed", function () {
+    client.assert(response.status === 201, "Response status is " + response.status);
+  });
+%}
+
+### Start a process
+POST {{application}}/simple-service-tasks/start-process?value={{correlationKey}}&intValue=1
+
+> {%
+  client.test("The process is started", function () {
+    client.assert(response.status === 201, "Response status is " + response.status);
+  });
+  client.global.set("instanceId", response.headers.valueOf("Location"));
+%}
+
+### Get the user tasks
+< {%
+  await sleep(15000);
+%}
+GET {{application}}/simple-service-tasks/tasks
+Accept: application/json
+
+> {%
+  const task = response.body.find(it => it.meta.processInstanceId === client.global.get("instanceId"));
+  client.test("The process waits for a person", function () {
+    client.assert(task !== undefined, "There is no user task of the instance " + client.global.get("instanceId"));
+  });
+  client.global.set("taskId", task.taskId);
+%}
+
+### Complete the user task
+POST {{application}}/simple-service-tasks/tasks/{{taskId}}/complete?value=value-of-user-task-completion
+
+> {%
+  client.test("The user task is completed", function () {
+    client.assert(response.status === 204, "Response status is " + response.status);
+  });
+%}
+
+### Correlate the message
+< {%
+  await sleep(5000);
+%}
+POST {{application}}/simple-service-tasks/correlate/{{correlationKey}}?value=value-delivered-by-correlation
+
+> {%
+  client.test("The message is taken", function () {
+    client.assert(response.status === 204, "Response status is " + response.status);
+  });
+%}
+
+### Ask the engine for the process
+< {%
+  await sleep(2000);
+%}
+GET {{engine}}/v1/process-instances/{{instanceId}}
+Accept: application/json
+
+> {%
+  client.test("The process has ended", function () {
+    client.assert(response.body.state === "completed", "The state is " + response.body.state);
+  });
+  client.test("It has what the tasks and the message brought", function () {
+    const variables = response.body.variables;
+    client.assert(variables["action1"] === "value1", "action1 is " + variables["action1"]);
+    client.assert(variables["some-user-value"] === "value-of-user-task-completion", "some-user-value is " + variables["some-user-value"]);
+    client.assert(variables["action2"] === "value2", "action2 is " + variables["action2"]);
+    client.assert(variables["message-delivered-value"] === "value-delivered-by-correlation", "message-delivered-value is " + variables["message-delivered-value"]);
+  });
+%}
+
+### Start a process whose first task ends with an error
+POST {{application}}/simple-service-tasks/start-process?value={{secondCorrelationKey}}&intValue=42
+
+> {%
+  client.test("The process is started", function () {
+    client.assert(response.status === 201, "Response status is " + response.status);
+  });
+  client.global.set("instanceId", response.headers.valueOf("Location"));
+%}
+
+### Correlate the second message
+< {%
+  await sleep(5000);
+%}
+POST {{application}}/simple-service-tasks/correlate-second/{{secondCorrelationKey}}?value=value-delivered-by-second-correlation
+
+> {%
+  client.test("The second message is taken", function () {
+    client.assert(response.status === 204, "Response status is " + response.status);
+  });
+%}
+
+### Ask the engine for the process that had an error
+< {%
+  await sleep(2000);
+%}
+GET {{engine}}/v1/process-instances/{{instanceId}}
+Accept: application/json
+
+> {%
+  client.test("The process has ended", function () {
+    client.assert(response.body.state === "completed", "The state is " + response.body.state);
+  });
+  client.test("It has what the second message brought, and nothing of a person", function () {
+    const variables = response.body.variables;
+    client.assert(variables["second-message-delivered-value"] === "value-delivered-by-second-correlation", "second-message-delivered-value is " + variables["second-message-delivered-value"]);
+    client.assert(!variables["some-user-value"], "some-user-value is " + variables["some-user-value"]);
+  });
+%}
