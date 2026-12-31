@@ -136,6 +136,6 @@ class DeploymentApiImpl(private val commands: EngineCommands) : DeploymentApi {
   } catch (e: XMLStreamException) {
     throw IllegalArgumentException("The resource '${file.name}' is no well-formed XML: ${e.message?.replace(Regex("\\s+"), " ")}", e)
   } catch (e: CharacterCodingException) {
-    throw IllegalArgumentException("The resource '${file.name}' is not encoded in UTF-8, the only encoding ZenBPM reads.", e)
+    throw IllegalArgumentException("The resource '${file.name}' is not encoded in UTF-8, the only encoding ZenBPM reads, or declares another one.", e)
   }
 }

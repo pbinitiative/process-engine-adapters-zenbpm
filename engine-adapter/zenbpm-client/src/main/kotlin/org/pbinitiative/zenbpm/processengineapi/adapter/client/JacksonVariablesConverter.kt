@@ -53,8 +53,13 @@ class JacksonVariablesConverter(private val mapper: ObjectMapper = JsonMapper.bu
     mapper.readerFor(type).without(DeserializationFeature.UNWRAP_ROOT_VALUE).readValue<T?>(json)
   } catch (e: JsonProcessingException) {
     // as above
-    throw IllegalArgumentException("It cannot be read as ${type.name} (${e.javaClass.simpleName}).")
+    throw cannotBeRead(type, e)
+  } catch (e: RuntimeException) {
+    // A deserializer of the application's, whose text quotes the data as well. Jackson wraps what it throws for a property, and not for the value itself.
+    throw cannotBeRead(type, e)
   }
+
+  private fun cannotBeRead(type: Class<*>, reason: Exception) = IllegalArgumentException("It cannot be read as ${type.name} (${reason.javaClass.simpleName}).")
 }
 
 /** Nothing bounds what an instance holds and a job carries, so no limit of Jackson's may make one unreadable. */

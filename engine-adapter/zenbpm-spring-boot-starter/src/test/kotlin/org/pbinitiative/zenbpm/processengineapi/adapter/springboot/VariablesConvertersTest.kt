@@ -11,16 +11,24 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.JacksonVariablesConverter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.VariablesConverter
+import tools.jackson.core.JsonParser
+import tools.jackson.databind.DeserializationContext
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.ValueDeserializer
+import tools.jackson.databind.annotation.JsonDeserialize
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinModule
 import java.math.BigDecimal
 import java.time.LocalDate
+import com.fasterxml.jackson.core.JsonParser as JsonParser2
+import com.fasterxml.jackson.databind.DeserializationContext as DeserializationContext2
 import com.fasterxml.jackson.databind.DeserializationFeature as DeserializationFeature2
+import com.fasterxml.jackson.databind.JsonDeserializer as JsonDeserializer2
 import com.fasterxml.jackson.databind.PropertyNamingStrategies as PropertyNamingStrategies2
 import com.fasterxml.jackson.databind.SerializationFeature as SerializationFeature2
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize as JsonDeserialize2
 import com.fasterxml.jackson.databind.json.JsonMapper as JsonMapper2
 import com.fasterxml.jackson.module.kotlin.KotlinModule as KotlinModule2
 
@@ -145,6 +153,21 @@ class VariablesConvertersTest {
     }
   }
 
+  /** Jackson passes on what a deserializer throws for the value itself, and wraps it only for a property. */
+  @ParameterizedTest
+  @EnumSource
+  fun `so is one that a deserializer of the application refuses`(jackson: Jackson) {
+    for (json in listOf("\"secret\"", "[\"secret\"]")) {
+      val type = if (json.startsWith("[")) Array<Day>::class.java else Day::class.java
+
+      assertThatThrownBy { jackson.converter.fromJson(json, type) }.describedAs(json)
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasNoCause()
+        .message().doesNotContain("secret")
+    }
+    assertThat(jackson.converter.fromJson("\"2026-12-31\"", Day::class.java)?.date).isEqualTo(LocalDate.of(2026, 12, 31))
+  }
+
   /** What a mapper makes of a value that nearly fits is its own affair, and the two do not agree, see decision 31 in the repository's DECISIONS.md. */
   @ParameterizedTest
   @EnumSource
@@ -186,6 +209,19 @@ class VariablesConvertersTest {
   }
 
   enum class Plain { RED }
+
+  /** Read by the application's own code, which fails with the text it was given. */
+  @JsonDeserialize(using = DayDeserializer::class)
+  @JsonDeserialize2(using = DayDeserializer2::class)
+  class Day(val date: LocalDate)
+
+  class DayDeserializer : ValueDeserializer<Day>() {
+    override fun deserialize(parser: JsonParser, context: DeserializationContext) = Day(LocalDate.parse(parser.string))
+  }
+
+  class DayDeserializer2 : JsonDeserializer2<Day>() {
+    override fun deserialize(parser: JsonParser2, context: DeserializationContext2) = Day(LocalDate.parse(parser.text))
+  }
 
   class Offer {
     var id: Int = 0

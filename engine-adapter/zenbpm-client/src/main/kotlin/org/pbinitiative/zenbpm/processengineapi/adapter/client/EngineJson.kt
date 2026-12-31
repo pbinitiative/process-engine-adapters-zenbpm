@@ -7,7 +7,9 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonRawValue
+import com.fasterxml.jackson.annotation.JsonSetter
 import com.fasterxml.jackson.annotation.JsonValue
+import com.fasterxml.jackson.annotation.Nulls
 import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.core.JsonToken
@@ -51,6 +53,8 @@ internal class EngineJson(private val variables: VariablesConverter) {
     .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
     // a state a newer engine adds must not take the rest of a page with it
     .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE)
+    // Kotlin's types say that a list has no empty place, and Jackson does not know them. Variables are not read by this mapper.
+    .defaultSetterInfo(JsonSetter.Value.forContentNulls(Nulls.FAIL))
     .addModule(SimpleModule().apply { setDeserializers(EngineDeserializers(variables)) })
     .build()
 

@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.client
 
 import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -193,6 +194,23 @@ internal class EngineJsonTest {
     (answer["evaluatedDecisions"][0] as ObjectNode).remove("decisionId")
     assertThatThrownBy { json.readDecision(answer.toString()) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("decisionId")
     assertThatThrownBy { json.readDecision(answer.apply { putArray("evaluatedDecisions") }.toString()) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("empty")
+  }
+
+  /** A rule that is `null` would be read as no rule at all, which says something else about the output. */
+  @Test
+  fun `so is one with an empty place in a list`() {
+    fun answer() = JsonMapper().readTree(RecordedAnswers.read("decision-object")) as ObjectNode
+    fun ObjectNode.rules() = this["evaluatedDecisions"][0]["matchedRules"] as ArrayNode
+    val places = mapOf(
+      "evaluatedDecisions" to answer().apply { (this["evaluatedDecisions"] as ArrayNode).insertNull(0) },
+      "matchedRules" to answer().apply { rules().insertNull(0) },
+      "evaluatedOutputs" to answer().apply { (rules()[0]["evaluatedOutputs"] as ArrayNode).insertNull(0) },
+    )
+
+    for ((field, answer) in places) {
+      assertThatThrownBy { json.readDecision(answer.toString()) }.describedAs(field).isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining(field)
+    }
+    assertThatThrownBy { json.readPage("""{"items":[null],"totalCount":1}""", ProcessDefinitionCreated::class.java, page = 1, size = 10) }.isInstanceOf(UnreadableAnswer::class.java)
   }
 
   @ParameterizedTest

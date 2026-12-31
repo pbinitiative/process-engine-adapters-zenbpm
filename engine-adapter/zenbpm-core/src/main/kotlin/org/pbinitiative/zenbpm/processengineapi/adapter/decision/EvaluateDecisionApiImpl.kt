@@ -28,6 +28,9 @@ private val logger = KotlinLogging.logger {}
  * restriction to a tenant is accepted and has no effect, see decision 27 in the repository's DECISIONS.md.
  *
  * An evaluation changes nothing but the engine's history, so one whose answer is lost is repeated.
+ *
+ * What the engine cannot evaluate fails the future with [ZenBpmException.Permanent], whose text has the engine's reason. For an expression that cannot be evaluated that
+ * reason quotes the whole payload, so take care where such a failure is logged.
  */
 class EvaluateDecisionApiImpl(private val commands: EngineCommands) : EvaluateDecisionApi {
 

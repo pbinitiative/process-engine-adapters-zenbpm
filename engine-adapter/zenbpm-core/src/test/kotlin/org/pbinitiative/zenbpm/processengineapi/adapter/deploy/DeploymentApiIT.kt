@@ -190,6 +190,25 @@ internal class DeploymentApiIT {
     }
 
     assertThatThrownBy { engine.client.evaluateDecision("${decisions.id}-lost") }.isInstanceOf(ZenBpmException.Permanent::class.java)
+    engine.requests.deploy("/v1/dmn-resource-definitions", twoOfOneId)
+    assertThat(engine.client.evaluateDecision("${decisions.id}-object", mapOf("score" to 12)).decision.name).isEqualTo("Object")
+  }
+
+  /** Known before the first call, so that nothing in front of such a file is deployed. */
+  @ParameterizedTest
+  @ValueSource(strings = ["version=\"1.0\" encoding=\"ISO-8859-1\"", "version=\"1.0\" encoding=\"UTF8\"", "version=\"1.1\" encoding=\"UTF-8\""])
+  fun `the engine refuses a file for what it declares, and the adapter refuses the bundle`(declaration: String) {
+    val process = TestModel.bpmn("service-task")
+    val files = listOf(TestModel.dmn("result-shapes") to "dmn-resource-definitions", TestModel.bpmn("service-task") to "process-definitions")
+
+    for ((file, path) in files) {
+      val declared = file.with("version=\"1.0\" encoding=\"UTF-8\"", declaration)
+      val bundle = DeployBundleCommand(listOf(process.resource("first.bpmn"), declared.resource(if (path.startsWith("dmn")) "second.dmn" else "second.bpmn")))
+
+      assertThatThrownBy { api.deploy(bundle) }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("'second.")
+      assertThat(engine.requests.deploy("/v1/$path", declared).statusCode()).isEqualTo(400)
+    }
+    assertThat(versions(process)).isEmpty()
   }
 
   /** On an engine of its own, which the evaluation ends. */

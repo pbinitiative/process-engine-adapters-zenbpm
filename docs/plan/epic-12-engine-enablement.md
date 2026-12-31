@@ -39,6 +39,8 @@ G*n* points to [../architecture/03-deviations-and-gaps.md](../architecture/03-de
 | E12.21 | A DMN file with a version tag that is deployed again keeps its key and its place, as a process does. Measured by E09; not filed | G18 | two releases of an application do not switch the latest version back and forth | none looked up |
 | E12.22 | A date, a time and a duration in the result of a decision are ISO texts. Measured by E09; not filed | G42 | a decision can return a date without a detour in the model | none looked up |
 | E12.23 | A decision with a dot in its id is found at its latest version. Measured by E09; not filed | G43 | every id that deploys can be evaluated | none looked up |
+| E12.24 | A business knowledge model is evaluated, or a decision that requires one is refused or fails. Measured by E09; not filed | G44 | a model that is not evaluated as drawn is told, and does not look like "no rule matched" | none looked up |
+| E12.25 | The text of an error names the variables of an expression and not their values. Measured by E09; not filed | G45 | a failure can be logged | none looked up |
 
 ## Done, in a branch
 
@@ -55,7 +57,7 @@ pull requests to `main`, so the engine's full checks see the five changes there 
    neither is filed until that changes; the adapter polls meanwhile.
 2. **E12.4.** Saves one read per process instance.
 3. **E12.7.** Brings the correlation of messages closer to Camunda 8.
-4. **E12.12, E12.11.** Small corrections, found by the review of 2026-12-28. **E12.14 to E12.16.** The same, found by E05 on 2026-12-30. **E12.17.** The same, found by E06 on 2026-12-30. **E12.20.** Small as well, and the most urgent of all: one file ends the engine. **E12.18, E12.19, E12.21 to E12.23.** Small corrections, found by E09 on 2026-12-30.
+4. **E12.12, E12.11.** Small corrections, found by the review of 2026-12-28. **E12.14 to E12.16.** The same, found by E05 on 2026-12-30. **E12.17.** The same, found by E06 on 2026-12-30. **E12.20.** Small as well, and the most urgent of all: one file ends the engine. **E12.18, E12.19, E12.21 to E12.25.** Small corrections, found by E09 on 2026-12-30.
 5. **E12.9, E12.10.** Larger engine features with reasons beyond this adapter.
 
 E12.5 is not in this order. The maintainers hold the rule on purpose, and the adapter follows it (question 5,
@@ -90,6 +92,8 @@ E12.6 is not in this order either: signals are not planned in ZenBPM (question 7
 | E12.21 | none; the reference page recommends version tags for decisions too | D28 |
 | E12.22 | none | D29 |
 | E12.23 | drop the text about the dot | D29 |
+| E12.24 | none | D29 |
+| E12.25 | drop the warning in the KDoc | D29 |
 
 ## Shape of a proposal
 

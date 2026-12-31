@@ -49,8 +49,8 @@ class Jackson3VariablesConverter(private val mapper: ObjectMapper) : VariablesCo
 
   override fun <T : Any> fromJson(json: String, type: Class<T>): T? = try {
     mapper.readerFor(type).without(DeserializationFeature.UNWRAP_ROOT_VALUE).readValue<T?>(json)
-  } catch (e: JacksonException) {
-    // as above
+  } catch (e: RuntimeException) {
+    // As above. Not only an exception of Jackson: it does not wrap what a deserializer of the application throws for the value itself, whose text quotes the data as well.
     throw IllegalArgumentException("It cannot be read as ${type.name} (${e.javaClass.simpleName}).")
   }
 }

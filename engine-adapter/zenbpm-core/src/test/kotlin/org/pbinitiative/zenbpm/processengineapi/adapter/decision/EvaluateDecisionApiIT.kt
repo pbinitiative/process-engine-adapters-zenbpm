@@ -111,6 +111,19 @@ internal class EvaluateDecisionApiIT {
     assertThat(shape("single", score = 0).asList()).isEmpty()
   }
 
+  /** Each comes from another function of the engine, and `asType` rests on their shape: an object, although no rule is named. */
+  @Test
+  fun `each aggregation of no rule is an object with the name of the output`() {
+    for ((aggregation, value) in listOf("SUM" to null, "MIN" to null, "MAX" to null, "COUNT" to 0)) {
+      val decisions = TestModel.dmn("result-shapes").with("aggregation=\"SUM\"", "aggregation=\"$aggregation\"")
+      deploy(decisions)
+      val output = evaluate("${decisions.id}-sum", payload = mapOf("score" to 0)).asSingle()
+
+      assertThat(output.asMap()).describedAs(aggregation).isEqualTo(mapOf("discount" to value))
+      assertThat(output.asType(Int::class.java)).describedAs(aggregation).isEqualTo(value)
+    }
+  }
+
   @Test
   fun `an aggregation is one value`() {
     assertThat(shape("sum").asSingle().asType(Double::class.java)).isEqualTo(12.5)
@@ -148,6 +161,21 @@ internal class EvaluateDecisionApiIT {
     assertThat(value()).isEqualTo("a later value")
     assertThat(value(CommonRestrictions.PROCESS_DEFINITION_VERSION_TAG to "1.0")).isEqualTo("a bare value")
     assertThat(failure("${decisions.id}-value", mapOf(CommonRestrictions.PROCESS_DEFINITION_VERSION_TAG to "2.0")).status).isEqualTo(404)
+  }
+
+  /** Why the adapter refuses the empty tag, and why the version is not in the meta. */
+  @Test
+  fun `the engine takes an empty version tag for the latest version without one, and tells the version of the file`() {
+    val decisions = TestModel.dmn("result-shapes")
+    val tagged = decisions.with("<variable id=\"valueVariable\"", "<extensionElements><versionTag value=\"1.0\"/></extensionElements><variable id=\"valueVariable\"").with("a bare value", "a tagged value")
+    val inAnotherFile = tagged.with("id=\"${decisions.id}\"", "id=\"${decisions.id}-other\"")
+    deploy(decisions)
+    deploy(inAnotherFile)
+    fun answer(binding: String) = engine.requests.post("/v1/decision-definitions/${decisions.id}-value/evaluate", binding).body()
+
+    assertThat(answer("""{"bindingType":"versionTag","versionTag":""}""")).contains("a bare value")
+    // the second version of the decision, in the first one of its file
+    assertThat(answer("""{"bindingType":"latest"}""")).contains("a tagged value", "\"decisionDefinitionVersion\":1")
   }
 
   @Test
@@ -201,6 +229,29 @@ internal class EvaluateDecisionApiIT {
 
     assertThat(failure.status).isEqualTo(status)
     assertThat(failure).hasMessageContaining(reason)
+  }
+
+  /** The model asks for twice the score. The engine reads the file as if the function were not there, and FEEL makes nothing of an unknown one. */
+  @Test
+  fun `a business knowledge model is left out, and a decision that calls it returns nothing and does not fail`() {
+    val knowledge = "<businessKnowledgeModel id=\"twice\" name=\"twice\"><variable id=\"twiceVariable\" name=\"twice\"/><encapsulatedLogic id=\"twiceLogic\"><formalParameter id=\"twiceParameter\" name=\"n\"/>" +
+      "<literalExpression id=\"twiceExpression\"><text>n * 2</text></literalExpression></encapsulatedLogic></businessKnowledgeModel>"
+    val decisions = TestModel.dmn("result-shapes").let {
+      it.with("score / 8", "twice(score)").with("<decision id=\"${it.id}-number\"", "$knowledge<decision id=\"${it.id}-number\"")
+        .with("<literalExpression id=\"numberExpression\"", "<knowledgeRequirement id=\"twiceRequired\"><requiredKnowledge href=\"#twice\"/></knowledgeRequirement><literalExpression id=\"numberExpression\"")
+    }
+    deploy(decisions)
+
+    assertThat(evaluate("${decisions.id}-number", payload = mapOf("score" to 12)).asSingle().asType(Double::class.java)).isNull()
+  }
+
+  /** Said in the logs of the repository, because an application that logs the failure logs its data. */
+  @Test
+  fun `the engine quotes the variables when an expression cannot be evaluated, also those it does not need`() {
+    val broken = TestModel.dmn("result-shapes").with("score / 8", "score /")
+    deploy(broken)
+
+    assertThat(failure("${broken.id}-number", payload = mapOf("score" to 12, "account" to "a secret"))).hasMessageContaining("a secret")
   }
 
   /** The engine compares nothing with nothing, so no rule matches. */
