@@ -5,7 +5,7 @@
 **Done when.** The three pages exist and name a test for every behaviour they state, and a consumer can build an
 application from the BOM on Maven Central.
 
-*The first half is met, 2026-12-31.* The three pages exist: [quickstart](../quickstart-zenbpm.md), [reference](../reference-zenbpm.md) and [testing](../testing-zenbpm.md). `PagesConventionTest` holds them to the code and fails for a test they name that does not exist. That a sentence about behaviour names a test at all was checked by reading; three on the reference page name none,
+*The first half is met, 2026-12-31.* The three pages exist: [quickstart](../quickstart-zenbpm.md), [reference](../reference-zenbpm.md) and [testing](../testing-zenbpm.md). `PagesConventionTest` holds them to the code and fails for a test they name that does not exist. That a sentence about behaviour names a test at all was checked by reading, by the Implementor and by three reviewers, who found more of them; four on the reference page still name none,
 and S11.1.1 says which and why.
 
 *The second half waits for the first release.* An application builds from the BOM and the artifacts as they would be published, with the versions of its own Spring Boot, and runs a process: `bin/run-quickstart.sh`, in CI for every pull request. Nothing is on Maven Central yet. That needs an engine release that contains the pinned commit, from the maintainers of ZenBPM, and then the steps of the owners of
@@ -75,7 +75,7 @@ and "Deviations" (18, 21, 40 to 45). E10: "Deviations", whose first section has 
 
 *Found while measuring 22:* the draft says that the deployment fails. That holds for tasks, gateways, and catch and boundary events. A start or an end event for a condition or an escalation runs as a plain one, and a loop marker is ignored, both without an error.
 
-*Three sentences of the page name no test:* the `404` of a start by message during a rolling update and gap 39 were seen in trials, and the page says so; the seven seconds behind the grace are a sum of time limits, of which one has a test.
+*Four sentences of the page have no test:* the `404` of a start by message during a rolling update, gap 39, and what a worker without `spring-tx` or in a class that is not public does were seen in trials, and the page says so; the seven seconds behind the grace are a sum of time limits, of which one has a test.
 
 *Decided by the Implementor.* An entry under "Deviations" names its tests and its gap in the parentheses at its end, and only there the check looks for them, because a mention in the middle of another entry is none. The check reads the names and defaults of the settings of process tests from the source, since the module of the conventions cannot depend on the testing
 module. It covers the properties, tests and gaps the README names as well.
@@ -240,3 +240,22 @@ blocks of the pages are in the HTML as such. The plugin `multirepo`, which fetch
 
 **Note from E06, 2026-12-30, for the reference page.** The page on user tasks has to name the four limits of gap 11, and the second one first: after `UpdatePayloadTaskCmd` an output mapping of the task still reads the old value, so an application sends what it changed with the completion. That is easy to miss, because the
 task shows the new value. The text is in architecture 03, section 3.
+
+**Answers to the reviews of E11, 2026-12-31.** Three complete reports (Claude Fable 5.2, Claude Opus 5.6, GPT-6.2 Sol), no Blocker, 18 distinct findings, 16 of them valid as a whole or in part. Each was checked in the source or by a test. Most are sentences of the reference page that said more than is so.
+
+- *A table whose rules all count is a list also where no rule matches.* The page said `null`. `EvaluateDecisionApiIT` ("such a table is a list also where no rule matches, and no map").
+- *A start or a message that could not be sent is repeated* for `engine.command-retry-time`, and fails with `ZenBpmException.Unavailable` then. The page said that neither is ever repeated. `ZenBpmErrorsTest` ("a connection that is refused has sent nothing, so any call may be repeated").
+- *An instance in which only a job has an incident takes messages.* The page, gap 36 and decision 25 said that no instance with an incident does. `CorrelationApiIT` ("an instance whose job failed for good takes a message in another branch all the same").
+- *The two calls that only a process test makes* were missing in the table of calls. The check reads them as well now.
+- *Sentences whose test did not hold them* got one: `WaitForTheEngineTest` in the example (a web server answers during the wait), `KeepAliveIT` (`CUSTOM` for both, and `spring.main.keep-alive`), `ServiceTaskCompletionIT` and `UserTaskCompletionIT` (a value that cannot be written as JSON), `PullUserTaskDeliveryTest` (one handler after another), `ZenBpmHealthIndicatorTest` (the name of the health contributor).
+- *Small inaccuracies of the page:* the pause of a failure that names none; `complete` for a task somebody else completed; a lock time of a subscription above `max-lock-time`; the start that is answered with a failed instance, which is the one by definition; the literal expression that is no FEEL (gap 40 as well); the warning at 1000 open tasks; values of headers with fewer than four characters; durations without a unit, which are milliseconds (`ZenBpmAdapterPropertiesTest`).
+- *The testing page* says what happens when `zenbpm.timeout` is over while the module waits for an operation: a warning, and the future succeeds (`EngineAtRestTest`). *The quickstart* names tests under "What newcomers run into".
+- *The snapshot job that waits could be dropped,* because GitHub keeps one waiting run for each group and takes the last that came, which need not be the newest commit. `queue: max` keeps all, and `ReleaseWorkflowTest` asks for it. actionlint 1.7.12 does not know the key yet, so the job `lint` ignores that one message.
+- *`bin/check-published.py`* let any artifact of `dev.bpm-crafters` into the BOM, and any version of `process-engine-api-testing-jgiven`. It asks for exactly those the artifacts name, and for jgiven in the version of `process-engine-api-testing-core`.
+- *`PagesConventionTest`* compares the defaults of `zenbpm.test-mode` and `zenbpm.user-task-job-types`, and the first column of the table in the README with the version of the quickstart. *`ReleaseWorkflowTest`* follows the action that makes the engine's image, whose script starts a dry run now.
+- *Documents:* the README and `AGENTS.md` name the programs the tests of the scripts need. "Every test" of a release is every test of the published modules; the examples are not among them.
+
+*Not changed.* The dry run is a check of its own beside `build`, "release dry run". That a change of the root POM alone does not start it stays: `bin/run-quickstart.sh` stages the artifacts and checks their POMs in `build`, for every pull request, and the releasing page says so now. `documents` may still refuse or not in a dry run, because its result changes with the pull request that names a release; `ReleaseScriptTest` tests what it refuses in every build. The quickstart does not
+offer the snapshots: GitHub asks for a token to read them, and whoever follows the page needs the clone for the engine's image anyway.
+
+**Build** with the fixes: `./mvnw clean verify` green, 1267 unit tests and 445 engine tests, of which one is skipped, the scenario about signals. `bin/run-example.sh` and `bin/run-quickstart.sh` end with 0, actionlint and shellcheck report nothing. 14 mutants of the guards that are new here, all killed.

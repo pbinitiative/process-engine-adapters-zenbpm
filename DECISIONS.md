@@ -164,7 +164,7 @@ repository of the Camunda 8 adapter has both `2026.11.1` and `2026.11.01`, so th
 
 **One place for releases, another one for snapshots.** Maven Central is open to everybody, and GitHub Packages asks for a token even to read, so a release goes to Maven Central alone. The root POM names a repository for snapshots and none for releases, so that Maven has nowhere to upload a release to.
 
-**The build cannot publish, and the job that publishes cannot build.** The one runs every plugin and every test and has no secret. The other one has the signing key, runs no Maven, and signs exactly what was staged. Between them stands a person, because nothing on Maven Central can be taken back.
+**The build cannot publish, and the job that publishes cannot build.** The one runs every plugin and the tests and has no secret. The other one has the signing key, runs no Maven, and signs exactly what was staged. Between them stands a person, because nothing on Maven Central can be taken back.
 
 **What a release refuses** is in [docs/releasing.md](docs/releasing.md). Its dry run fails also when a check does not refuse although it should: before the first release these refusals are the only thing that shows that the checks work.
 
@@ -645,7 +645,9 @@ An instance that was started and has failed is not returned here: its failure is
 | `201`, `started` | no instance waited for this name and key, and the message started a new one | completes, with a warning that names the message and the instance |
 | `201` without an outcome | a message for an event sub-process did not reach its instance, for example because that is through and only waits for an event sub-process to end; or the engine is older than the pin and says so to every message | fails with `ZenBpmException.OutcomeUnknown`, status 201 |
 | `404` | nothing waits; **or** something took the message and a later step failed (gap 25) | fails with `ZenBpmException.NotWaiting` |
-| `500` | a later step failed; or nothing happened, because the message was too large (gap 21) or the instance has an incident, also one in another branch (gap 36) | fails with `ZenBpmException.Permanent` |
+| `500` | a later step failed; or nothing happened, because the message was too large (gap 21) or the instance had failed at a step, also in another branch (gap 36) | fails with `ZenBpmException.Permanent` |
+
+*The last row said "has an incident" until 2026-12-31. An instance in which only a job has one stays `active` and takes messages: `CorrelationApiIT` ("an instance whose job failed for good takes a message in another branch all the same").*
 
 *The plan named two exceptions of the adapter's own, `NoMatchingSubscriptionException` and `MessageNotConsumedException`. Decided by the pipeline on 2026-12-30 in the
 owners' place: there are none.* The classes of decision 7 say the same, and `ZenBpmException` is sealed in the client. A second family of exceptions would be missed by an

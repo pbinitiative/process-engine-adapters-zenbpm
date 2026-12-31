@@ -85,8 +85,10 @@ internal class PublishedArtifactsTest {
       "core|client</artifactId><version>2027.01.1|client</artifactId><version>2027.01.2|core: names process-engine-adapter-zenbpm-client in the version 2027.01.2",
       "bom|zenbpm-client<|zenbpm-other<|bom: does not manage process-engine-adapter-zenbpm-client in the version 2027.01.1",
       "bom|<api>1.8</api>|<api>1.7</api>|bom: does not manage process-engine-api in the version 1.8",
-      "bom|testing-jgiven<|testing-other<|bom: does not manage process-engine-api-testing-jgiven",
+      "bom|testing-jgiven<|testing-other<|bom: does not manage process-engine-api-testing-jgiven in the version 1",
       "bom|<dependencies>|<dependencies><dependency><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>6.1.3</version></dependency>|bom: manages junit-bom, which is the application's to choose",
+      "bom|<dependencies>|<dependencies><dependency><groupId>dev.bpm-crafters.process-engine-api</groupId><artifactId>process-engine-api-other</artifactId><version>1.8</version></dependency>|bom: manages process-engine-api-other, which no published artifact names",
+      "bom|<version>1</version>|<version>2</version>|bom: does not manage process-engine-api-testing-jgiven in the version 1",
       "bom|<packaging>pom<|<packaging>jar<|bom: is no <packaging>pom</packaging>, so it would have to come with a jar",
       "bom|<version>1</version>|<version>1</version><scope>import</scope>|bom: names process-engine-api-testing-jgiven with the scope import",
       "bom|<version>1</version>|<version>1-SNAPSHOT</version>|bom: is a release and names the snapshot process-engine-api-testing-jgiven 1-SNAPSHOT",
@@ -116,8 +118,7 @@ internal class PublishedArtifactsTest {
       file(module, version, "-javadoc.jar").writeText("")
       file(module, version, ".pom").writeText(pom(module, version, dependenciesOf(module, version)))
     }
-    val managed = LIBRARIES.joinToString("") { ours(it, "\${project.version}") } + api("process-engine-api", "\${api}") +
-      "<dependency><groupId>dev.bpm-crafters.process-engine-api-testing</groupId><artifactId>process-engine-api-testing-jgiven</artifactId><version>1</version></dependency>"
+    val managed = LIBRARIES.joinToString("") { ours(it, "\${project.version}") } + api("process-engine-api", "\${api}") + forTests("jgiven") + forTests("core")
     file("bom", version, ".pom").createParentDirectories()
       .writeText(pom("bom", version, "<packaging>pom</packaging><properties><api>1.8</api></properties><dependencyManagement><dependencies>$managed</dependencies></dependencyManagement>"))
     // Maven adds these to every upload.
@@ -126,13 +127,20 @@ internal class PublishedArtifactsTest {
   }
 
   private fun dependenciesOf(module: String, version: String) =
-    if (module == "core") "<dependencies>${ours("client", version)}${api("process-engine-api", "1.8")}</dependencies>" else ""
+    when (module) {
+      "core" -> "<dependencies>${ours("client", version)}${api("process-engine-api", "1.8")}</dependencies>"
+      "testing" -> "<dependencies>${forTests("core")}</dependencies>"
+      else -> ""
+    }
 
   private fun ours(module: String, version: String) =
     "<dependency><groupId>org.pbinitiative.zenbpm</groupId><artifactId>$PREFIX-$module</artifactId><version>$version</version></dependency>"
 
   private fun api(artifact: String, version: String) =
     "<dependency><groupId>dev.bpm-crafters.process-engine-api</groupId><artifactId>$artifact</artifactId><version>$version</version></dependency>"
+
+  private fun forTests(artifact: String) =
+    "<dependency><groupId>dev.bpm-crafters.process-engine-api-testing</groupId><artifactId>process-engine-api-testing-$artifact</artifactId><version>1</version></dependency>"
 
   private fun file(module: String, version: String, ending: String): Path =
     repository.resolve("org/pbinitiative/zenbpm/$PREFIX-$module/$version/$PREFIX-$module-${version.replace("SNAPSHOT", "20261231.042822-1")}$ending")

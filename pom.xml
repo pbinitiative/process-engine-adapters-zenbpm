@@ -523,7 +523,7 @@
   </build>
 
   <profiles>
-    <!-- Maven Central asks for a javadoc jar. It takes ten seconds for each module, so only the scripts that publish or stage ask for it, with
+    <!-- Maven Central asks for a javadoc jar. It takes its time for each module, so only the scripts that publish or stage ask for it, with
          -Djavadoc. A module that is not deployed gets none. -->
     <profile>
       <id>javadoc</id>

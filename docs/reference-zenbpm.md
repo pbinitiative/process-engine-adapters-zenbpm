@@ -22,33 +22,32 @@ The Spring Boot starter follows the lifecycle of the Process Engine API.
 | `STOPPING` | It delivers nothing more, waits for the handlers and commands that still run, for `service-tasks.shutdown-grace` at most, and closes the stream last. A task that is open then goes to another instance of the application at once (`DeliveryStopIT`, `ServiceTaskDeliveryIT`). |
 
 - **Another engine than the tested one** is a warning at the start, with both commits, and no failure (`ZenBpmEngineWaitTest`).
-- **During the wait** a web server runs already, and the availability states `liveness` and `readiness` of Spring Boot are down (`StartupCheckIT`). In Kubernetes give the pod a startup probe that allows for more than `engine.startup-wait`, or a liveness probe restarts it before the wait is over.
+- **During the wait** a web server answers already (`WaitForTheEngineTest`), and the availability states `liveness` and `readiness` of Spring Boot are down (`StartupCheckIT`). In Kubernetes give the pod a startup probe that allows for more than `engine.startup-wait`, or a liveness probe restarts it before the wait is over.
 - **The end can take longer than the grace,** by up to seven seconds for the commands that are under way (`ZenBpmEngineConnectionTest`) and the connection. With a web server the time of its graceful end comes on top, `spring.lifecycle.timeout-per-shutdown-phase`. Keep the sum below the time after which the application is killed, 30 seconds in Kubernetes.
-- **Without a web server** the application stays alive for as long as the adapter delivers tasks to it. With `CUSTOM` for service tasks, and `CUSTOM` or `DISABLED` for user tasks, it ends when it is done (`KeepAliveIT`). Set `spring.main.keep-alive=true` then.
+- **Without a web server** the application stays alive for as long as the adapter delivers tasks to it. With `CUSTOM` for service tasks, and `CUSTOM` or `DISABLED` for user tasks, it ends when it is done. If it has to stay, set `spring.main.keep-alive=true` (`KeepAliveIT`).
 - **Health.** With Spring Boot's actuator there is a health contributor `zenbpm`. It is down while the engine says that it is not ready, or says nothing. A broken job stream is a detail and does not make it down (`ZenBpmHealthIndicatorTest`, `ZenBpmHealthIT`). Add it to the group `readiness` if the application should get no requests without its engine, and leave it out of `liveness`: a restart of the application brings no engine back.
-- **Beans.** Every bean of the adapter gives way to one of the same type (`ZenBpmAutoConfigurationTest`). Beans of the type `TaskExecutionObserver` are told of deliveries, completions and ends. One that wants to complete tasks itself asks for the API later, with an `ObjectProvider` or `@Lazy` (`TaskObserversIT`, `ZenBpmAutoConfigurationTest`).
+- **Beans.** Every bean of the adapter gives way to one of the same type (`ZenBpmAutoConfigurationTest`), and the health contributor to one with its name, `zenbpmHealthIndicator` (`ZenBpmHealthIndicatorTest`). Beans of the type `TaskExecutionObserver` are told of deliveries, completions and ends. One that wants to complete tasks itself asks for the API later, with an `ObjectProvider` or `@Lazy` (`TaskObserversIT`, `ZenBpmAutoConfigurationTest`).
 
 ## Service Tasks
 
 | Strategy | Implementation | Impact |
 |---|---|---|
-| `SUBSCRIPTION` | One job stream (gRPC) for each application instance. The `taskDescriptionKey` of a subscription is the job type. | The engine pushes the jobs. The adapter keeps each one locked until the application ends the task, for `service-tasks.max-lock-time` at most (`ServiceTaskLockIT`). |
+| `SUBSCRIPTION` | One job stream (gRPC) for each application instance. The `taskDescriptionKey` of a subscription is the job type. | The engine pushes the jobs. The adapter keeps each one locked until the application ends the task, for `service-tasks.max-lock-time` at most (`ServiceTaskLockIT`). A subscription that asks for a longer lock than that gets it (`JobLockKeeperTest`). |
 | `CUSTOM` | No stream and no delivery. | The application delivers itself. The API to complete service tasks is there all the same (`ZenBpmAutoConfigurationTest`). |
 
 - **A handler may return before the task ends.** The lock is extended when half of it is over (`JobLockKeeperTest`), and the open task does not take the place of a running one (`ServiceTaskLockIT`). After `service-tasks.max-lock-time` the task is given up: its termination handler is called with `delete`, and the engine delivers it again (`ServiceTaskLockIT`).
 - **A task may be delivered twice**, so a handler has to be safe to repeat. When the stream breaks and the task comes back to the instance that still has it, the handler is not called again (`ServiceTaskRepeatIT`).
 - **A handler that throws fails its task** and spends one of its retries. The next attempt comes after the `retryBackoff` of the model, or after `service-tasks.retry-timeout-in-seconds` where that is set (`ServiceTaskDeliveryIT`).
-- **`failTask`** sends the retries and the pause of the command. Without them the engine counts, and the model decides about the pause. A `retryCount` of 0 is an incident at once (`ServiceTaskFailureIT`).
-- **A task that ends** is told to the termination handler of its subscription once (`OpenDeliveryTest`). The reason is `complete` for everything the application asked for, a failure and a BPMN error included, and `delete` for the rest (`ZenBpmServiceTaskCompletionApiImplTest`, `ServiceTaskFailureIT`).
-
-- **For a method with `@ProcessEngineWorker`** of [process-engine-worker](https://github.com/bpm-crafters/process-engine-worker) a few things have to be right: `spring-tx` on the class path, a public class, and an output mapping for each value the method returns. [The example][worker] has the whole list (`GreetingWorkerIT`).
+- **`failTask`** sends the retries and the pause of the command. Without retries the engine counts. Without a pause it is that of `service-tasks.retry-timeout-in-seconds`, and where that is not set the `retryBackoff` of the model (`ZenBpmServiceTaskCompletionApiImplTest`). A `retryCount` of 0 is an incident at once (`ServiceTaskFailureIT`).
+- **A task that ends** is told to the termination handler of its subscription once (`OpenDeliveryTest`). The reason is `complete` for everything the application asked for, a failure and a BPMN error included, and also when somebody else completed the task (`JobLockKeeperTest`). It is `delete` for the rest (`ZenBpmServiceTaskCompletionApiImplTest`, `ServiceTaskFailureIT`).
+- **For a method with `@ProcessEngineWorker`** of [process-engine-worker](https://github.com/bpm-crafters/process-engine-worker) a few things have to be right: `spring-tx` on the class path, a public class, and an output mapping for each value the method returns (`GreetingWorkerIT`). What happens without the first two was seen in trials, and no test holds it. [The example][worker] has the whole list.
 
 ### Ending a task
 
 This holds for service tasks and for user tasks.
 
 - **The supplier of the payload is asked before the call returns, on the thread of the caller,** and what it throws is thrown by the call. Nothing was sent then, and the task can still be ended in another way (`ZenBpmServiceTaskCompletionApiImplTest`, `ZenBpmUserTaskCompletionApiImplTest`).
-- **What goes wrong later fails the future only:** a value that cannot be written as JSON, and a refusal of the engine. A handler that does not look at the future does not learn of it. In a handler `join()` is enough; many handlers may wait like that at the same time (`ServiceTaskLockIT`).
+- **What goes wrong later fails the future only:** a value that cannot be written as JSON, and a refusal of the engine (`ServiceTaskCompletionIT`, `UserTaskCompletionIT`). A handler that does not look at the future does not learn of it. In a handler `join()` is enough; many handlers may wait like that at the same time (`ServiceTaskLockIT`).
 - **A completion may be repeated.** The engine accepts a second one for a task that is completed, and the process goes on once (`ServiceTaskCompletionIT`, `UserTaskCompletionIT`).
 - **`completeTaskByError`** goes to the event that catches the code. When nothing catches it, the engine has accepted it all the same, the future succeeds and the process has an incident (`ServiceTaskFailureIT`, `UserTaskCompletionIT`).
 
@@ -56,7 +55,7 @@ This holds for service tasks and for user tasks.
 
 | Strategy | Implementation | Impact |
 |---|---|---|
-| `SCHEDULED` | Lists the active jobs of the types in `user-tasks.job-types`, `user-tasks.schedule-delivery-fixed-rate-in-seconds` after the end of the last look. | A new task, a new assignee and the end of a task are seen at the next look (`UserTaskDeliveryIT`, `UserTaskTerminationIT`). The handlers run one after another, on the thread that looks. |
+| `SCHEDULED` | Lists the active jobs of the types in `user-tasks.job-types`, `user-tasks.schedule-delivery-fixed-rate-in-seconds` after the end of the last look. | A new task, a new assignee and the end of a task are seen at the next look (`UserTaskDeliveryIT`, `UserTaskTerminationIT`). The handlers run one after another, on the thread that looks (`PullUserTaskDeliveryTest`). |
 | `CUSTOM` | No look and no delivery. | The application delivers itself. Subscriptions are accepted, and tasks can be completed and changed (`ZenBpmAutoConfigurationTest`, `ZenBpmUserTaskCompletionApiImplTest`). |
 | `DISABLED` | Nothing looks. | For an application without user tasks. A subscription for user tasks is refused with an `UnsupportedOperationException` (`ZenBpmTaskSubscriptionApiImplTest`). |
 
@@ -86,7 +85,7 @@ This holds for service tasks and for user tasks.
 
 `processDefinitionKey` is accepted everywhere and selects nothing, `tenantId` and `withoutTenantId` have no effect, and any other restriction is refused (`StartProcessApiImplTest`). `instanceId` is the key of the instance at the engine (`StartProcessApiIT`).
 
-- **A start may be answered with an instance that has failed already,** when its first step has an incident. The future succeeds, and the log has a warning that names the instance (`StartProcessApiIT`).
+- **A start by definition may be answered with an instance that has failed already,** when its first step has an incident. The future succeeds, and the log has a warning that names the instance (`StartProcessApiIT`).
 - **A start by message during a rolling update can be answered `404`**, as if no process began with the message, while the engine takes in a new version of the process. This was seen in a trial, and no test holds it. The adapter does not repeat the start; the application may do that when it knows that there is no instance.
 
 # Configuration Overview
@@ -130,10 +129,12 @@ dev:
 | `user-tasks.job-types` | `user-task-type` | The job types that are user tasks. No subscription for service tasks may name one of them. |
 | `correlation.retry-window` | `0s` | How long a message that nothing waits for is published again. Read [the harm that can do](#message-correlation) first. |
 
+A duration is a number with a unit, as in `10s`, or as in `PT10S`. A number without a unit is one of milliseconds, except where the name of the property says seconds (`ZenBpmAdapterPropertiesTest`).
+
 A value that is missing or cannot work stops the start, and the log names its property (`ZenBpmAdapterPropertiesTest`).
 
 - **Environment variables.** Dots become underscores and dashes are left out, as everywhere in Spring Boot. `user-tasks.delivery-strategy` is `DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`. The name of a header loses its case and its dashes on this way, so write it into a file and take only its value from a variable, as in `X-Api-Key: ${API_KEY}` (`ZenBpmAdapterPropertiesTest`).
-- **A proxy.** The engine itself checks no credentials. Behind a proxy that does, set `engine.headers`, an `https` address, and `engine.grpc-plaintext` to `false` (`ZenBpmRestClientTest`, `ZenBpmJobStreamTest`). The values of the headers appear in no text of the adapter (`ZenBpmAdapterPropertiesTest`, `ZenBpmErrorsTest`).
+- **A proxy.** The engine itself checks no credentials. Behind a proxy that does, set `engine.headers`, an `https` address, and `engine.grpc-plaintext` to `false` (`ZenBpmRestClientTest`, `ZenBpmJobStreamTest`). The values of the headers appear in no text of the adapter (`ZenBpmAdapterPropertiesTest`, `ZenBpmErrorsTest`). Where a proxy quotes one in its answer, only a value of at least four characters is taken out (`ZenBpmClientConfigurationTest`).
 
 **Variables are written with the Jackson of the application:** the one `JsonMapper` bean of Jackson 3, which Spring Boot 4 brings, else the one `ObjectMapper` bean of Jackson 2 (`ZenBpmAutoConfigurationTest`). They differ, and the adapter does not even that out (`VariablesConvertersTest`):
 
@@ -144,7 +145,7 @@ A value that is missing or cannot work stops the start, and the log names its pr
 | `null` or an empty text, read as a number of a primitive type | refused | 0 |
 | a property the class does not have | left out | refused |
 
-A Kotlin data class needs `jackson-module-kotlin` on the class path, which the adapter does not bring. A bean of the type `VariablesConverter` replaces both mappers; it writes a map, reads a map, and reads a single value as a type that is asked for.
+A Kotlin data class needs `jackson-module-kotlin` on the class path, which the adapter does not bring (`VariablesConvertersTest`). A bean of the type `VariablesConverter` replaces both mappers; it writes a map, reads a map, and reads a single value as a type that is asked for (`ZenBpmAutoConfigurationTest`).
 
 # Message Correlation
 
@@ -155,10 +156,11 @@ A Kotlin data class needs `jackson-module-kotlin` on the class path, which the a
 | an instance took the message | It waited for the name and the key, or for the name without a key. | succeeds |
 | the message started an instance | Nothing waited for the name and the key, and a process begins with the message. | succeeds, with a warning in the log |
 | `404` | Nothing waits for it, or a step behind the message failed. | fails with `ZenBpmException.NotWaiting` |
-| `500` | A step behind the message failed, or the instance has an incident. | fails with `ZenBpmException.Permanent` |
-| nothing, or no outcome | Nobody knows what the message did. | fails with `ZenBpmException.OutcomeUnknown` |
+| `500` | A step behind the message failed. Or the message was too large, or the instance had failed at a step before, also in another branch. | fails with `ZenBpmException.Permanent` |
+| no answer, or one without an outcome | Nobody knows what the message did. | fails with `ZenBpmException.OutcomeUnknown` |
+| the engine could not be reached | Nothing was sent. The adapter tries again for `engine.command-retry-time`. | succeeds if it gets through, and else fails with `ZenBpmException.Unavailable` |
 
-`CorrelationApiIT` and `CorrelationApiImplTest` hold the table.
+`CorrelationApiIT`, `CorrelationApiImplTest` and `ZenBpmErrorsTest` hold the table.
 
 - **The payload arrives without an output mapping** at the event. With one, only what the mapping names does. That is the opposite of a completion (`CorrelationApiIT`).
 - **The correlation key has to be a string.** In the model `=string(order)` makes one of a number (`CorrelationApiIT`).
@@ -176,10 +178,10 @@ What the result gives depends on the model:
 | table, one output with a name | `{"discount":20}` | 20 | the object | fails |
 | table, several outputs | `{"discount":20,"reason":"high"}` | the object, as a class | the object | fails |
 | table, one output without a name | `20` | 20 | fails | fails |
-| `RULE ORDER`, and `COLLECT` without an aggregation | a list | the whole list | fails | one output for each rule, each like those above |
+| `RULE ORDER`, and `COLLECT` without an aggregation | a list, also of one rule or none | the whole list | fails | one output for each rule, each like those above |
 | `COLLECT` with an aggregation | like a table with one output | the value | the object, if the output has a name | fails |
 | literal expression, context | the value | the value | the object, if it is one | the list, if it is one |
-| no rule matches | nothing | `null` | `null` | an empty list |
+| no rule matches, in a table that gives no list | nothing | `null` | `null` | an empty list |
 | an aggregation of no rule | `{"discount":null}`, for `COUNT` 0 | `null`, or 0 | the object | fails |
 
 "Fails" is an `IllegalStateException` that says the shape and the type, and nothing of the value (`DecisionEvaluationResultImplTest`, `EvaluateDecisionApiIT`).
@@ -250,7 +252,7 @@ What an application notices that comes from the Process Engine API or from anoth
 
 **There are no tenants.** A tenant on a command or a subscription is accepted and has no effect, without an error or a warning. Applications that pass different tenants share definitions, instances and tasks. (`DeploymentApiIT`, `StartProcessApiIT`, `CorrelationApiIT`, `EvaluateDecisionApiIT`, `ServiceTaskMatchingIT`; [gap 2][gaps])
 
-**An error does not always mean that nothing happened.** A start, a message or a BPMN error can be answered with an error because a later step of the process failed. The instance may exist then, and the message may be used up. When no answer comes at all, the future fails with `ZenBpmException.OutcomeUnknown`. The adapter does not repeat a start or a message by itself. (`StartProcessApiIT`, `CorrelationApiIT`, `ServiceTaskFailureIT`; [gap 25][gaps])
+**An error does not always mean that nothing happened.** A start, a message or a BPMN error can be answered with an error because a later step of the process failed. The instance may exist then, and the message may be used up. When no answer comes at all, the future fails with `ZenBpmException.OutcomeUnknown`, and the adapter does not repeat the start or the message. It tries again only what it could not send at all. (`StartProcessApiIT`, `CorrelationApiIT`, `ServiceTaskFailureIT`, `ZenBpmErrorsTest`; [gap 25][gaps])
 
 **Large numbers and large payloads.** The engine computes with 64-bit floats, so a whole number above 2<sup>53</sup> comes back rounded; send it as a text. A command with more than 4 MiB of variables fails its future. A user task whose variables are that large is not delivered, and a warning says so. (`ServiceTaskCompletionIT`, `CorrelationApiIT`, `EvaluateDecisionApiIT`, `UserTaskDeliveryIT`; [gap 21][gaps])
 
@@ -282,7 +284,7 @@ What an application notices that comes from the Process Engine API or from anoth
 
 **A correlation key has to be a string.** An instance whose key is a number, or missing, has an incident when it reaches the event. (`CorrelationApiIT`; [gap 34][gaps])
 
-**An instance with an incident takes no message,** also not in a branch without the incident. The future fails, and the message is lost. Resolve the incident and send it again. (`CorrelationApiIT`; [gap 36][gaps])
+**An instance that failed at a step takes no message,** also not in another branch. The future fails, and the message is lost. Resolve the incident and send it again. An instance in which only a task has run out of its retries is still active, and takes messages. (`CorrelationApiIT`; [gap 36][gaps])
 
 ## Around service tasks
 
@@ -292,7 +294,7 @@ What an application notices that comes from the Process Engine API or from anoth
 
 **A task may be delivered more than once.** After a broken connection, a restart of the engine or the end of an application instance, another instance gets a task that may still be in hand. The first one can still complete it. (`ServiceTaskRepeatIT`, `ZenBpmJobStreamReconnectIT`; [gap 15][gaps])
 
-**An application instance can hold a limited number of open tasks of one type,** 1000 unless `JOB_MANAGER_MAX_ACTIVE_JOBS_CAP` of the engine says otherwise. No further task of the type comes until one ends. The adapter warns once when it has to ask for more. (`JobLockKeeperTest`, `ServiceTaskLockIT`; [gap 16][gaps])
+**An application instance can hold a limited number of open tasks of one type,** 1000 unless `JOB_MANAGER_MAX_ACTIVE_JOBS_CAP` of the engine says otherwise. No further task of the type comes until one ends. The adapter warns once when it would have to ask for more than 1000, whatever the engine allows. (`JobLockKeeperTest`, `ServiceTaskLockIT`; [gap 16][gaps])
 
 **The end of an instance is noticed late.** A task whose instance was cancelled ends with `delete` within half a lock time. (`ServiceTaskLockIT`; [gap 26][gaps])
 
@@ -327,11 +329,11 @@ What an application notices that comes from the Process Engine API or from anoth
 
 **A single named output keeps its name.** For a `COLLECT` or `RULE ORDER` table with one output Camunda 8 returns a list of values. ZenBPM returns a list of objects with one entry each: `asType` with a simple type gives the value, and `asMap` the object. (`EvaluateDecisionApiIT`)
 
-**Some decisions deploy and cannot be evaluated.** The hit policies `PRIORITY` and `OUTPUT ORDER`, an expression that is no FEEL, or a required decision that is missing fail the future of the evaluation. A DMN file of which nobody could evaluate anything is refused at the deployment, and so is one with two decisions of one id. (`EvaluateDecisionApiIT`, `DeploymentApiIT`; [gap 40][gaps])
+**Some decisions deploy and cannot be evaluated.** The hit policies `PRIORITY` and `OUTPUT ORDER`, a literal expression that is no FEEL, or a required decision that is missing fail the future of the evaluation. A table with an expression that is no FEEL is refused at the deployment, and so are a file of which nobody could evaluate anything and one with two decisions of one id. (`EvaluateDecisionApiIT`, `DeploymentApiIT`; [gap 40][gaps])
 
 **Business knowledge models are left out.** A decision that calls one returns `null` without an error, as if no rule had matched. Put the expression into the decision, or into one it requires. (`EvaluateDecisionApiIT`; [gap 44][gaps])
 
-**Decisions that require each other in a circle are refused.** Do not deploy such a file by other means either: whoever evaluates it ends the process of the engine. (`DeploymentApiIT`; [gap 41][gaps])
+**Decisions that require each other in a circle are refused.** ZenBPM cannot evaluate such a file, so do not deploy one by other means either. (`DeploymentApiIT`; [gap 41][gaps])
 
 **A date is no date.** As the result of a decision it is an object with the inside of a library. Let the model return a text, as in `string(date("2026-12-30"))`. (`EvaluateDecisionApiIT`; [gap 42][gaps])
 
@@ -347,7 +349,7 @@ What an application notices that comes from the Process Engine API or from anoth
 
 # Engine calls
 
-Every call the adapter makes. `ZenBpmRestClientTest` holds the REST calls to the engine's own description of its API.
+Every call the adapter and its testing module make. `ZenBpmRestClientTest` holds the REST calls of an application to the engine's own description of its API.
 
 | Method | Path | Used for |
 |---|---|---|
@@ -366,6 +368,8 @@ Every call the adapter makes. `ZenBpmRestClientTest` holds the REST calls to the
 | `DELETE` | `/v1/process-instances/{processInstanceKey}/variables/{name}` | deleting from the payload of a user task |
 | `GET` | `/v1/process-instances/{processInstanceKey}/history` | process tests |
 | `GET` | `/v1/process-instances/{processInstanceKey}/incidents` | process tests |
+| `POST` | `/v1/process-instances/{processInstanceKey}/cancel` | process tests: the end of a test |
+| `POST` | `/system/v1/timers/advance` | process tests: `timePasses` |
 | `POST` | `/v1/messages` | a correlation, and a start by message |
 | `GET` | `/v1/jobs` | looking for user tasks |
 | `GET` | `/v1/jobs/{jobKey}` | whether a task still waits |
@@ -375,7 +379,7 @@ Every call the adapter makes. `ZenBpmRestClientTest` holds the REST calls to the
 | `POST` | `/v1/jobs/{jobKey}/assign` | setting and clearing the assignee |
 | gRPC | `ZenBpm/JobStream` | receiving service tasks |
 
-A call that does no harm when it is carried out twice is repeated for `engine.command-retry-time` while the engine cannot be asked. A start, a message, and a failure without the token of its delivery are not (`ZenBpmErrorsTest`).
+A call that does no harm when it is carried out twice is repeated for `engine.command-retry-time` while the engine cannot be asked. A start, a message, and a failure without the token of its delivery are repeated only when they could not be sent (`ZenBpmErrorsTest`).
 
 [gaps]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/GAPS.md
 [worker]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/examples/README.md#the-worker-with-an-annotation

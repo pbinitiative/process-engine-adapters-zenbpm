@@ -76,7 +76,7 @@ bin/build-engine-image.sh   # once per engine pin, takes some minutes
 ```
 
 The tests start the engine in a container, so Docker has to run. The build needs JDK 21 or newer and refuses an older one;
-CI builds on 21. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a single test.
+CI builds on 21. The tests of the scripts also need bash, git, jq, Python 3, GnuPG, zip, unzip and the GNU versions of coreutils, `find` and `sed`, which macOS does not have. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a single test.
 
 [docs/releasing.md](docs/releasing.md) says how a version is named and released, what the snapshots of `main` are, and what is missing for the first release.
 

@@ -119,6 +119,20 @@ internal class ServiceTaskCompletionIT {
   }
 
   @Test
+  fun `a value that cannot be written as JSON fails the future, and the task can still be completed`() = application {
+    val process = deployed(TestModel.bpmn("service-task"))
+    val (instance, tasks) = waiting(process)
+    val task = tasks.await().taskId
+
+    val future = completion.completeTask(CompleteTaskCmd(task, mapOf("bad" to Any())))
+
+    assertThatThrownBy { future.get() }.cause().isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("bad")
+    assertThat(tasks.ended).isEmpty()
+    completion.completeTask(CompleteTaskCmd(task)).get()
+    assertThat(engine.client.instance(instance)?.state).isEqualTo(ProcessInstanceState.COMPLETED)
+  }
+
+  @Test
   fun `a task delivered to another application instance can be completed here`() = application {
     val process = deployed(TestModel.bpmn("service-task"))
     val (instance, tasks) = waiting(process)

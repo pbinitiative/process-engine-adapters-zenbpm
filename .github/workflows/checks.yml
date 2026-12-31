@@ -78,9 +78,11 @@ jobs:
       contents: read
       packages: write
     concurrency:
-      # One at a time, and none is cancelled: stopped in the middle, it would leave modules of two builds behind.
+      # One at a time, and none is cancelled: stopped in the middle, it would leave modules of two builds behind. All that wait have their turn.
+      # By default GitHub drops the one that waits when another comes, and that could be the newest commit, whose build was faster.
       group: snapshots
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v7
         with:
@@ -108,8 +110,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # actionlint 1.7.12 does not know the key 'queue' yet, which GitHub has since May 2026.
       - name: Lint the workflows
-        run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+        run: >-
+          docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+          -ignore 'unexpected key "queue" for "concurrency" section'
       # actionlint reads the lines of a workflow's 'run:' only. Its image carries the shellcheck it uses.
       - name: Lint the scripts
         run: docker run --rm --volume "$PWD:/repo" --workdir /repo --entrypoint shellcheck rhysd/actionlint:1.7.12 bin/*.sh

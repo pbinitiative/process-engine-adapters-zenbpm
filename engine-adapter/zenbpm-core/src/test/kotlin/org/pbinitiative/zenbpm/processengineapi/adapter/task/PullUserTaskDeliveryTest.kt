@@ -26,6 +26,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Compani
 import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /** What an engine does not do when a test wants it to, and what the delivery asks of it. */
@@ -39,6 +40,22 @@ internal class PullUserTaskDeliveryTest {
   fun close() {
     application.close()
     engine.close()
+  }
+
+  @Test
+  fun `the handlers run one after another, on the thread that looks`() {
+    engine.pages = listOf(listOf(userTask(1), userTask(2), userTask(3)))
+    val running = AtomicInteger()
+    val seen = mutableListOf<Pair<Int, Thread>>()
+    application.subscribe(Tasks {
+      seen += running.incrementAndGet() to Thread.currentThread()
+      Thread.sleep(50)
+      running.decrementAndGet()
+    })
+
+    application.look()
+
+    assertThat(seen).hasSize(3).containsOnly(1 to Thread.currentThread())
   }
 
   // What it asks for

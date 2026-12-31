@@ -38,17 +38,17 @@ A pushed tag that begins with `20` starts the job `stage the release`. It refuse
 | `engine` | an engine pin that is no release of the engine: its commit has to be that of the tag, and its image the one of that tag, by digest |
 | `notes` | a tag without a message |
 
-Then it builds the version with every test and puts what would be published into a folder. `bin/check-published.py` holds that to `bin/published-artifacts.sh`, to what Maven Central asks of a POM, and to releases of all dependencies. At last it signs everything with a key it throws away and compares the result with what was staged.
+Then it builds the version with every test of the published modules and puts what would be published into a folder. `bin/check-published.py` holds that to `bin/published-artifacts.sh`, to what Maven Central asks of a POM, and to releases of all dependencies. At last it signs everything with a key it throws away and compares the result with what was staged.
 
 The job `publish` signs exactly these files, uploads them as one bundle, waits until Maven Central has published it, and creates the release on GitHub. It runs no Maven, so no plugin and no dependency runs where the signing key is.
 
-**The dry run** has the same steps and publishes nothing. It runs for a pull request that changes the workflow, a script it runs, or the BOM, and when somebody starts it. A pull request that changes only the root POM does not start it. Its checks write each refusal into the summary and stop nothing. It fails when a check refuses that is not on the list in the workflow, and also when one on the list does *not* refuse: that check has stopped working, or its reason is gone and it has to be taken off the list. Only `documents` may do either, since it refuses until a pull request names the release. The dry run rehearses the snapshots as well.
+**The dry run** has the same steps and publishes nothing. It runs for a pull request that changes the workflow, a script it runs, or the BOM, and when somebody starts it. A pull request that changes only the root POM does not start it, but `build` stages the artifacts of every pull request for the project of the quickstart, and so checks their POMs. Its checks write each refusal into the summary and stop nothing. It fails when a check refuses that is not on the list in the workflow, and also when one on the list does *not* refuse: that check has stopped working, or its reason is gone and it has to be taken off the list. Only `documents` may do either, since it refuses until a pull request names the release. The dry run rehearses the snapshots as well.
 
 `bin/release.sh` has the steps, one command for each, and a person can run them the same way, for example `bin/release.sh engine`. `ReleaseScriptTest` runs each command against programs that stand in for GitHub, the registry and Maven Central. `ReleaseWorkflowTest` holds the workflow to this page.
 
 ## Snapshots
 
-Each commit of `main` is published to the GitHub Packages of this repository, by the job `snapshots` of the workflow `Checks`, once `build` is green. When `main` has moved on meanwhile it publishes nothing and leaves that to the newer commit. `bin/publish-snapshots.sh <folder>` shows what it would publish.
+Each commit of `main` is published to the GitHub Packages of this repository, by the job `snapshots` of the workflow `Checks`, once `build` is green. The jobs of several commits run one after another. When `main` has moved on meanwhile it publishes nothing and leaves that to the newer commit. `bin/publish-snapshots.sh <folder>` shows what it would publish.
 
 GitHub asks for a token to read them, also of a public repository. So they are for whoever works on the adapter, and [the quickstart](quickstart-zenbpm.md) does not use them.
 

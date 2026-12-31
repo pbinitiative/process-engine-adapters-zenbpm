@@ -52,10 +52,12 @@ internal class ReleaseWorkflowTest {
     val matchers = patterns.associateWith { FileSystems.getDefault().getPathMatcher("glob:$it") }
 
     assertThat(matchers.filterValues { matcher -> files.none { matcher.matches(Path.of(it)) } }.keys).describedAs("patterns that match no file").isEmpty()
-    // The scripts these start in turn are named in them.
-    val started = generateSequence(scripts(commands(stage) + commands(publish))) { found -> (found + scripts(found.map { repository.root.resolve(it).readText() })).takeIf { it != found } }.last()
-    assertThat(started).contains("bin/release.sh", "bin/check-published.py")
-    assertThat((started - "bin/build-engine-image.sh").filter { file -> matchers.values.none { it.matches(Path.of(file)) } }).describedAs("scripts whose change starts no dry run").isEmpty()
+    // A step runs a script itself, or with an action of this repository. The scripts these start in turn are named in them.
+    val actions = (stage["steps"] + publish["steps"]).mapNotNull { it["uses"]?.asText() }.filter { it.startsWith("./") }.map { repository.root.resolve("$it/action.yml").readText() }
+    assertThat(actions).isNotEmpty()
+    val started = generateSequence(scripts(commands(stage) + commands(publish) + actions)) { found -> (found + scripts(found.map { repository.root.resolve(it).readText() })).takeIf { it != found } }.last()
+    assertThat(started).contains("bin/release.sh", "bin/check-published.py", "bin/build-engine-image.sh")
+    assertThat(started.filter { file -> matchers.values.none { it.matches(Path.of(file)) } }).describedAs("scripts whose change starts no dry run").isEmpty()
   }
 
   @Test
@@ -110,8 +112,13 @@ internal class ReleaseWorkflowTest {
   fun `snapshots are published for main alone, behind the tests`() {
     assertThat(snapshots["needs"].asText()).isEqualTo("build")
     assertThat(snapshots["if"].asText()).isEqualTo("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'pbinitiative/process-engine-adapters-zenbpm'")
-    assertThat(snapshots["concurrency"]["cancel-in-progress"].asBoolean()).isFalse()
     assertThat(commands(snapshots)).containsExactly("bin/publish-snapshots.sh")
+  }
+
+  /** By default GitHub drops the run that waits when another one comes. The one dropped could be that of the newest commit, since builds do not end in the order in which they began. */
+  @Test
+  fun `snapshots are published one after another, and no run is cancelled or dropped`() {
+    assertThat(snapshots["concurrency"]).isEqualTo(yaml("{group: snapshots, cancel-in-progress: false, queue: max}"))
   }
 
   /** The name of the cache is that of the POMs, and what is saved first stays. The other jobs keep next to nothing in the local repository. */

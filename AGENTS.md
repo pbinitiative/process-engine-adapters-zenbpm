@@ -73,6 +73,7 @@ newer Java than 21, whatever JDK it runs on.
   quickstart shows whether the artifacts work with them.
 - `-DskipTests` leaves out the unit tests alone. Failsafe has a switch of its own for the engine tests, so leaving out both takes `-DskipTests -DskipITs`.
 - No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.
+- `ReleaseScriptTest`, `PublishSnapshotsTest` and `PublishedArtifactsTest` run the scripts in `bin/` as they are, so a build needs bash, git, jq, Python 3, `gpg`, `zip`, `unzip` and the GNU versions of coreutils, `find` and `sed`.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
 - `ZenBpmEngineContainer.shared()` is one engine for the whole test JVM, and nothing cleans it. Every test uses its own process

@@ -8,7 +8,7 @@
 
 It has to be exactly the files bin/published-artifacts.sh names, all of one version. Each POM has to stand on its own, because the root POM
 is not published, and to have what Maven Central asks for. The BOM has to name the published artifacts and the Process Engine API with the
-versions the artifacts were built with, and nothing else: what a BOM names can overrule the version an application has. A release must not
+versions the artifacts were built with, the module process tests are written with, and nothing else: what a BOM names can overrule the version an application has. A release must not
 name a snapshot.
 """
 import re
@@ -22,6 +22,8 @@ API = "dev.bpm-crafters."
 BOM = "process-engine-adapter-zenbpm-bom"
 # A process test needs it, and no published artifact brings it.
 FOR_TESTS = (API + "process-engine-api-testing", "process-engine-api-testing-jgiven")
+# The published artifact that names the version it has to have.
+BUILT_WITH = (FOR_TESTS[0], "process-engine-api-testing-core")
 REQUIRED = [
     "name", "description", "url", "licenses/license/name", "licenses/license/url", "developers/developer/name",
     "scm/connection", "scm/developerConnection", "scm/url",
@@ -91,10 +93,10 @@ def problems_of_bom(poms):
     needed = {(GROUP, artifact): text(pom, "version") for artifact, pom in poms.items() if artifact != BOM}
     for artifact, pom in poms.items():
         needed.update({key: version for key, (version, _) in dependencies(pom).items() if key[0].startswith(API) and artifact != BOM})
+    needed[FOR_TESTS] = needed.get(BUILT_WITH, f"of {BUILT_WITH[1]}, which no published artifact names")
     yield from (f"does not manage {name} in the version {version}" for (group, name), version in needed.items() if managed.get((group, name)) != version)
-    if FOR_TESTS not in managed:
-        yield f"does not manage {FOR_TESTS[1]}"
-    yield from (f"manages {name}, which is the application's to choose" for group, name in managed if group != GROUP and not group.startswith(API))
+    for group, name in managed.keys() - needed.keys():
+        yield f"manages {name}, which no published artifact names" if group.startswith((GROUP, API)) else f"manages {name}, which is the application's to choose"
 
 
 def dependencies(pom):

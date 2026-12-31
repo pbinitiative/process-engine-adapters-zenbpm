@@ -93,6 +93,23 @@ internal class UserTaskCompletionIT {
   }
 
   @Test
+  fun `a value that cannot be written as JSON fails the future, and the task can still be completed`() {
+    val process = deployed("user-task")
+    engine.client.startInstance(process.id)
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      look()
+      val task = tasks.all.single().taskId
+
+      assertThat(completion.completeTask(CompleteTaskCmd(task, mapOf("bad" to Any()))).failure()).isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("bad")
+      assertThat(tasks.ended).isEmpty()
+      completion.completeTask(CompleteTaskCmd(task)).within()
+
+      assertThat(tasks.ended.single().reason).isEqualTo("complete")
+    }
+  }
+
+  @Test
   fun `a completion succeeds although the next step fails`() {
     val process = deployed("user-task-exits")
     val instance = engine.client.startInstance(process.id, mapOf("order" to "1", "stuck" to true)).key

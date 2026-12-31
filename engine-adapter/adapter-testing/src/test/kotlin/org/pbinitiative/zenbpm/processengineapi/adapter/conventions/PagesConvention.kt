@@ -69,10 +69,18 @@ internal class PagesConvention(private val repository: RepositoryFiles) {
     val (interval, timeout) = found(Regex("""ProcessTestPollingConfiguration\(Duration\.ofMillis\((\d+)\), Duration\.ofSeconds\((\d+)\)\)"""), source, SETTINGS)
     val described = pages.getValue(TESTING).section("Settings").table("Setting").flatMap { (names, _, default) -> names.split(", ").map { it.removeSurrounding("`") to default } }.toMap()
 
-    val defaults = mapOf("zenbpm.poll-interval" to "`${Duration.ofMillis(interval.toLong())}`", "zenbpm.timeout" to "`${Duration.ofSeconds(timeout.toLong())}`")
+    val (testMode) = found(Regex("""testMode \?: (true|false)"""), source, SETTINGS)
+    val (jobType) = found(Regex("""const val DEFAULT_USER_TASK_JOB_TYPE = "([^"]+)""""), repository.root.resolve(SUBSCRIPTIONS).readText(), SUBSCRIPTIONS)
+
+    val defaults = mapOf(
+      "zenbpm.poll-interval" to "`${Duration.ofMillis(interval.toLong())}`", "zenbpm.timeout" to "`${Duration.ofSeconds(timeout.toLong())}`",
+      "zenbpm.test-mode" to "`$testMode`", "zenbpm.user-task-job-types" to "`$jobType`",
+    )
     return difference("the table of settings on $TESTING", names, described.keys) +
       defaults.filter { (name, default) -> name in described && described[name] != default }
-        .map { (name, default) -> "$TESTING says that the default of '$name' is ${described[name]}, and the testing module says $default" }
+        .map { (name, default) -> "$TESTING says that the default of '$name' is ${described[name]}, and the testing module says $default" } +
+      described.filter { (name, default) -> name in names && name !in defaults && "`" in default }
+        .map { (name, default) -> "$TESTING says that the default of '$name' is $default, which this check does not know. A default that is no value the page says in words" }
   }
 
   // the gaps
@@ -107,16 +115,19 @@ internal class PagesConvention(private val repository: RepositoryFiles) {
 
   private fun calls(): List<String> {
     val sources = repository.withExtension("kt").filter { repository.nameOf(it).startsWith("$CLIENT/kotlin/") }.joinToString("\n") { it.readText() }
-    val calls = Regex("""EngineCall\("([A-Z]+)", "([^"]+)"""").findAll(sources)
-      .map { "${it.groupValues[1]} ${it.groupValues[2].replace(Regex("""\$\{[^}]*}|\$\w+"""), "{}")}" }.toSet()
+    // What only a process test calls goes past the client.
+    val ofTests = repository.root.resolve(TEST_CALLS).readText()
+    val calls = (Regex("""EngineCall\("([A-Z]+)", "([^"]+)"""").findAll(sources).map { it.groupValues[1] to it.groupValues[2] } +
+      Regex("""\bpost\("([^"]+)"""").findAll(ofTests).map { "POST" to it.groupValues[1] })
+      .map { (verb, path) -> "$verb ${path.replace(Regex("""\$\{[^}]*}|\$\w+"""), "{}")}" }.toSet()
     // A call in a form this check cannot read would be missing on the page, and nobody would notice.
-    val unread = Regex("""(?<!class )EngineCall\((?!"[A-Z]+", ")""").findAll(sources).count()
+    val unread = Regex("""(?<!class )EngineCall\((?!"[A-Z]+", ")""").findAll(sources).count() + Regex("""(?<!fun )\bpost\((?!")""").findAll(ofTests).count()
     val (service, method) = found(Regex("""service (\w+) \{\s*rpc (\w+)\("""), repository.root.resolve("$CLIENT/proto/zenbpm.proto").readText(), "the copy of zenbpm.proto")
 
     // A parameter is "{}" on both sides, whatever the code calls it.
     val described = reference.section("Engine calls").table("Method").map { (verb, path) -> "${verb.removeSurrounding("`")} ${path.removeSurrounding("`").replace(Regex("""\{\w+}"""), "{}")}" }
     return difference("the table of calls on $REFERENCE", calls + "gRPC $service/$method", described.toSet()) +
-      listOfNotNull("$unread calls of the client have a form in which this check finds no method and no path".takeIf { unread > 0 })
+      listOfNotNull("$unread calls have a form in which this check finds no method and no path".takeIf { unread > 0 })
   }
 
   // the project of the quickstart, which CI builds and runs
@@ -141,11 +152,14 @@ internal class PagesConvention(private val repository: RepositoryFiles) {
     val (revision) = found(Regex("<revision>([^<]+)<"), root, "the root POM")
     val (projectSpringBoot) = found(Regex("<artifactId>spring-boot-starter-parent</artifactId>\\s*<version>([^<]+)<"), project, "the POM in $PROJECT")
     val (projectAdapter) = found(Regex("<zenbpm-adapter.version>([^<]+)<"), project, "the POM in $PROJECT")
+    // As long as nothing is released the quickstart names the snapshot, which is what main has.
+    val adapter = if (projectAdapter.endsWith("-SNAPSHOT")) "`main`" else projectAdapter
     val row = withReadme.getValue(README).table("Adapter").first()
 
     return listOfNotNull(
       "$PROJECT has Spring Boot $projectSpringBoot, and the root POM $springBoot".takeIf { projectSpringBoot != springBoot },
       "$PROJECT has the version $projectAdapter of the adapter, which is neither a release nor the $revision of this build".takeIf { projectAdapter != revision && !RELEASE.matches(projectAdapter) },
+      "$README names '${row[0]}' of the adapter, and $PROJECT leads to '$adapter'".takeIf { row[0] != adapter },
       "$README says that the adapter has version ${row[2]} of the API, and the root POM says $api".takeIf { row[2] != api },
       "$README says '${row[3]}' of Spring Boot, and the root POM has $springBoot".takeIf { !row[3].endsWith("tried with $springBoot") },
     )
@@ -199,6 +213,8 @@ internal class PagesConvention(private val repository: RepositoryFiles) {
     private const val PREFIX = "dev.bpm-crafters.process-api.adapter.zenbpm."
     private const val METADATA = "engine-adapter/zenbpm-spring-boot-starter/src/main/resources/META-INF/spring-configuration-metadata.json"
     private const val SETTINGS = "engine-adapter/zenbpm-testing/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/testing/ZenBpmProcessTestSettings.kt"
+    private const val SUBSCRIPTIONS = "engine-adapter/zenbpm-core/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/task/ZenBpmTaskSubscriptionApiImpl.kt"
+    private const val TEST_CALLS = "engine-adapter/zenbpm-testing/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/testing/TestEngineCalls.kt"
     private const val CLIENT = "engine-adapter/zenbpm-client/src/main"
     private const val PROJECT = "examples/quickstart"
     private const val TESTS = "src/test/"

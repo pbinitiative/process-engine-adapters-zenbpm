@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.InstanceFilter
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFailure
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstanceState
@@ -250,6 +251,26 @@ internal class CorrelationApiIT {
     assertThat(failure.status).isEqualTo(500)
     assertThat(waitsAt(instance)).contains("wait")
     assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "1"))
+  }
+
+  /** The incident is one of the job here, and the instance is still active. */
+  @Test
+  fun `an instance whose job failed for good takes a message in another branch all the same`() {
+    val process = deployed(
+      TestModel.bpmn("incident-beside-message").let {
+        it.with("<bpmn:exclusiveGateway id=\"gateway\" name=\"Never\">", "<bpmn:serviceTask id=\"gateway\"><bpmn:extensionElements><zenbpm:taskDefinition type=\"${it.id}\"/></bpmn:extensionElements>")
+          .with("</bpmn:exclusiveGateway>", "</bpmn:serviceTask>")
+      }
+    )
+    val instance = waiting(process, "1")
+    engine.client.failJob(engine.client.jobs(JobFilter(type = process.id)).items.single().key, JobFailure("broken", errorCode = "unknown"))
+    assertThat(engine.client.incidents(instance).items).hasSize(1)
+    assertThat(instance(instance).state).isEqualTo(ProcessInstanceState.ACTIVE)
+
+    correlate(process, "1", mapOf("paid" to true))
+
+    assertThat(waitsAt(instance)).doesNotContain("wait")
+    assertThat(instance(instance).variables).isEqualTo(mapOf("order" to "1", "paid" to true))
   }
 
   /** The instance has no element of its own left and only waits for the event sub-process to end. */

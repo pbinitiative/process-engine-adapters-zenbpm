@@ -288,7 +288,7 @@ stage() {
   local version
   version="$(version "$1")"
   mkdir -p "$2"
-  # With every test. The script checks what arrived, and that a release names no snapshot.
+  # With every test of the published modules. The script checks what arrived, and that a release names no snapshot.
   "$root/bin/stage-artifacts.sh" "$2/repository" --update-snapshots "-Drevision=$version"
 }
 

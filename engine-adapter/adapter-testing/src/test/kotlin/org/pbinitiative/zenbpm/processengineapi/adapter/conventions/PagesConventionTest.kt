@@ -81,12 +81,18 @@ internal class PagesConventionTest {
     replace(TESTING, "`zenbpm.rest-address`, `zenbpm.grpc-address`", "`zenbpm.rest-address`, `zenbpm.address`")
     replace(TESTING, "`PT15S`", "`PT20S`")
     replace(TESTING, "`PT0.1S`", "`PT0.2S`")
+    replace(TESTING, "| `false` |", "| `true` |")
+    replace(TESTING, "| `user-task-type` |", "| `user-task` |")
+    replace(TESTING, "tested against |", "tested against, `latest` |")
 
-    assertThat(violations()).hasSize(4)
+    assertThat(violations()).hasSize(7)
       .anySatisfy { assertThat(it).contains("lacks 'zenbpm.grpc-address'") }
       .anySatisfy { assertThat(it).contains("has 'zenbpm.address'") }
       .anySatisfy { assertThat(it).contains("'zenbpm.timeout'", "`PT15S`") }
       .anySatisfy { assertThat(it).contains("'zenbpm.poll-interval'", "`PT0.1S`") }
+      .anySatisfy { assertThat(it).contains("'zenbpm.test-mode'", "`false`") }
+      .anySatisfy { assertThat(it).contains("'zenbpm.user-task-job-types'", "`user-task-type`") }
+      .anySatisfy { assertThat(it).contains("'zenbpm.image'", "says in words") }
   }
 
   /** Somebody reads its number in another entry, or in another section, and finds nothing about it. */
@@ -144,11 +150,22 @@ internal class PagesConventionTest {
       .anySatisfy { assertThat(it).contains("has 'gRPC ZenBpm/Jobs'") }
   }
 
+  /** They reach the engine past the client. */
+  @Test
+  fun `so do the calls that only a process test makes`() {
+    replace(TEST_CALLS, "post(\"/system/v1/timers/advance\"", "post(\"/system/v2/timers/advance\"")
+
+    assertThat(violations()).hasSize(2)
+      .anySatisfy { assertThat(it).contains("lacks 'POST /system/v2/timers/advance'") }
+      .anySatisfy { assertThat(it).contains("has 'POST /system/v1/timers/advance'") }
+  }
+
   @Test
   fun `a call this check cannot read is a violation`() {
     replace("$CLIENT/ZenBpmRestClient.kt", "EngineCall(\"POST\", \"/v1/messages\", HARMFUL)", "EngineCall(\"POST\", messages, HARMFUL)")
+    replace(TEST_CALLS, "post(\"/system/v1/timers/advance\"", "post(advance")
 
-    assertThat(violations()).anySatisfy { assertThat(it).startsWith("1 calls of the client have a form") }
+    assertThat(violations()).anySatisfy { assertThat(it).startsWith("2 calls have a form") }
   }
 
   @Test
@@ -220,8 +237,19 @@ internal class PagesConventionTest {
     assertThat(violations()).singleElement().asString().contains("has the version $version of the adapter")
   }
 
-  private fun nameInTheQuickstart(version: String) = listOf(QUICKSTART, "$PROJECT/pom.xml").forEach {
-    replace(it, Regex("<zenbpm-adapter.version>[^<]+<"), "<zenbpm-adapter.version>$version<")
+  private fun nameInTheQuickstart(version: String, inReadme: Boolean = !version.endsWith("-SNAPSHOT")) {
+    listOf(QUICKSTART, "$PROJECT/pom.xml").forEach { replace(it, Regex("<zenbpm-adapter.version>[^<]+<"), "<zenbpm-adapter.version>$version<") }
+    if (inReadme) replace(README, "| `main` |", "| $version |")
+  }
+
+  /** Both lead a reader to the version to take. */
+  @Test
+  fun `the README names the version of the quickstart, and main as long as that is a snapshot`() {
+    replace(README, "| `main` |", "| 2026.12.1 |")
+    assertThat(violations()).singleElement().asString().contains("README.md", "'2026.12.1'", "'`main`'")
+
+    nameInTheQuickstart("2026.12.2", inReadme = false)
+    assertThat(violations()).singleElement().asString().contains("README.md", "'2026.12.1'", "'2026.12.2'")
   }
 
   @ParameterizedTest
@@ -308,6 +336,7 @@ internal class PagesConventionTest {
     const val QUICKSTART = PagesConvention.QUICKSTART
     const val README = "README.md"
     const val PROJECT = "examples/quickstart"
+    const val TEST_CALLS = "engine-adapter/zenbpm-testing/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/testing/TestEngineCalls.kt"
     const val CLIENT = "engine-adapter/zenbpm-client/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/client"
   }
 }

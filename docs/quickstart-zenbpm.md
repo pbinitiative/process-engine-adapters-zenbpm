@@ -308,11 +308,11 @@ Stop the application with Ctrl+C, and the engine with `docker rm --force zenbpm`
 
 # What newcomers run into
 
-- **A result does not arrive in the process.** ZenBPM takes from a completion only what an output mapping of the task names. In `greeting.bpmn` that is the line with `zenbpm:output`. Without it the task completes as well, and `greeting` is not among the variables ([gap 4][gaps]).
-- **The first failure of a task stops the process.** A task has one attempt unless the model says `retries`, as `greeting.bpmn` does ([gap 14][gaps]).
-- **A completion that failed goes unnoticed.** What the engine refuses is only in the future, so the handler calls `join()`.
+- **A result does not arrive in the process.** ZenBPM takes from a completion only what an output mapping of the task names. In `greeting.bpmn` that is the line with `zenbpm:output`. Without it the task completes as well, and `greeting` is not among the variables (`ServiceTaskCompletionIT`, [gap 4][gaps]).
+- **The first failure of a task stops the process.** A task has one attempt unless the model says `retries`, as `greeting.bpmn` does (`ServiceTaskFailureIT`, [gap 14][gaps]).
+- **A completion that failed goes unnoticed.** What the engine refuses is only in the future, so the handler calls `join()` (`ServiceTaskCompletionIT`).
 - **`port is already allocated`.** Something else uses 8080 or 9090. Take another number in front of the colon in `docker run`, as in `127.0.0.1:18080:8080`, and the same one in `application.yml`.
-- **The application does not start and names `engine.rest-address`.** It has waited a minute for the engine. `docker logs zenbpm` says how that is doing. Now and then a new engine gives up with `failed to bootstrap cluster: boot timeout`; `docker start zenbpm` starts it again.
+- **The application does not start and names `engine.rest-address`.** It has waited a minute for the engine (`StartupCheckIT`). `docker logs zenbpm` says how that is doing. Now and then a new engine gives up with `failed to bootstrap cluster: boot timeout`; `docker start zenbpm` starts it again.
 
 # Where to go from here
 

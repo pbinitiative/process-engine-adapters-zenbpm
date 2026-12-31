@@ -18,6 +18,7 @@ on:
       - bin/publish-snapshots.sh
       - bin/published-artifacts.sh
       - bin/check-published.py
+      - bin/build-engine-image.sh
       - bom/**
   # On main, before a tag is pushed.
   workflow_dispatch:
