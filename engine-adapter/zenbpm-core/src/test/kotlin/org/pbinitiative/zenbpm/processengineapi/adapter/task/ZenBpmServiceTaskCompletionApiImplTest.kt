@@ -195,6 +195,69 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     verify(client, times(2)).completeJob(1, mapOf("asked" to 1))
   }
 
+  /** A handler may do its work in there, and tell by an exception how the task is to end. */
+  @Test
+  fun `what a payload supplier throws is thrown by the call, on the thread of the caller, and does not decide about the task`() {
+    val failing = FailingSupplier()
+    val thrown = CopyOnWriteArrayList<Throwable?>()
+    val callers = CopyOnWriteArrayList<Thread>()
+    val tasks = Tasks {
+      callers += Thread.currentThread()
+      thrown += runCatching { api.completeTask(CompleteTaskCmd(it.taskId, failing)) }.exceptionOrNull()
+      thrown += runCatching { api.completeTaskByError(CompleteTaskByErrorCmd(it.taskId, "code", null, failing)) }.exceptionOrNull()
+      error("no money")
+    }
+
+    delivered(tasks)
+
+    // The handler's own failure does not wait for a command that never was.
+    assertThat(underTest.awaitFailure().message).contains("no money")
+    assertThat(tasks.awaitEnd().reason).isEqualTo(TaskInformation.DELETE)
+    assertThat(underTest.failures).hasSize(1)
+    verify(client, never()).completeJob(any(), any())
+    assertThat(thrown).containsExactly(failing.thrown, failing.thrown)
+    assertThat(failing.askedOn).hasSize(2).containsOnly(callers.single())
+    assertThat(underTest.openDeliveries.calls.awaitNone(Duration.ZERO)).isZero()
+  }
+
+  /** The work in the supplier belongs to the delivery it began with. The engine refuses its error by the token, as it does for a handler that is late. */
+  @Test
+  fun `an error whose supplier outlasts the delivery is sent in the name of that one, and leaves the next one alone`() {
+    whenever(client.failJob(any(), any())).doAnswer {
+      underTest.failures += it.getArgument<Long>(0) to it.getArgument<JobFailure>(1)
+      throw gone()
+    }
+    whenever(client.job(1)).doReturn(jobRef(1))
+    val tasks = delivered()
+
+    val future = api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null, PayloadSupplier {
+      underTest.push(job(1, attempt = 2, token = 2))
+      tasks.await(2)
+      mapOf("attempt" to 1)
+    }))
+
+    assertThat(future.failure()).isInstanceOf(ZenBpmException.Gone::class.java).hasMessageContaining("another delivery of it is the current one")
+    assertThat(underTest.failures.single().second.deliveryToken).isEqualTo(1)
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.DELETE)
+    assertThat(underTest.openDeliveries[1]?.token).isEqualTo(2)
+    assertThat(underTest.openDeliveries.calls.awaitNone(Duration.ZERO)).isZero()
+  }
+
+  @Test
+  fun `a payload that is changed after the call is sent as it was`() {
+    val waiting = CopyOnWriteArrayList<Runnable>()
+    val later = ZenBpmServiceTaskCompletionApiImpl(EngineCommands(client, ZenBpmCommandRetry(Duration.ofMillis(300)), waiting::add), underTest.openDeliveries)
+    val payload = mutableMapOf("a" to 1)
+
+    later.completeTask(CompleteTaskCmd("1", PayloadSupplier { payload }))
+    later.completeTaskByError(CompleteTaskByErrorCmd("2", "code", null, PayloadSupplier { payload }))
+    payload.clear()
+    waiting.forEach(Runnable::run)
+
+    verify(client).completeJob(1, mapOf("a" to 1))
+    assertThat(underTest.failures.single().second.variables).isEqualTo(mapOf("a" to 1))
+  }
+
   @Test
   fun `a termination handler that throws does not fail the completion`() {
     val tasks = Tasks()

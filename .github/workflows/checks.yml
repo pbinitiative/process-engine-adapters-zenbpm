@@ -70,6 +70,9 @@ jobs:
         # Named, bash runs with pipefail. By default it does not, and the script could fail behind 'tee' unseen.
         shell: bash
         run: bin/list-skipped-tests.py | tee -a "$GITHUB_STEP_SUMMARY"
+      # The runnable jar is that of the build above. The step is in this job because only this one is required.
+      - name: Run the example as its README says
+        run: bin/run-example.sh
       # What a failing test printed is in its report, and seldom in the last lines of the log.
       - name: Upload the reports of a failed build
         if: failure()

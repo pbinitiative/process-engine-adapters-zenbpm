@@ -31,8 +31,9 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     asks the engine without the client.
 - `bom`: the versions of the published artifacts.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
-  files with the engine, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
-- `examples`: *planned: E10.*
+  files with the engine, `run-example.sh` runs the example as its README says, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
+- `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the models, a worker of `process-engine-worker` and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
+  list or is not made. `docker-compose.yaml` names the pinned engine image. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
 - `docs`: the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
@@ -46,6 +47,7 @@ and no reflection beyond Jackson's.
 ```bash
 bin/build-engine-image.sh                                      # once per engine pin; takes some minutes
 ./mvnw clean verify                                            # everything: unit tests, engine tests, conventions
+./mvnw clean verify -DskipExamples                             # without the examples
 ./mvnw -pl engine-adapter/adapter-testing clean test           # the conventions alone
 ./mvnw -pl engine-adapter/zenbpm-core -am clean verify         # one module with what it needs
 ./mvnw -pl engine-adapter/adapter-testing clean test -Dtest=SourceFileConventionsTest                  # one test class
@@ -61,6 +63,8 @@ newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
+- After the build CI runs `bin/run-example.sh`, on the jar of that build: compose file, application, the requests of `simple-process-demo.http`, and the question whether the instances have ended. It takes a minute and a half, and `EXAMPLE_PORT`, `ZENBPM_REST_PORT` and
+  `ZENBPM_GRPC_PORT` give it other ports.
 - No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.

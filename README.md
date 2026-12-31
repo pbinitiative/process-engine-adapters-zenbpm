@@ -7,7 +7,7 @@ for the [ZenBPM](https://github.com/pbinitiative/zenbpm) process engine.
 talks to ZenBPM are there, and of the Process Engine API the deployment of BPMN and DMN models, the start of a process by definition,
 at an element and by message, the correlation of messages, the evaluation of decisions, service tasks (subscribing to them, completing them, failing them,
 and ending them with a BPMN error) and user tasks (subscribing to them, completing them, ending them with a BPMN error, and
-changing their assignee and payload). A [Spring Boot starter](#using-it-with-spring-boot) brings all of that into an application, and a [testing module](#testing-a-process) runs process tests on it. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis and
+changing their assignee and payload). A [Spring Boot starter](#using-it-with-spring-boot) brings all of that into an application, a [testing module](#testing-a-process) runs process tests on it, and an [example application](examples/README.md) shows both. What is built when stands in the [roadmap](docs/plan/00-roadmap.md), the analysis and
 the architecture in [docs/README.md](docs/README.md), why things are as they are in [DECISIONS.md](DECISIONS.md), and what
 the engine does not carry in [GAPS.md](GAPS.md).
 
@@ -129,13 +129,15 @@ same and caches the image. `bin/build-engine-image.sh <commit> <tag>` builds ano
 3. Copy `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto` of that commit over
    `engine-adapter/zenbpm-client/src/main/zenbpm/api.yaml` and `engine-adapter/zenbpm-client/src/main/proto/zenbpm.proto`. Keep
    the comment lines the copies start with, and the line `option java_package` below `go_package` in the proto.
-4. Name the new commit and image in those comment lines and in the table above.
+4. Name the new commit and image in those comment lines and in the table above, and the image in
+   `examples/java-zenbpm/docker-compose.yaml`.
 5. Run `bin/check-engine-copies.sh`, which compares the copies with the engine's files on GitHub. Read what changed in them.
-6. Run `./mvnw clean verify`. It fails where the engine reports another commit, or where a copy or this section still names the
-   old one.
+6. Run `./mvnw clean verify`. It fails where the engine reports another commit, or where a copy, this section or the compose file
+   still names the old one.
 
 When a release of the engine is pinned, its published image goes into `zenbpm.image` by digest, and
-`bin/build-engine-image.sh` is no longer needed.
+`bin/build-engine-image.sh` is no longer needed. For the example, take `pull_policy: never` out of the compose file then, and the first command out of
+[its README](examples/README.md#running-it).
 
 ## What the adapter will offer
 

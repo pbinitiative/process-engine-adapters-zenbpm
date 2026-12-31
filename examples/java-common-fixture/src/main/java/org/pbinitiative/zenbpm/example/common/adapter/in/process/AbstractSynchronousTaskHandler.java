@@ -1,0 +1,97 @@
+/*
+ * Copyright 2024 Holisticon AG
+ * Copyright (c) 2026 Process Builders Initiative
+ * Ported from bpm-crafters/process-engine-adapters-camunda-8, see NOTICE.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.example.common.adapter.in.process;
+
+import dev.bpmcrafters.processengineapi.CommonRestrictions;
+import dev.bpmcrafters.processengineapi.springboot.lifecycle.ProcessApplicationStoppingEvent;
+import dev.bpmcrafters.processengineapi.springboot.lifecycle.TaskSubscriptionRegistrationEvent;
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd;
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd;
+import dev.bpmcrafters.processengineapi.task.FailTaskCmd;
+import dev.bpmcrafters.processengineapi.task.ServiceTaskCompletionApi;
+import dev.bpmcrafters.processengineapi.task.SubscribeForTaskCmd;
+import dev.bpmcrafters.processengineapi.task.TaskInformation;
+import dev.bpmcrafters.processengineapi.task.TaskSubscription;
+import dev.bpmcrafters.processengineapi.task.TaskSubscriptionApi;
+import dev.bpmcrafters.processengineapi.task.TaskType;
+import dev.bpmcrafters.processengineapi.task.UnsubscribeFromTaskCmd;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
+
+import java.util.Map;
+
+import static java.util.Optional.ofNullable;
+
+/**
+ * Abstract example implementation of synchronous task handler.
+ */
+@Slf4j
+public abstract class AbstractSynchronousTaskHandler {
+  private final TaskSubscriptionApi taskSubscriptionApi;
+  private final ServiceTaskCompletionApi externalTaskCompletionApi;
+  private final String topic;
+  private TaskSubscription subscription;
+
+  public AbstractSynchronousTaskHandler(TaskSubscriptionApi taskSubscriptionApi, ServiceTaskCompletionApi externalTaskCompletionApi, String topic) {
+    this.taskSubscriptionApi = taskSubscriptionApi;
+    this.externalTaskCompletionApi = externalTaskCompletionApi;
+    this.topic = topic;
+  }
+
+  @SneakyThrows
+  @EventListener
+  public void register(TaskSubscriptionRegistrationEvent event) {
+    log.info("[EXTERNAL TASK HANDLER] Registering handler for {}", topic);
+    this.subscription = this.taskSubscriptionApi.subscribeForTask(
+      new SubscribeForTaskCmd(
+        CommonRestrictions.builder().build(),
+        TaskType.EXTERNAL,
+        topic,
+        null,
+        (taskInfo, variables) -> {
+          try {
+            log.info("[SYNC HANDLER]: Executing task {}...", taskInfo.getTaskId());
+            externalTaskCompletionApi.completeTask(new CompleteTaskCmd(taskInfo.getTaskId(), () -> execute(taskInfo, variables))).join();
+            log.info("[SYNC HANDLER]: Completed task {}.", taskInfo.getTaskId());
+          } catch (TaskHandlerException e) {
+            log.info("[SYNC HANDLER]: Error completing task {}, completing with error code {}.", taskInfo.getTaskId(), e.getErrorCode());
+            externalTaskCompletionApi.completeTaskByError(new CompleteTaskByErrorCmd(
+                taskInfo.getTaskId(),
+                e.getErrorCode(),
+                e.getMessage(),
+                e::getPayload
+              )
+            ).join();
+          } catch (Exception e) {
+            log.info("[SYNC HANDLER]: Failed handling task {}, completing with exception {}.", taskInfo.getTaskId(), e.getMessage());
+            Integer retryCount = ofNullable(taskInfo.getMetaValueAsInt(TaskInformation.RETRIES)).map(count -> count - 1).orElse(null);
+            externalTaskCompletionApi.failTask(new FailTaskCmd(
+                taskInfo.getTaskId(),
+                e.getMessage(),
+              null,
+                retryCount,
+              null
+              )
+            ).join();
+          }
+        },
+        (TaskInformation taskInformation) -> {} // nothing to do
+      )
+    ).get();
+  }
+
+  @SneakyThrows
+  @EventListener
+  public void unregister(ProcessApplicationStoppingEvent event) {
+    log.info("[EXTERNAL TASK HANDLER] Un-registering handler for {}", topic);
+    this.taskSubscriptionApi.unsubscribe(new UnsubscribeFromTaskCmd(subscription)).get();
+  }
+
+  public abstract Map<String, Object> execute(TaskInformation taskInfo, Map<String, ?> variables) throws TaskHandlerException;
+
+}

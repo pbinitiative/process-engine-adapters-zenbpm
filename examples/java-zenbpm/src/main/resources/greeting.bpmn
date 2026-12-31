@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="greeting-definitions" targetNamespace="http://bpmn.io/schema/bpmn"
+    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <bpmn:process id="greeting" name="Greeting" isExecutable="true">
+    <bpmn:startEvent id="asked" name="Asked">
+      <bpmn:outgoing>to-greet</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="to-greet" sourceRef="asked" targetRef="greet" />
+    <bpmn:serviceTask id="greet" name="Greet">
+      <bpmn:extensionElements>
+        <zenbpm:taskDefinition type="greet" retries="3" />
+        <zenbpm:ioMapping>
+          <zenbpm:output source="=greeting" target="greeting" />
+        </zenbpm:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to-greet</bpmn:incoming>
+      <bpmn:outgoing>to-greeted</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="to-greeted" sourceRef="greet" targetRef="greeted" />
+    <bpmn:endEvent id="greeted" name="Greeted">
+      <bpmn:incoming>to-greeted</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:boundaryEvent id="nobody" name="Nobody there" attachedToRef="greet">
+      <bpmn:outgoing>to-not-greeted</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="nobody-definition" errorRef="nobody-error" />
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="to-not-greeted" sourceRef="nobody" targetRef="not-greeted" />
+    <bpmn:endEvent id="not-greeted" name="Not greeted">
+      <bpmn:incoming>to-not-greeted</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:error id="nobody-error" name="nobody" errorCode="nobody" />
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="greeting">
+      <bpmndi:BPMNShape id="asked_di" bpmnElement="asked">
+        <dc:Bounds x="160" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="greet_di" bpmnElement="greet">
+        <dc:Bounds x="256" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="greeted_di" bpmnElement="greeted">
+        <dc:Bounds x="416" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="not-greeted_di" bpmnElement="not-greeted">
+        <dc:Bounds x="160" y="210" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="nobody_di" bpmnElement="nobody">
+        <dc:Bounds x="330" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to-greet_di" bpmnElement="to-greet">
+        <di:waypoint x="196" y="98" />
+        <di:waypoint x="226" y="98" />
+        <di:waypoint x="226" y="120" />
+        <di:waypoint x="256" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-greeted_di" bpmnElement="to-greeted">
+        <di:waypoint x="356" y="120" />
+        <di:waypoint x="386" y="120" />
+        <di:waypoint x="386" y="98" />
+        <di:waypoint x="416" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="to-not-greeted_di" bpmnElement="to-not-greeted">
+        <di:waypoint x="348" y="178" />
+        <di:waypoint x="348" y="266" />
+        <di:waypoint x="178" y="266" />
+        <di:waypoint x="178" y="246" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

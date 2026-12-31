@@ -25,10 +25,10 @@ class OpenDeliveries {
   /** The delivery of a task that has not ended, or `null`. */
   internal operator fun get(jobKey: Long): OpenDelivery? = deliveries[jobKey]?.takeIf { it.isOpen }
 
-  /** The application sends a command for a task. [commandEnded] has to follow, whatever becomes of it. `null` when the task is not held here. */
-  internal fun commandBegins(jobKey: Long): OpenDelivery? = get(jobKey)?.also {
+  /** The application sends a command for the task of a [delivery], which may have ended by now. [commandEnded] has to follow, whatever becomes of it. */
+  internal fun commandBegins(delivery: OpenDelivery) {
     calls.begins()
-    it.commandBegins()
+    delivery.commandBegins()
   }
 
   /** The command was answered, or never ran. When the engine handed the job out anew meanwhile, the delivery ends here at the latest. */

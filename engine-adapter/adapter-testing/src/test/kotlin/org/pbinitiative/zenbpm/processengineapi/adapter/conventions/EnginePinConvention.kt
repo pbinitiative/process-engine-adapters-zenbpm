@@ -10,23 +10,26 @@ import kotlin.io.path.readText
 
 /**
  * The build reads the engine pin from the root POM only. The headers of the two copied engine files and the README repeat it
- * for people, and this holds them to the POM. It checks what the copies say they are; what they contain is checked by
- * `bin/check-engine-copies.sh`, see decision 4 in the repository's DECISIONS.md.
+ * for people, and the compose file of the example starts its image. This holds them to the POM. It checks what the copies say
+ * they are; what they contain is checked by `bin/check-engine-copies.sh`, see decision 4 in the repository's DECISIONS.md.
  */
 internal object EnginePinConvention {
 
   private const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+  private const val COMPOSE = "examples/java-zenbpm/docker-compose.yaml"
   private const val SECTION = "## Supported engine"
 
   private val anyCommit = Regex("""\b[0-9a-f]{40}\b""")
   // a tag may contain a dot, but the dot behind it ends the sentence
   private val anyImage = Regex("""\bzenbpm(?::\w(?:[\w.-]*\w)?|@sha256:[0-9a-f]{64})""")
+  private val imageOfAService = Regex("""(?m)(?<=^    image: )\S+""")
 
   fun violations(repository: RepositoryFiles): List<String> {
     val pom = repository.root.resolve("pom.xml").readText()
     val commit = property(pom, "zenbpm.commit")
+    val started = property(pom, "zenbpm.image")
     // without the registry, which a local tag does not have
-    val image = property(pom, "zenbpm.image").substringAfterLast('/')
+    val image = started.substringAfterLast('/')
 
     val places = mapOf(
       "the header of $CLIENT/zenbpm/api.yaml" to header(repository, "$CLIENT/zenbpm/api.yaml", "#"),
@@ -38,7 +41,13 @@ internal object EnginePinConvention {
         difference(place, "commit", anyCommit.findAll(text), commit),
         difference(place, "image", anyImage.findAll(text), image),
       )
-    }
+    } + listOfNotNull(difference(COMPOSE, "image", imagesOfTheEngine(repository.root.resolve(COMPOSE).readText()), started))
+  }
+
+  // Of the service with the engine alone: the pin in a comment or at another service starts nothing.
+  private fun imagesOfTheEngine(compose: String): Sequence<MatchResult> {
+    val service = compose.substringAfter("\n  zenbpm:\n", "").lineSequence().takeWhile { it.isBlank() || it.startsWith("   ") }.joinToString("\n")
+    return imageOfAService.findAll(service)
   }
 
   // An old value left beside the new one is as wrong as a missing one.

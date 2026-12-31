@@ -1,0 +1,43 @@
+# Ported from bpm-crafters/process-engine-adapters-camunda-8, see NOTICE.
+spring:
+  banner:
+    location: classpath:banner.txt
+  application:
+    name: Java ZenBPM
+
+# The compose file reads the two ports of the engine from the same variables.
+server:
+  port: ${EXAMPLE_PORT:18082}
+
+springdoc:
+  swagger-ui:
+    try-it-out-enabled: true
+  packages-to-scan:
+  - org.pbinitiative.zenbpm.example.common.adapter.in.rest
+  - org.pbinitiative.zenbpm.example.javazenbpm.worker
+
+dev:
+  bpm-crafters:
+    process-api:
+      # The worker library deploys the process of its worker when the application starts. The other process is deployed by a request.
+      worker:
+        deployment:
+          enabled: true
+          bpmn-resource-pattern: classpath*:/greeting.bpmn
+      adapter:
+        zenbpm:
+          enabled: true
+          engine:
+            rest-address: http://localhost:${ZENBPM_REST_PORT:8080}
+            grpc-address: localhost:${ZENBPM_GRPC_PORT:9090}
+          service-tasks:
+            delivery-strategy: subscription
+          user-tasks:
+            delivery-strategy: scheduled
+            schedule-delivery-fixed-rate-in-seconds: 5
+
+logging:
+  level:
+    # Process Engine API and its adapter
+    dev.bpmcrafters: DEBUG
+    org.pbinitiative.zenbpm.processengineapi.adapter: DEBUG

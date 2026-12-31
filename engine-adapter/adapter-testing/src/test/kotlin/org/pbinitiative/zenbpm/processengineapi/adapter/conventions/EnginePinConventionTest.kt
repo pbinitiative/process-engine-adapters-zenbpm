@@ -21,7 +21,7 @@ internal class EnginePinConventionTest {
   lateinit var directory: Path
 
   @Test
-  fun `the copies of the engine's files and the README name the pin of the root POM`() {
+  fun `the copies of the engine's files, the README and the compose file name the pin of the root POM`() {
     assertThat(EnginePinConvention.violations(RepositoryFiles.ofThisBuild())).isEmpty()
   }
 
@@ -31,7 +31,7 @@ internal class EnginePinConventionTest {
     replaceIn("pom.xml", COMMIT_OF_THE_PIN, "0123456789abcdef0123456789abcdef01234567")
     replaceIn("pom.xml", Regex("<zenbpm.image>.*</zenbpm.image>"), "<zenbpm.image>zenbpm:0123456789ab</zenbpm.image>")
 
-    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).hasSize(6)
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).hasSize(7)
   }
 
   @ParameterizedTest
@@ -44,6 +44,24 @@ internal class EnginePinConventionTest {
   }
 
   @Test
+  fun `a compose file that still starts another image is a violation`() {
+    copyOfThisRepository()
+    replaceIn(COMPOSE, Regex("image: zenbpm:.*"), "image: zenbpm:0123456789ab")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(COMPOSE).contains("image")
+  }
+
+  @Test
+  fun `a compose file that names the pin anywhere but at the engine is a violation`() {
+    copyOfThisRepository()
+    val pinned = Regex("image: (zenbpm:.*)").find(directory.resolve(COMPOSE).readText())!!.groupValues[1]
+    replaceIn(COMPOSE, Regex("image: zenbpm:.*"), "image: other # $pinned")
+    replaceIn(COMPOSE, Regex("image: ghcr.*"), "image: $pinned")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(COMPOSE).contains("other")
+  }
+
+  @Test
   fun `an old commit left beside the new one is a violation`() {
     copyOfThisRepository()
     replaceIn("README.md", Regex("## Supported engine\n"), "## Supported engine\n\nBefore: 0123456789abcdef0123456789abcdef01234567\n")
@@ -53,7 +71,7 @@ internal class EnginePinConventionTest {
 
   private fun copyOfThisRepository() {
     val root = RepositoryFiles.ofThisBuild().root
-    listOf("pom.xml", "README.md", "$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto").forEach {
+    listOf("pom.xml", "README.md", "$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto", COMPOSE).forEach {
       root.resolve(it).copyTo(directory.resolve(it).createParentDirectories())
     }
   }
@@ -65,6 +83,7 @@ internal class EnginePinConventionTest {
 
   private companion object {
     const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+    const val COMPOSE = "examples/java-zenbpm/docker-compose.yaml"
     val COMMIT_OF_THE_PIN = Regex("""\b[0-9a-f]{40}\b""")
   }
 }

@@ -55,6 +55,10 @@ refused, and one deployed by other means ends the engine when it is evaluated (g
 numbers (gap 21); which hit policies fail (gap 40); how Jackson 2 and 3 differ, and that a data class needs `jackson-module-kotlin` (decision 31). An application with a `VariablesConverter` of its own has a third method to write (decision 44).
 Two warnings: a business knowledge model is left out, and a decision that calls one returns `null` without an error (gap 44); and the text of a failed evaluation can hold every variable of the payload, so it should not be logged where that data must not go (gap 45).
 
+**Note from E10, 2026-12-31, for the reference page.** What the example of the Camunda 8 adapter ran into when it moved, in this order: results that need output mappings (gap 4); a signal that has to become a message, which needs a correlation key (gap 1); a message that is dropped when nothing waits for it yet, so a client that sends
+one too early has to wait (gap 6); a second instance that waits for the same message with the same key, which fails with an incident although its start was answered (gap 28); a task without `retries` has one attempt (gap 14); candidate users and groups, which the example gave up (gap 10). [The README of the example](../../examples/README.md) has the list. For the section on completion: the payload supplier is asked on the caller's thread and what it throws is thrown, while a
+value that cannot be written as JSON and a refusal of the engine fail the future only, so a handler has to look at it (decision 51). For workers of `process-engine-worker`: `spring-tx`, a public class, an output mapping for each returned value; the table is under S10.1.3.
+
 ### S11.1.2 Quickstart and testing pages
 
 - [ ] **Depends on:** S10.1.2.
@@ -71,6 +75,9 @@ Two warnings: a business knowledge model is left out, and a decision that calls 
 
 **Note from E08, 2026-12-30.** `docs/testing-zenbpm.md` is there in a first form: dependencies, settings, what `timePasses` moves, what is cancelled at the end, and the contract with its one exclusion. Left for this story: a scenario in Java beside the Kotlin one of the README, how to test an application with the starter on the same engine, what an assertion means in full (now a link to decision 49), and the
 convention test of S11.1.1, which could compare its table of settings with `ZenBpmProcessTestSettings`.
+
+**Note from E10, 2026-12-31.** The quickstart can take its engine from `examples/java-zenbpm/docker-compose.yaml`: health check, ports by variables, user interface behind a profile. `greeting.bpmn` is the smallest model with an output mapping and an error, and "Running it" in the example's README has commands that CI runs. The image of
+the engine is in no registry, so a new project outside this repository needs `bin/build-engine-image.sh` first. A client that has to know when the application is ready reads the log line of the lifecycle's phase `RUNNING`, because Spring's "Started" comes before the wait for the engine.
 
 ## F11.2 Release
 

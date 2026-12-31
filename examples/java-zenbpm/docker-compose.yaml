@@ -1,0 +1,35 @@
+# The engine for the example, and its user interface on request:
+#
+#   docker compose up -d --wait                # the engine
+#   docker compose --profile ui up -d --wait   # and the user interface
+#   docker compose --profile ui down           # ends both; the engine forgets everything
+#
+# The ports can be changed with the variables named below. The application reads those of the engine from the same variables. Every port is open
+# to this machine only, because the engine has no login.
+name: zenbpm-example
+
+services:
+  # The user interface looks for the engine under this name.
+  zenbpm:
+    # The engine the adapter is tested against, as in the root pom.xml. No registry has it: bin/build-engine-image.sh builds it.
+    image: zenbpm:a1c174fe0ba2
+    pull_policy: never
+    ports:
+      - "127.0.0.1:${ZENBPM_REST_PORT:-8080}:8080"
+      - "127.0.0.1:${ZENBPM_GRPC_PORT:-9090}:9090"
+    healthcheck:
+      # The image has neither curl nor wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /system/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  ui:
+    # Built for ZenBPM v1.11.0, the last release, and not for the engine above.
+    image: ghcr.io/pbinitiative/zenbpm-ui:v1.11.0
+    profiles: ["ui"]
+    ports:
+      - "127.0.0.1:${ZENBPM_UI_PORT:-8081}:80"
+    depends_on:
+      zenbpm:
+        condition: service_healthy

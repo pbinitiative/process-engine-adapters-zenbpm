@@ -42,7 +42,7 @@ from a container, and `DECISIONS.md` and `GAPS.md` exist in the repository root.
   reading the class files of the artifacts on Maven Central. *No longer so since E03: the maintainer answered question 19 with
   Java 21 for every module (decision 45).*
 - *No `examples` profile yet.* The folder has no module before E10, and an empty aggregator proves nothing. S10.1.1 adds it,
-  with JVM 21.
+  with JVM 21. *Added on 2026-12-31.*
 - *The root POM has no `<dependencies>`*, unlike the Camunda 8 adapter's: they would be dependencies of every published
   artifact, the BOM included.
 - *The version is `2026.12.1-SNAPSHOT`*, in the form the bpm-crafters adapters use. S11.2.2 decides the scheme.
