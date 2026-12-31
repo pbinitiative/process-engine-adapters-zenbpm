@@ -305,17 +305,30 @@ internal class EngineJsonTest {
   }
 
   @Test
-  fun `variables that a converter of the application's cannot read make the answer unreadable, and what it throws is not quoted`() {
+  fun `variables that a converter of the application's cannot read keep nothing else away, and what it throws is not quoted`() {
     val refusing = object : VariablesConverter by JacksonVariablesConverter() {
       override fun fromJson(json: String): Map<String, Any?> = throw IllegalStateException("secret")
     }
+    val (expected, read) = listOf(json, EngineJson(refusing)).map { it.readPartitionedPage(RecordedAnswers.read("instances"), ProcessInstanceRef::class.java, 1, 10).items }
 
-    for (read in listOf<(EngineJson) -> Any>(
-      { it.read(RecordedAnswers.read("instance"), ProcessInstanceRef::class.java) },
-      { it.readPartitionedPage(RecordedAnswers.read("instances"), ProcessInstanceRef::class.java, 1, 10) },
-    )) {
-      assertThatThrownBy { read(EngineJson(refusing)) }.isInstanceOf(UnreadableAnswer::class.java).hasMessageContaining("variables").hasMessageNotContaining("secret")
-    }
+    assertThat(read.map { it.key }).isEqualTo(expected.map { it.key })
+    assertThat("${read.first()}").contains("${read.first().key}").doesNotContain("secret")
+    assertThatThrownBy { read.first().variables["order"] }.isInstanceOf(IllegalArgumentException::class.java).hasNoCause().hasMessageContaining("variables").hasMessageNotContaining("secret")
+  }
+
+  @Test
+  fun `no variable makes a page unreadable, however deep it is nested and however long its name is`() {
+    val deep = (1..100_000).joinToString("", postfix = "1" + "}".repeat(100_000)) { """{"a":""" }
+    fun job(key: Int, variables: String) = """{"key":$key,"type":"t","state":"active","elementId":"e","elementType":"USER_TASK","elementInstanceKey":2,"processInstanceKey":3,""" +
+      """"createdAt":"2026-12-31T10:00:00Z","inputVariables":$variables}"""
+
+    val jobs = json.readPartitionedPage(
+      """{"partitions":[{"items":[${job(1, deep)},${job(2, """{"${"n".repeat(60_000)}":1}""")}],"totalCount":2}],"totalCount":2}""", JobRef::class.java, 1, 10,
+    ).items
+
+    assertThat(jobs.map { it.key }).containsExactly(1, 2)
+    assertThatThrownBy { jobs[0].inputVariables.size }.isInstanceOf(IllegalArgumentException::class.java)
+    assertThat(jobs[1].inputVariables.values).containsExactly(1)
   }
 
   @Test

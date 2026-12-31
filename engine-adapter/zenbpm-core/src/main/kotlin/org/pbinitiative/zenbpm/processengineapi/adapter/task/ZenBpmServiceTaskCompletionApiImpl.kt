@@ -58,6 +58,7 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     logger.debug { "PROCESS-ENGINE-ZENBPM-118: Completing the service task ${task.key}." }
     try {
       call(task::lockEnd) { completeJob(task.key, payload) }
+      task.endSuccessor()
     } catch (e: ZenBpmException.Gone) {
       task.end(TaskInformation.DELETE)
       throw e
@@ -121,7 +122,7 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
    * What [prepare] throws is thrown to the caller: the payload supplier of the application may do its work in there, and tell by an exception how the task is to end, see
    * decision 51 in the repository's DECISIONS.md. So it runs before the command begins for the task. Nobody would end a command that never was.
    *
-   * The delivery is the one that is open when the call is made, and not one that takes its place while the supplier works: what comes of that work must not end the next attempt.
+   * The delivery is the one that is open when the call is made, and not one that takes its place while the supplier works: a failure that comes of that work must not end the next attempt.
    */
   private fun <P> execute(
     cmd: ExecutionModeAware, taskId: String, prepare: () -> P, work: EngineCalls.(Task, P) -> Unit,
@@ -150,6 +151,14 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
     delivery?.endByCommand(reason, lockRemains)?.let(openDeliveries::conclude)
   }
 
+  /**
+   * The job was completed, and with it the delivery of it that is open now. That is another one than the task's when the job was delivered anew while the payload supplier worked: a completion names no
+   * delivery, and the engine takes it for the current one.
+   */
+  private fun Task.endSuccessor(lockRemains: Boolean = false) {
+    openDeliveries[key]?.takeIf { it !== delivery }?.endUnlessCommanded(TaskInformation.COMPLETE, lockRemains)?.let(openDeliveries::conclude)
+  }
+
   private fun Task.commandEnded() {
     delivery?.let(openDeliveries::commandEnded)
   }
@@ -161,7 +170,10 @@ class ZenBpmServiceTaskCompletionApiImpl @JvmOverloads constructor(
   private fun EngineCalls.completedAfterwards(task: Task, e: ZenBpmException): ZenBpmException {
     if (e.status != 500) return e
     return when (settled(task.key)) {
-      JobState.COMPLETED -> e.explained("The task is completed all the same").also { task.end(TaskInformation.COMPLETE, lockRemains = true) }
+      JobState.COMPLETED -> e.explained("The task is completed all the same").also {
+        task.end(TaskInformation.COMPLETE, lockRemains = true)
+        task.endSuccessor(lockRemains = true)
+      }
       JobState.TERMINATED, JobState.FAILED -> e.explained("The task has ended").also { task.end(TaskInformation.DELETE, lockRemains = true) }
       else -> e
     }

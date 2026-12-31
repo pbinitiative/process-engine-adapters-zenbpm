@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpm.processengineapi.adapter.task
 
 import dev.bpmcrafters.processengineapi.CommonRestrictions
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
@@ -317,6 +318,38 @@ internal class UserTaskDeliveryIT {
 
       assertThat(tasks.all.map { it.instance }).containsExactly("${instances[0]}", "${instances[2]}")
       assertThat(log).contains("ZENBPM-151", "'${process.id}' 2")
+    }
+  }
+
+  @Test
+  fun `more tasks in a row that are too large than the smallest page has keep no other task away`() {
+    val process = deployed(TestModel.bpmn("user-task").with("source=\"=amount * 10\"", "source=\"=amount\""))
+    val instances = (List(6) { "x".repeat(2_500_000) } + "a").map { engine.client.startInstance(process.id, mapOf("amount" to it)).key }
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+
+      val log = logged { look() }
+
+      assertThat(tasks.all.map { it.instance }).containsExactly("${instances.last()}")
+      assertThat(log).contains("ZENBPM-151").doesNotContain("ZENBPM-140")
+    }
+  }
+
+  @Test
+  fun `a task with a variable that cannot be read keeps no other task away, and can be completed`() {
+    val process = deployed("user-task")
+    application(process) {
+      val tasks = Tasks().also { subscribe(it) }
+      assertThat(engine.requests.post("/v1/process-instances", """{"bpmnProcessId": "${process.id}", "variables": {"amount": 1, "deep": ${TOO_DEEP}}}""").statusCode()).isEqualTo(201)
+      val readable = engine.client.startInstance(process.id, mapOf("amount" to 2)).key
+
+      val log = logged { look() }
+
+      assertThat(tasks.all.map { it.instance }).containsExactly("$readable")
+      assertThat(log).contains("ZENBPM-137", "The variables cannot be read").doesNotContain("ZENBPM-140")
+      val other = engine.client.jobs(JobFilter(process.id)).items.single { it.processInstanceKey != readable }
+      completion.completeTask(CompleteTaskCmd("${other.key}")).get()
+      assertThat(engine.client.job(other.key)?.state).isEqualTo(JobState.COMPLETED)
     }
   }
 

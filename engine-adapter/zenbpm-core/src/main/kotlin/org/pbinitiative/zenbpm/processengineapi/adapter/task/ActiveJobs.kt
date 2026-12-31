@@ -17,9 +17,13 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
  * The engine answers a page with `500` when its jobs have too many variables together, and says so in its text only. So a page that is refused is read again in smaller ones, down to
  * single jobs. That happens anew each time: how large a page may be depends on the jobs in it. See decision 17 in the repository's DECISIONS.md.
  *
- * @param passedOver is told the position of a job that is refused even alone. When all of a smallest group are, size is not the reason, and the failure is thrown.
+ * @param passedOver is told the position of a job that is refused even alone. When all of a smallest group are, size may not be the reason. Then a page behind the last job is asked for, which has nothing in
+ * it that could be too large, and if that is refused as well, the failure is thrown.
  */
 internal class ActiveJobs(private val calls: EngineCalls, private val type: String, private val passedOver: (Int) -> Unit) {
+
+  // The engine refuses because of the size, and not whatever it is asked.
+  private var isSize = false
 
   fun all(): Sequence<JobRef> = sequence {
     var page = 1
@@ -60,12 +64,26 @@ internal class ActiveJobs(private val calls: EngineCalls, private val type: Stri
       last = answer.last
       if (last) break
     }
-    if (refused.size == size) throw refusal
+    if (refused.size == size && !isSize) {
+      if (refusesEvenNothing()) throw refusal
+      isSize = true
+    }
     refused.forEach(passedOver)
     return last
   }
 
+  private fun refusesEvenNothing(): Boolean = try {
+    calls.once { jobs(JobFilter(type, state = JobState.ACTIVE), BEHIND_ALL, 1) }
+    false
+  } catch (e: ZenBpmException.Permanent) {
+    if (e.status != 500) throw e
+    true
+  }
+
   private companion object {
+    /** A position no job has. The engine computes with 32 bits here. */
+    const val BEHIND_ALL = 1_000_000_000
+
     /** The sizes of a page, each a part of the one before it. */
     val SIZES = listOf(ZenBpmRestClient.MAX_PAGE_SIZE, 50, 25, 5, 1)
   }

@@ -33,7 +33,7 @@ internal class ListedTasks : AutoCloseable {
 
   /** What is answered to a page, for a test that wants a failure or has something happen meanwhile. */
   @Volatile
-  var list: (JobFilter, Int) -> List<JobRef> = { _, page -> pages[page - 1] }
+  var list: (JobFilter, Int) -> List<JobRef> = { _, page -> pages.getOrElse(page - 1) { emptyList() } }
 
   @Volatile
   var job: (Long) -> JobRef? = { key -> pages.flatten().firstOrNull { it.key == key } }

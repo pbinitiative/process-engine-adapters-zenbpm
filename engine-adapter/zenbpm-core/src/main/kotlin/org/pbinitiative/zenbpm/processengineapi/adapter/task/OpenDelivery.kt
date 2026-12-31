@@ -165,11 +165,15 @@ internal class OpenDelivery(
    */
   fun end(reason: String, lockRemains: Boolean = false): Ending? = state.withLock { endNow(reason, lockRemains)?.unlessCommanded() }
 
-  /** As [end], for a command of the application, whose answer told how the task ended. */
+  /**
+   * As [end], for a command of the application, whose answer told that the task has ended. One that was refused does not know how: another command that is still under way may have ended the task, and tells
+   * it. So its end waits for the last of them, see [commandEnded].
+   */
   fun endByCommand(reason: String, lockRemains: Boolean = false): Ending? = state.withLock {
-    val before = undecided
-    undecided = null
-    if (before != null) Ending(this, before.task, reason) else endNow(reason, lockRemains)
+    val ending = undecided?.let { Ending(this, it.task, reason) } ?: endNow(reason, lockRemains)
+    val waits = ending?.task != null && reason != TaskInformation.COMPLETE && commands > 1
+    undecided = if (waits) ending else null
+    if (waits) null else ending
   }
 
   /** As [end], unless a command of the application is under way. Then the delivery goes on until that is answered. */

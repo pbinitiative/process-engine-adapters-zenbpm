@@ -180,7 +180,7 @@ class PullUserTaskDelivery @JvmOverloads constructor(
     null
   } catch (e: RuntimeException) {
     val pause = openTasks.found(jobKey).failed(look)
-    logger.warn { "PROCESS-ENGINE-ZENBPM-137: The user task $jobKey cannot be delivered, because the engine cannot be asked about it. Looks until the next attempt: $pause. ${e.message ?: e}" }
+    logger.warn { "PROCESS-ENGINE-ZENBPM-137: The user task $jobKey cannot be delivered, because what the engine has of it could not be read. Looks until the next attempt: $pause. ${e.message ?: e}" }
     null
   }
 

@@ -50,7 +50,11 @@ class ZenBpmEngineWait internal constructor(
       val answer = whyNotReady()
       // An engine that is ready changes nothing for an application that ends.
       requireWanted(answer ?: last)
-      if (answer == null) return logEngine(since(begun))
+      if (answer == null) {
+        logEngine(since(begun))
+        // That was a request as well, and may have taken its time.
+        return requireWanted(last)
+      }
       last = answer
       val waited = since(begun)
       if (waited >= time) throw ended("ended without success after $waited", answer)
@@ -101,6 +105,7 @@ class ZenBpmEngineWait internal constructor(
     val status = try {
       client.status()
     } catch (e: RuntimeException) {
+      if (isCancelled) return
       return logger.warn { "PROCESS-ENGINE-ZENBPM-016: The engine at $address is ready, but does not say which one it is: ${e.message ?: e}" }
     }
     logger.info { "PROCESS-ENGINE-ZENBPM-014: The engine at $address is ready after $waited. It has version ${status.version} and commit ${status.commit}." }
