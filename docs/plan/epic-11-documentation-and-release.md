@@ -83,7 +83,7 @@ the engine is in no registry, so a new project outside this repository needs `bi
 
 ### S11.2.1 BOM
 
-- [ ] **Depends on:** S7.1.2.
+- [x] **Depends on:** S7.1.2.
 
 **Instructions**
 
@@ -96,6 +96,21 @@ the engine is in no registry, so a new project outside this repository needs `bi
 **Found in E01 (2026-12-29).** The `bom` module inherits the root POM, as the Camunda 8 adapter's does. Whoever imports it
 therefore gets the `<dependencyManagement>` of the root POM too: JUnit, Kotlin, Testcontainers and the rest. That is more than
 "the published artifacts", and it can override versions of the application. Give the BOM no such parent, or flatten it.
+
+**Built on 2026-12-31.** Done before S11.1.1, because the quickstart imports the BOM.
+
+- *Flattened, all published POMs.* The version is `${revision}` now. The BOM uses the mode `bom` of the plugin, which keeps its entries together with all properties of the root POM; those have no effect on an application that imports it. `interpolate` would be cleaner
+  and leaves the expressions as they are, since the plugin looks for their values in the BOM alone, and `resolve` brings back the 225 entries of the root POM. Decided by the Implementor.
+- *The BOM names the versions of the API* and of its impl, its lifecycle and `process-engine-api-testing-core` and `-jgiven`, each by itself. Decision 3 has a line about it, and 37 one about the flattened POMs.
+- *The consumer* is `examples/quickstart`, the project of S11.1.2: Spring Boot's parent 4.1.0, our BOM, the starter without a version, one process test and one test of the application. It is no module. `bin/run-quickstart.sh` stages the artifacts into a folder, copies the project out of the repository, builds it from there and runs the
+  application against an engine until its process has ended. It is a step of the job `build`.
+
+**Measured on 2026-12-31**, with `dependency:tree` and both tests: the application gets the versions of Spring Boot 4.1.0, namely JUnit 6.0.3, Kotlin 2.3.21, Awaitility 4.3.0 and SLF4J 2.0.18, where this build has 6.1.3, 2.4.21, 4.4.0 and 2.0.20. Jackson 2.21.4, gRPC 1.80.0, protobuf 4.34.2 and Testcontainers 2.0.5 are the same in both. The starter and
+the process test work with them, so nothing has to be done about it. The tree was the same with `spring-boot-dependencies` imported in front of our BOM, and behind it, in the place of the parent.
+
+**Found:** `-DskipTests` does not leave out the engine tests with Failsafe 3.6.1, `-DskipITs` does. And a `deploy` into a folder still notes the upload in the local Maven repository, so `bin/stage-artifacts.sh` gives Maven another one to write to.
+
+**Evidence.** `PublishedArtifactsTest` (25 tests) for `bin/check-published.py`, with 20 mutants, all killed. On the real artifacts the check failed with the BOM in the mode `resolve`, without the flatten plugin, and with the root POM published.
 
 ### S11.2.2 Release pipeline
 

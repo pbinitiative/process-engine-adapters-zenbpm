@@ -29,11 +29,14 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   - `adapter-testing`: fixtures shared by the adapter's own tests, and the tests of the repository's conventions. Not
     published. `logged` returns what the client or the core logged meanwhile; `TestModel` reads a model under an id of its own, so that two tests on the shared engine do not meet; `EngineRequests`
     asks the engine without the client.
-- `bom`: the versions of the published artifacts.
+- `bom`: the versions of the published artifacts, and of the Process Engine API they are built with. An application imports it, so whatever it names can overrule a version the application has:
+  nothing else goes into it, and `bin/check-published.py` holds it to that.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
-  files with the engine, `run-example.sh` runs the example as its README says, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
+  files with the engine, `run-example.sh` runs the example as its README says, `stage-artifacts.sh` puts what would be published into a folder, where `check-published.py` checks it against `published-artifacts.sh` and the needs of
+  an application, `run-quickstart.sh` builds and runs the quickstart from there, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
 - `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the models, a worker of `process-engine-worker` and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
   list or is not made. `docker-compose.yaml` names the pinned engine image. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
+- `examples/quickstart`: the project of the quickstart, and the only one here that is built as an application outside this repository is: it has Spring Boot's parent and our BOM, and it is no module of this build. `bin/run-quickstart.sh` builds it.
 - `docs`: the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
@@ -65,6 +68,9 @@ newer Java than 21, whatever JDK it runs on.
 - A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
 - After the build CI runs `bin/run-example.sh`, on the jar of that build: compose file, application, the requests of `simple-process-demo.http`, and the question whether the instances have ended. It takes a minute and a half, and `EXAMPLE_PORT`, `ZENBPM_REST_PORT` and
   `ZENBPM_GRPC_PORT` give it other ports.
+- Then CI runs `bin/run-quickstart.sh`, which takes less than a minute. This build and the examples have the versions of the root POM; an application has those of its Spring Boot, which are older for JUnit, Kotlin and Awaitility. Only the
+  quickstart shows whether the artifacts work with them.
+- `-DskipTests` leaves out the unit tests alone. Failsafe has a switch of its own for the engine tests, so leaving out both takes `-DskipTests -DskipITs`.
 - No test is skipped but the known exclusion of the contract suites. CI runs `bin/list-skipped-tests.py` after the build, which fails for any other.
 - What the engine does is tested against the real engine, never against a mock. Without Docker those tests fail; they
   are not skipped.
@@ -106,6 +112,9 @@ newer Java than 21, whatever JDK it runs on.
 - Name a class after the API or behaviour it adapts: `Impl`, `Delivery`, `Binding`, `AutoConfiguration`, `Properties`.
 - Comments say why, not what. They cite nothing a later change can invalidate: no story, no issue, no person.
 - Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for Java 21.
+- What is published stands on its own: the flatten plugin takes the parent, the tests and the build out of each POM and writes the versions in. Look at `target/.flattened-pom.xml` after a change to a POM. A module that is not
+  published sets `maven.deploy.skip`, and one that is goes into `bin/published-artifacts.sh`.
+- The version of all modules is `revision` in the root POM.
 - Versions are managed in the root POM. A module that imports a BOM of its own, as the starter does with Spring Boot's, imports
   the root's BOMs in front of it; Maven would prefer the module's otherwise.
 - The root POM declares no `<dependencies>` and a module no `<resources>`; both have their reason beside them.

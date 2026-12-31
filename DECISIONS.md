@@ -32,6 +32,9 @@ there is no module for them yet.
 
 *Since 2026-12-31 there is: `examples/java-common-fixture` and `examples/java-zenbpm`, in a Maven profile that is active unless `-DskipExamples` is given. They are not published and not in the BOM. Their packages start with `org.pbinitiative.zenbpm.example`.*
 
+*Since 2026-12-31 the BOM names the versions of the Process Engine API the adapter was built with as well, those of its lifecycle and of `process-engine-api-testing` included, so that an application names one version, the BOM's. It names nothing else. It used to hand on the
+dependency management of the root POM, with which an application that imported it in front of Spring Boot's got other versions of JUnit and Kotlin than its Spring Boot has. `bin/check-published.py` holds the BOM to that, and `bin/run-quickstart.sh` builds an application with it.*
+
 The client has a module of its own because it knows the engine and nothing of the Process Engine API: core
 translates, the client only talks to ZenBPM, and a later Quarkus extension uses it as it is. It is not a library
 shared with the VanillaBP adapter.
@@ -147,6 +150,8 @@ own, and upgrades arrive on its own schedule.
 Three things differ from that parent on purpose. The root POM declares no `<dependencies>`, because they would become
 dependencies of every published artifact. Failsafe's `verify` goal is bound, so a failing `*IT` fails the build. The
 compiler plugin `spring` is on in the starter only, and `no-arg` nowhere.
+
+*Since 2026-12-31 the root POM is a matter of this build alone: it is not published. The flatten plugin writes the POM of each published artifact so that it needs no parent, with the version of every dependency and without the tests (`bin/check-published.py`).*
 
 ### 43. The client, the core and the test container run on JVM 17; the starter, the testing module and the examples need JVM 21
 

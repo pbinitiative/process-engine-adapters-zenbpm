@@ -73,6 +73,9 @@ jobs:
       # The runnable jar is that of the build above. The step is in this job because only this one is required.
       - name: Run the example as its README says
         run: bin/run-example.sh
+      # An application has other versions than this build: those of its Spring Boot. This one takes the artifacts as they would be published.
+      - name: Run the project of the quickstart, from the artifacts as they would be published
+        run: bin/run-quickstart.sh
       # What a failing test printed is in its report, and seldom in the last lines of the log.
       - name: Upload the reports of a failed build
         if: failure()

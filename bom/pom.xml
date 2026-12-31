@@ -6,12 +6,12 @@
   <parent>
     <groupId>org.pbinitiative.zenbpm</groupId>
     <artifactId>process-engine-adapter-zenbpm-root</artifactId>
-    <version>2026.12.1-SNAPSHOT</version>
+    <version>${revision}</version>
   </parent>
 
   <artifactId>process-engine-adapter-zenbpm-bom</artifactId>
   <name>BOM: ZenBPM Adapter</name>
-  <description>Bill of materials of the published artifacts of the ZenBPM adapter.</description>
+  <description>Bill of materials of the ZenBPM adapter: its published artifacts, and the Process Engine API they were built with.</description>
   <packaging>pom</packaging>
 
   <dependencyManagement>
@@ -41,6 +41,47 @@
         <artifactId>process-engine-adapter-zenbpm-test-container</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <!-- What the adapter was built with, so that an application names no other version. Each by itself and no import: a BOM that
+           imports another one hands on whatever that one has. -->
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api</artifactId>
+        <version>${process-engine-api.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api-impl</artifactId>
+        <version>${process-engine-api.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api</groupId>
+        <artifactId>process-engine-api-lifecycle-spring-boot</artifactId>
+        <version>${process-engine-api-lifecycle-spring-boot.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api-testing</groupId>
+        <artifactId>process-engine-api-testing-core</artifactId>
+        <version>${process-engine-api-testing.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.bpm-crafters.process-engine-api-testing</groupId>
+        <artifactId>process-engine-api-testing-jgiven</artifactId>
+        <version>${process-engine-api-testing.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keeps the entries above, with the properties that hold their versions, and drops those of the root POM, which would overrule
+               the versions an application has. The other modes keep both or neither. -->
+          <flattenMode>bom</flattenMode>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>
