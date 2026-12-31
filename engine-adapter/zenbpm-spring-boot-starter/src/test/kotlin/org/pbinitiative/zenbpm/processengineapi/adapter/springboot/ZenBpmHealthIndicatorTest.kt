@@ -52,6 +52,15 @@ class ZenBpmHealthIndicatorTest {
     }
   }
 
+  /** By its name, since an application has more than one of the type. */
+  @Test
+  fun `one of the application's own takes its place under the same name only`() {
+    val own = HealthIndicator { Health.up().build() }
+
+    starter().withBean("zenbpmHealthIndicator", HealthIndicator::class.java, { own }).run { assertThat(it.getBean(HealthIndicator::class.java)).isSameAs(own) }
+    starter().withBean("another", HealthIndicator::class.java, { own }).run { assertThat(it.getBeansOfType(HealthIndicator::class.java)).containsOnlyKeys("another", "zenbpmHealthIndicator") }
+  }
+
   @ParameterizedTest
   @ValueSource(strings = ["management.health.zenbpm.enabled=false", "management.health.defaults.enabled=false", "${ZenBpmAdapterProperties.PREFIX}.enabled=false"])
   fun `it can be switched off as every other one, and is off with the adapter`(property: String) {

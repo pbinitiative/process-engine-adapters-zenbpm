@@ -168,8 +168,8 @@ class ZenBpmRestClient(
    * moment ago need not mean that it is gone.
    */
   fun deleteVariable(processInstanceKey: Long, name: String): Boolean {
-    val path = "/v1/process-instances/$processInstanceKey/variables/${segment(name)}"
-    return http.send(EngineCall("DELETE", path, HARMLESS, expected = OR_NOT_FOUND)).status != 404
+    val call = EngineCall("DELETE", "/v1/process-instances/$processInstanceKey/variables/${segment(name)}", HARMLESS, expected = OR_NOT_FOUND)
+    return http.send(call).status != 404
   }
 
   /** The elements an instance entered, the oldest first. Empty for an instance the engine does not know. */

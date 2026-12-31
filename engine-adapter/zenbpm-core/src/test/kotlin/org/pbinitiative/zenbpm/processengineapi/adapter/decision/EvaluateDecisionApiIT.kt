@@ -98,6 +98,18 @@ internal class EvaluateDecisionApiIT {
     assertThat(shape("unnamed-list", score = 0).asList()).isEmpty()
   }
 
+  /** The engine answers with a list whatever the number of its entries, so nothing but `asList` fits. */
+  @ParameterizedTest
+  @ValueSource(strings = ["list", "ordered", "unnamed-list"])
+  fun `such a table is a list also where no rule matches, and no map`(decision: String) {
+    for (score in listOf(0, 5)) {
+      val output = shape(decision, score).asSingle()
+
+      assertThat(output.asType(List::class.java)).describedAs("$score").hasSize(if (score == 0) 0 else 1)
+      assertThatThrownBy { output.asMap() }.describedAs("$score").isInstanceOf(IllegalStateException::class.java)
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(strings = ["object", "single", "unnamed", "sum", "context", "requiring"])
   fun `where no rule matches there is no value, for a primitive type as well`(decision: String) {

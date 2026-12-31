@@ -93,6 +93,15 @@ class ZenBpmAdapterPropertiesTest {
     }
   }
 
+  /** As everywhere in Spring Boot. Whoever takes the number for seconds gets a timeout of ten milliseconds. */
+  @ParameterizedTest
+  @CsvSource("10s, 10000", "PT10S, 10000", "10, 10")
+  fun `a duration without a unit is one of milliseconds`(value: String, milliseconds: Long) {
+    context.withPropertyValues(*REQUIRED, "$PREFIX.engine.request-timeout=$value").run {
+      assertThat(it.getBean(ZenBpmAdapterProperties::class.java).engine.requestTimeout).isEqualTo(Duration.ofMillis(milliseconds))
+    }
+  }
+
   @Test
   fun `the properties can come from environment variables`() {
     context.withInitializer {

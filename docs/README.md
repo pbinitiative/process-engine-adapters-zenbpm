@@ -19,14 +19,17 @@ trials against that engine. On 2026-12-29 the pin moved to the commit that carri
 | 7 | [plan/00-roadmap.md](plan/00-roadmap.md) | In which order is it built, and what proves each step? |
 | 8 | [open-questions.md](open-questions.md) | What must the ZenBPM maintainers and the adapter owners answer? |
 
-[testing-zenbpm.md](testing-zenbpm.md) is no plan: it is the page for whoever writes process tests with the adapter, in a first form.
+Three pages are no plan and speak to whoever uses the adapter: [quickstart-zenbpm.md](quickstart-zenbpm.md) builds a first application, [reference-zenbpm.md](reference-zenbpm.md) says what the adapter does and where ZenBPM differs, and [testing-zenbpm.md](testing-zenbpm.md) how to test a
+process and an application. They have the shape of the pages of the other adapters. `PagesConventionTest` holds them to the code: their properties, settings, calls, gaps, links, the tests they name, and the files of the quickstart.
+
+[releasing.md](releasing.md) is for the maintainers: how a version is released, and what has to be done before the first one.
 
 ## Who owns what
 
 | Document | Becomes | Owner |
 |---|---|---|
 | `architecture/02-design-decisions.md` | `DECISIONS.md` in the repository root, entry by entry, when the first story relies on an entry | adapter owners |
-| `architecture/03-deviations-and-gaps.md` | `GAPS.md` in the repository root, and the deviations section of `docs/reference-zenbpm.md` | adapter owners |
+| `architecture/03-deviations-and-gaps.md` | `GAPS.md` in the repository root, and the section "Deviations" of [reference-zenbpm.md](reference-zenbpm.md), where its draft of that section went | adapter owners |
 | `plan/` | stays where it is; stories are ticked off as they are merged | adapter owners |
 | `plan/epic-12-engine-enablement.md` | issues and pull requests in `pbinitiative/zenbpm` | ZenBPM maintainers |
 | `open-questions.md` | stays; answers are appended with a date, never rewritten | both |

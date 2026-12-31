@@ -32,6 +32,9 @@ there is no module for them yet.
 
 *Since 2026-12-31 there is: `examples/java-common-fixture` and `examples/java-zenbpm`, in a Maven profile that is active unless `-DskipExamples` is given. They are not published and not in the BOM. Their packages start with `org.pbinitiative.zenbpm.example`.*
 
+*Since 2026-12-31 the BOM names the versions of the Process Engine API the adapter was built with as well, those of its lifecycle and of `process-engine-api-testing` included, so that an application names one version, the BOM's. It names nothing else. It used to hand on the
+dependency management of the root POM, with which an application that imported it in front of Spring Boot's got other versions of JUnit and Kotlin than its Spring Boot has. `bin/check-published.py` holds the BOM to that, and `bin/run-quickstart.sh` builds an application with it.*
+
 The client has a module of its own because it knows the engine and nothing of the Process Engine API: core
 translates, the client only talks to ZenBPM, and a later Quarkus extension uses it as it is. It is not a library
 shared with the VanillaBP adapter.
@@ -137,6 +140,8 @@ origin and its licence in its first lines.
 `LICENSE` and `NOTICE` are in `META-INF` of every jar and sources jar. The build reads both jars of each module and fails
 where one of the files is missing.
 
+*Since 2026-12-31 a published module has a javadoc jar as well, with both files in it, and the build that makes it checks that one too (decision 52).*
+
 ### 37. The build has its own root POM and no parent
 
 The bpm-crafters adapters inherit `dev.bpm-crafters.maven.parent:maven-parent`, which carries the Kotlin setup and
@@ -147,6 +152,25 @@ own, and upgrades arrive on its own schedule.
 Three things differ from that parent on purpose. The root POM declares no `<dependencies>`, because they would become
 dependencies of every published artifact. Failsafe's `verify` goal is bound, so a failing `*IT` fails the build. The
 compiler plugin `spring` is on in the starter only, and `no-arg` nowhere.
+
+*Since 2026-12-31 the root POM is a matter of this build alone: it is not published. The flatten plugin writes the POM of each published artifact so that it needs no parent, with the version of every dependency and without the tests (`bin/check-published.py`). The release configuration is that of decision 52.*
+
+### 52. A release is named `YYYY.MM.N` and goes to Maven Central, from a tag and through a reviewer; snapshots of `main` go to GitHub Packages
+
+**The name.** Two digits for the month, no zero in front of the number, and the tag is the bare version. The adapters of bpm-crafters are named that way, and an application that uses several engines finds one scheme. It says when a release was made and nothing about what changed, so the notes have to say what an application has to do. The
+repository of the Camunda 8 adapter has both `2026.11.1` and `2026.11.01`, so the form is checked.
+
+**The snapshot** `revision` in the root POM names the lowest version the next release can have. Whoever released moves it to the next number. The tag gives the version of the release and overrides it, so nobody has to move it with the calendar.
+
+**One place for releases, another one for snapshots.** Maven Central is open to everybody, and GitHub Packages asks for a token even to read, so a release goes to Maven Central alone. The root POM names a repository for snapshots and none for releases, so that Maven has nowhere to upload a release to.
+
+**The build cannot publish, and the job that publishes cannot build.** The one runs every plugin and the tests and has no secret. The other one has the signing key, runs no Maven, and signs exactly what was staged. Between them stands a person, because nothing on Maven Central can be taken back.
+
+**What a release refuses** is in [docs/releasing.md](docs/releasing.md). Its dry run fails also when a check does not refuse although it should: before the first release these refusals are the only thing that shows that the checks work.
+
+**The javadoc jar** Maven Central asks for is written by Dokka, with `-Djavadoc`, which the scripts that stage or publish give. It takes up to seven seconds for each module, so other builds do without. `LICENSE` and `NOTICE` are in it as decision 36 asks.
+
+*Decided by the pipeline on 2026-12-31 in the owners' place. The steps and most of the script are those of the VanillaBP adapter (its decisions 65, 66 and 75), whose versions are `v<major>.<minor>.<patch>`.* `ReleaseScriptTest`, `ReleaseWorkflowTest` and `PublishedArtifactsTest` hold this. No release has been made yet.
 
 ### 43. The client, the core and the test container run on JVM 17; the starter, the testing module and the examples need JVM 21
 
@@ -621,7 +645,9 @@ An instance that was started and has failed is not returned here: its failure is
 | `201`, `started` | no instance waited for this name and key, and the message started a new one | completes, with a warning that names the message and the instance |
 | `201` without an outcome | a message for an event sub-process did not reach its instance, for example because that is through and only waits for an event sub-process to end; or the engine is older than the pin and says so to every message | fails with `ZenBpmException.OutcomeUnknown`, status 201 |
 | `404` | nothing waits; **or** something took the message and a later step failed (gap 25) | fails with `ZenBpmException.NotWaiting` |
-| `500` | a later step failed; or nothing happened, because the message was too large (gap 21) or the instance has an incident, also one in another branch (gap 36) | fails with `ZenBpmException.Permanent` |
+| `500` | a later step failed; or nothing happened, because the message was too large (gap 21) or the instance had failed at a step, also in another branch (gap 36) | fails with `ZenBpmException.Permanent` |
+
+*The last row said "has an incident" until 2026-12-31. An instance in which only a job has one stays `active` and takes messages: `CorrelationApiIT` ("an instance whose job failed for good takes a message in another branch all the same").*
 
 *The plan named two exceptions of the adapter's own, `NoMatchingSubscriptionException` and `MessageNotConsumedException`. Decided by the pipeline on 2026-12-30 in the
 owners' place: there are none.* The classes of decision 7 say the same, and `ZenBpmException` is sealed in the client. A second family of exceptions would be missed by an

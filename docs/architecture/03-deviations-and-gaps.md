@@ -1,6 +1,6 @@
 # 03. Deviations and gaps (draft)
 
-This is the draft of [GAPS.md](../../GAPS.md), followed by the draft of the user-facing deviations section.
+This is the draft of [GAPS.md](../../GAPS.md), followed by what ZenBPM carries beyond Camunda 8.
 
 A gap is something the Process Engine API promises, or the Camunda 8 adapter offers, that ZenBPM does not carry as
 it is at the pinned commit `a1c174fe`. Each row names the evidence in the engine source, read at `b04e7d0f`
@@ -55,97 +55,6 @@ D*n* points to [02-design-decisions.md](02-design-decisions.md), E12.*n* to
 | A start that answers after the instance has run to its first wait | `zenbpm/openapi/api.yaml`, the `ProcessInstance` answer with `activeElementInstances` | none needed; tests need no wait after a start |
 | A completion that can be repeated | `completeJob` in `zenbpm/openapi/api.yaml` | a completion repeated after a timeout is safe |
 
-## 3. Deviations an application sees (draft of the reference page section)
+## 3. Deviations an application sees
 
-Each entry will name the test that holds the behaviour once that test exists.
-
-**A completed task's payload reaches the process only through output mappings.** ZenBPM passes the variables
-of a completion to the process only where an output mapping of the task names them. The adapter sends the payload
-with the completion and adds nothing. A task without output mappings completes without an error, and its payload
-is not in the process afterwards. Declare an output mapping for every variable a task hands back. This holds for
-models moved from Camunda 8 as well: they may deploy unchanged, and still need the mappings. (Gap 4)
-
-**Signals are not available, and ZenBPM does not plan them.** `SignalApi.sendSignal` fails. A model with a signal
-catch, throw or boundary event is refused at deployment. A signal start or end event is not refused: it runs as a
-plain start or end event. (Gap 1)
-
-**An error does not always mean that nothing happened.** When a start or a message is answered with an error
-because the next step of the process failed, the instance may exist and the message may be used up. When the answer
-is lost, the exception says that the outcome is unknown. The adapter repeats neither, except that a correlation is published again while `correlation.retry-window` is open. Check the engine before you
-repeat such a call. (Gap 25)
-
-**A collected decision result keeps its output names.** For a `COLLECT` or `RULE ORDER` table with one named output
-Camunda 8 returns a list of values; ZenBPM returns a list of objects with one entry each. `asType` with a scalar type
-gives the value, and `asMap` the object. A table with a single result has its name in the same way. An object with one entry that comes from a literal
-expression, or from an output without a name, stays an object for `asType` too. (D29)
-
-**A date in the result of a decision is no date.** The engine returns the inside of the library it computes with. Let the model return a text, with `string(...)`. (Gap 42)
-
-**A decision with a dot in its id needs a version tag.** Without one `a.b` is the decision `b` of the DMN file `a`. (Gap 43)
-
-**A DMN file belongs in front of the process that asks its decisions** in a bundle, and a version tag does not keep an older file from becoming the latest version again when it is deployed once more. (Gap 18)
-
-**Two instances cannot wait for the same message name and correlation key.** The second one fails with an incident.
-(Gap 28)
-
-**A business key can be set only at a start by definition.** At a start by message or at an element the restriction
-is refused. (Gap 29)
-
-**A preflight check is not supported.** A command with `PREFLIGHT_CHECK` is refused; it does not run. (D41)
-
-**Tenants are not available.** A `tenantId` on a command or subscription is accepted and ignored, without an error or a warning. Nothing separates tenants: an application that passes different tenants shares definitions, instances and tasks among them. (Gap 2)
-
-**The engine is not secured.** Put it behind a proxy and point the adapter at the proxy. (Gap 3)
-
-**A message that nothing waits for is an error.** Camunda 8 keeps such a message for its time to live; ZenBPM
-drops it. Correlate after the process has reached its wait state, or set `correlation.retry-window`. (Gap 6)
-
-**Do not reuse a message name for a start event and a catch event.** A correlation whose key matches no waiting
-instance would start a new instance. The adapter writes a warning when that happened. (Gap 7)
-
-**User tasks arrive with a delay.** A user task is delivered within one poll interval of its creation, and its
-cancellation is reported within one poll interval. A payload that another application instance or another branch of
-the process changed is not delivered again. An application without user tasks sets
-`user-tasks.delivery-strategy` to `DISABLED`: the adapter then does not poll and refuses a subscription for user
-tasks. (Gap 9)
-
-**User tasks have an assignee only.** No candidate users or groups, no due or follow-up date, no priority, no form
-key. The commands that change them throw `UnsupportedOperationException`. (Gap 10)
-
-**A user task's payload is not its own.** It is the variables of the process instance, or of the sub-process or
-multi-instance element the task is in. Updating a task's payload changes variables that every other task there
-sees. An input mapping whose target has the name of a process variable does not appear in the payload. An output
-mapping of the task still reads the value from before an update, so complete the task with what you changed. A
-change in a sub-process leaves it only where the sub-process maps the variable, and a change at a multi-instance
-element is lost at its end. The item of an iteration cannot be changed. (Gap 11)
-
-**A service-task subscription needs a job type.** A subscription without `taskDescriptionKey` is refused, and an
-element id in its place receives nothing. Give each application job types of its own: a type shared with another
-application works, but each job may be handed back and forth first.
-(Gap 24)
-
-**A failed task without retries in the model is an incident at once.** Set `retries` on the task definition, or
-`JOBS_DEFAULT_RETRIES` on the engine. (Gap 14)
-
-**A task may be delivered more than once.** After an engine leader change, a broken connection, a restart of the
-application or a lost lock, another application instance can receive a task that is still being worked on. Handlers
-must be safe to repeat. (Gap 15)
-
-**Open tasks are limited by the engine.** One application instance can hold at most 1000 open service tasks of a job
-type (`JOB_MANAGER_MAX_ACTIVE_JOBS_CAP` of the engine). Beyond that, no further task of the type arrives until one
-is completed. (Gap 16)
-
-**A service task in a multi-instance element sees its item and its mapped inputs only.** Declare an input mapping
-for every other variable the handler needs. (Gap 30)
-
-**A bundle is not deployed atomically.** (Gap 18)
-
-**Large integers lose precision.** Send an id above 2^53 as a string. (Gap 21)
-
-**In tests, `timePasses` moves the timers and not the time.** Every waiting timer on the engine comes due earlier by
-the duration, whichever test started it. `now()` in an expression, timestamps, locks and retry backoffs stay on
-the real time. A cycle fires once per call. The engine must run in its test mode, as the container of the testing
-module does. (Gap 20)
-
-**The engine answers before the sub-processes and called processes have run.** An application that reads right behind a start or a completion
-may find the instance still on its way. In a process test the testing module waits. (Gap 38)
+They stand on [the reference page](../reference-zenbpm.md#deviations), each with the test that holds it. *Until 2026-12-31 their draft was here.*

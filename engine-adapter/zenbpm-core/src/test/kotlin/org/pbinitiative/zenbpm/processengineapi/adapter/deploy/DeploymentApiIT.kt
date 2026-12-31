@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.pbinitiative.zenbpm.processengineapi.adapter.EngineUnderTest
 import org.pbinitiative.zenbpm.processengineapi.adapter.bundle
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmException
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.JobFilter
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageOutcome
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.MessageResult
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessDefinitionRef
@@ -230,6 +231,52 @@ internal class DeploymentApiIT {
       eventually { !victim.isRunning }
       assertThat(victim.logs).contains("stack overflow")
     }
+  }
+
+  /** Each stands in the place of the service task of a model that deploys, so it is the element that is refused. */
+  @ParameterizedTest
+  @ValueSource(strings = ["scriptTask", "task", "complexGateway", "transaction", "adHocSubProcess"])
+  fun `a model with an element the engine does not know is refused, and the element is named`(element: String) {
+    val known = TestModel.bpmn("service-task")
+    val process = known.with("bpmn:serviceTask", "bpmn:$element")
+
+    assertThatThrownBy { api.deploy(bundle(process)).get() }
+      .cause()
+      .isInstanceOf(ZenBpmException.Permanent::class.java)
+      .hasMessageContainingAll("400", element)
+
+    assertThat(versions(process)).isEmpty()
+    api.deploy(bundle(known)).get()
+  }
+
+  /** Each stands in the place of a message, once at a catch event and once at a boundary event. */
+  @ParameterizedTest
+  @ValueSource(strings = ["conditional", "escalation", "compensate", "cancel"])
+  fun `so is one with a catch or a boundary event of a kind the engine does not know`(kind: String) {
+    listOf("waits-for-message", "boundary-message").map(TestModel::bpmn).forEach { known ->
+      val process = known.with("<bpmn:messageEventDefinition id=\"definition\" messageRef=\"message\"/>", "<bpmn:${kind}EventDefinition id=\"definition\"/>")
+
+      assertThatThrownBy { api.deploy(bundle(process)).get() }
+        .cause()
+        .isInstanceOf(ZenBpmException.Permanent::class.java)
+        .hasMessageContainingAll("400", "${kind}EventDefinition")
+      assertThat(versions(process)).isEmpty()
+    }
+  }
+
+  /** Nothing tells the application, as with a signal, see decision 26 in the repository's DECISIONS.md. */
+  @Test
+  fun `a start or an end event of such a kind, and a loop, run as if the model did not have them`() {
+    val process = TestModel.bpmn("service-task")
+      .with("<bpmn:startEvent id=\"start\">", "<bpmn:startEvent id=\"start\"><bpmn:conditionalEventDefinition id=\"condition\"/>")
+      .with("<bpmn:incoming>to-end</bpmn:incoming>", "<bpmn:incoming>to-end</bpmn:incoming><bpmn:escalationEventDefinition id=\"escalation\"/>")
+      .with("</bpmn:serviceTask>", "<bpmn:standardLoopCharacteristics id=\"loop\" loopMaximum=\"3\"/></bpmn:serviceTask>")
+    api.deploy(bundle(process)).get()
+
+    val instance = engine.client.startInstance(process.id).key
+    engine.client.completeJob(engine.client.jobs(JobFilter(processInstanceKey = instance)).items.single().key)
+
+    assertThat(engine.client.instance(instance)?.state).isEqualTo(ProcessInstanceState.COMPLETED)
   }
 
   @Test

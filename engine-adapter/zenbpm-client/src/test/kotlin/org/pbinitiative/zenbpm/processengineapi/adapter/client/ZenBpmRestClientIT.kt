@@ -46,6 +46,18 @@ internal class ZenBpmRestClientIT {
     assertThat(client.ready().reasons).isEmpty()
   }
 
+  /** Why the reference page asks for a proxy. The stream of a client without any credentials is in [ZenBpmJobStreamIT]. */
+  @Test
+  fun `the engine asks for no credentials, and looks at none`() {
+    val process = TestModel.bpmn("service-task")
+    client.deployProcess(process.content)
+    val stranger = ZenBpmClientConfiguration(engine.restAddress, engine.grpcAddress, "stranger", headers = mapOf("Authorization" to "Bearer of-nobody"))
+
+    val started = ZenBpmRestClient(stranger).use { it.startInstance(process.id).key }
+
+    assertThat(client.instance(started)?.state).isEqualTo(ProcessInstanceState.ACTIVE)
+  }
+
   @Test
   fun `a process is deployed once, and again when it changed`() {
     val process = TestModel.bpmn("service-task")

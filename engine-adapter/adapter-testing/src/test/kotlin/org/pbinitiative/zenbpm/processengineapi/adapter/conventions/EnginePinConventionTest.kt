@@ -21,7 +21,7 @@ internal class EnginePinConventionTest {
   lateinit var directory: Path
 
   @Test
-  fun `the copies of the engine's files, the README and the compose file name the pin of the root POM`() {
+  fun `the copies of the engine's files, the README, the compose file and the quickstart name the pin of the root POM`() {
     assertThat(EnginePinConvention.violations(RepositoryFiles.ofThisBuild())).isEmpty()
   }
 
@@ -31,7 +31,7 @@ internal class EnginePinConventionTest {
     replaceIn("pom.xml", COMMIT_OF_THE_PIN, "0123456789abcdef0123456789abcdef01234567")
     replaceIn("pom.xml", Regex("<zenbpm.image>.*</zenbpm.image>"), "<zenbpm.image>zenbpm:0123456789ab</zenbpm.image>")
 
-    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).hasSize(7)
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).hasSize(8)
   }
 
   @ParameterizedTest
@@ -61,6 +61,16 @@ internal class EnginePinConventionTest {
     assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(COMPOSE).contains("other")
   }
 
+  /** The name of the container and the text around the command say nothing about what is started. */
+  @Test
+  fun `a quickstart whose command still starts another image is a violation`() {
+    copyOfThisRepository()
+    val pinned = Regex("(?m)^docker run .* (zenbpm:.*)$").find(directory.resolve(QUICKSTART).readText())!!.groupValues[1]
+    replaceIn(QUICKSTART, Regex("(?m)^(docker run .*) zenbpm:.*$"), "$1 zenbpm:0123456789ab\n# $pinned")
+
+    assertThat(EnginePinConvention.violations(RepositoryFiles(directory))).singleElement().asString().contains(QUICKSTART).contains("zenbpm:0123456789ab").doesNotContain("[$pinned")
+  }
+
   @Test
   fun `an old commit left beside the new one is a violation`() {
     copyOfThisRepository()
@@ -71,7 +81,7 @@ internal class EnginePinConventionTest {
 
   private fun copyOfThisRepository() {
     val root = RepositoryFiles.ofThisBuild().root
-    listOf("pom.xml", "README.md", "$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto", COMPOSE).forEach {
+    listOf("pom.xml", "README.md", "$CLIENT/zenbpm/api.yaml", "$CLIENT/proto/zenbpm.proto", COMPOSE, QUICKSTART).forEach {
       root.resolve(it).copyTo(directory.resolve(it).createParentDirectories())
     }
   }
@@ -83,6 +93,7 @@ internal class EnginePinConventionTest {
 
   private companion object {
     const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+    const val QUICKSTART = "docs/quickstart-zenbpm.md"
     const val COMPOSE = "examples/java-zenbpm/docker-compose.yaml"
     val COMMIT_OF_THE_PIN = Regex("""\b[0-9a-f]{40}\b""")
   }
