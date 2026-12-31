@@ -70,7 +70,7 @@ internal class InstanceReader(private val calls: EngineCalls, private val histor
   fun activeJobsOf(rows: List<ProcessInstanceRef>): List<JobRef> =
     rows.flatMap { row -> everyPage { calls.once { jobs(JobFilter(processInstanceKey = row.key, state = JobState.ACTIVE), it) } } }
 
-  private companion object {
+  companion object {
     /** The engine sorts by time alone, and a start event and the flow behind it often have the same one. */
     val IN_ORDER: Comparator<HistoryEntry> = compareBy({ it.createdAt }, { it.key })
   }

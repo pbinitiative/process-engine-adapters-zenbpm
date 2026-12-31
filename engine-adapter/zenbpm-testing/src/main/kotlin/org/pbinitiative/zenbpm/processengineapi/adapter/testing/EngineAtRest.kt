@@ -95,13 +95,22 @@ internal class EngineAtRest(private val reader: InstanceReader, private val time
       if (children.none { it.processType == ProcessType.SUBPROCESS && it.state == ProcessInstanceState.COMPLETED }) return false
       val tokens = row.activeElementInstances.orEmpty()
       if (tokens.isEmpty()) return children.all { it.state.hasEnded }
-      val entered = reader.subProcessesEnteredBy(row)
-      return tokens.any { token -> entered[token.elementInstanceKey]?.let { childOf(it, children) }?.state == ProcessInstanceState.COMPLETED }
+      val childOf = childrenByToken(reader.subProcessesEnteredBy(row).values, children)
+      return tokens.any { token -> childOf[token.elementInstanceKey]?.state == ProcessInstanceState.COMPLETED }
     }
 
-    /** The engine does not tell which token a child belongs to. It creates the child right after the entry in the history, and nothing else in the row between the two. */
-    private fun childOf(entry: HistoryEntry, children: List<ProcessInstanceRef>): ProcessInstanceRef? =
-      children.filter { it.key > entry.key && it.createdAt >= entry.createdAt }.minByOrNull { it.key }
+    /**
+     * The engine does not tell which token a child belongs to. It notes the entry in the history, then creates the child, and begins with the next entry only then. So the children follow the
+     * entries in their order, and each belongs to one. The times alone do not tell it: they have milliseconds, and the next entry may have that of the child before it. Nor do the keys, which
+     * the items of a multi-instance element all have before the first of them is entered.
+     */
+    private fun childrenByToken(entries: Collection<HistoryEntry>, children: List<ProcessInstanceRef>): Map<Long, ProcessInstanceRef> {
+      val left = children.filter { it.isPartOfParent }.sortedBy { it.key }.toMutableList()
+      return entries.sortedWith(InstanceReader.IN_ORDER).mapNotNull { entry ->
+        // An entry may have none, as that of a multi-instance element without items, which ends at once.
+        left.firstOrNull { it.key > entry.key && it.createdAt >= entry.createdAt && (entry.completedAt == null || it.createdAt <= entry.completedAt) }?.let { left.remove(it); entry.key to it }
+      }.toMap()
+    }
   }
 
   private companion object {
