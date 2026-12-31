@@ -151,6 +151,79 @@ internal class PagesConventionTest {
     assertThat(violations()).anySatisfy { assertThat(it).startsWith("1 calls of the client have a form") }
   }
 
+  @Test
+  fun `a file of the quickstart that changed is a violation on the page that shows it`() {
+    replace("$PROJECT/src/main/resources/application.yml", "name: greeting", "name: greetings")
+    replace(TESTING, "Map.of(\"name\", \"Kermit\")", "Map.of(\"name\", \"Piggy\")")
+
+    assertThat(violations()).hasSize(2)
+      .anySatisfy { assertThat(it).contains(QUICKSTART, "'src/main/resources/application.yml'", "otherwise") }
+      .anySatisfy { assertThat(it).contains(TESTING, "'src/test/java/com/example/greeting/GreetingProcessTest.java'", "otherwise") }
+  }
+
+  /** The reader would have a project CI has never built. */
+  @Test
+  fun `a file of the quickstart that no page shows, and one that is only on a page, are violations`() {
+    copy.resolve("$PROJECT/src/main/java/com/example/greeting/Helper.java").writeText("class Helper {}\n")
+    replace(QUICKSTART, "`src/main/resources/greeting.bpmn`:", "`src/main/resources/hello.bpmn`:")
+
+    assertThat(violations()).hasSize(3)
+      .anySatisfy { assertThat(it).contains(QUICKSTART, "lacks 'src/main/java/com/example/greeting/Helper.java'") }
+      .anySatisfy { assertThat(it).contains(QUICKSTART, "lacks 'src/main/resources/greeting.bpmn'") }
+      .anySatisfy { assertThat(it).contains(QUICKSTART, "has 'src/main/resources/hello.bpmn'") }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["# Create the project\n", "# Run it\n"])
+  fun `a file shown twice has to be right both times`(place: String) {
+    replace(QUICKSTART, place, "`pom.xml`:\n\n```xml\n<project/>\n```\n\n$place")
+
+    assertThat(violations()).singleElement().asString().contains("shows 'pom.xml' otherwise")
+  }
+
+  @Test
+  fun `a name belongs to the first block behind it`() {
+    replace(QUICKSTART, "\n[The reference page](reference-zenbpm.md#configuration-overview)", "\n```yaml\nother: true\n```\n\n[The reference page](reference-zenbpm.md#configuration-overview)")
+    assertThat(violations()).isEmpty()
+
+    replace(QUICKSTART, "`pom.xml`:\n", "`pom.xml`:\n\nIt has these lines.\n")
+
+    assertThat(violations()).singleElement().asString().contains("lacks 'pom.xml'")
+  }
+
+  @Test
+  fun `the versions a reader copies are those that were tried`() {
+    replace("pom.xml", "<spring-boot.version>4.1.0<", "<spring-boot.version>4.1.1<")
+    replace("pom.xml", "<process-engine-api.version>1.8<", "<process-engine-api.version>1.9<")
+    replace("pom.xml", Regex("<revision>[^<]+<"), "<revision>2027.01.1-SNAPSHOT<")
+
+    assertThat(violations()).hasSize(4)
+      .anySatisfy { assertThat(it).contains(PROJECT, "Spring Boot 4.1.0", "4.1.1") }
+      .anySatisfy { assertThat(it).contains(PROJECT, "of the adapter", "2027.01.1-SNAPSHOT") }
+      .anySatisfy { assertThat(it).contains(README, "1.8", "1.9") }
+      .anySatisfy { assertThat(it).contains(README, "Spring Boot", "4.1.1") }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["2026.12.1", "2027.01.12"])
+  fun `the quickstart may name a release`(version: String) {
+    nameInTheQuickstart(version)
+
+    assertThat(violations()).isEmpty()
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["2026.11.1-SNAPSHOT", "2026.1.1", "2026.13.1", "2026.11.01", "1.0"])
+  fun `it may name nothing that is no release of this project`(version: String) {
+    nameInTheQuickstart(version)
+
+    assertThat(violations()).singleElement().asString().contains("has the version $version of the adapter")
+  }
+
+  private fun nameInTheQuickstart(version: String) = listOf(QUICKSTART, "$PROJECT/pom.xml").forEach {
+    replace(it, Regex("<zenbpm-adapter.version>[^<]+<"), "<zenbpm-adapter.version>$version<")
+  }
+
   @ParameterizedTest
   @ValueSource(
     strings = [
@@ -232,7 +305,9 @@ internal class PagesConventionTest {
     const val GAP = "gap"
     const val REFERENCE = PagesConvention.REFERENCE
     const val TESTING = PagesConvention.TESTING
+    const val QUICKSTART = PagesConvention.QUICKSTART
     const val README = "README.md"
+    const val PROJECT = "examples/quickstart"
     const val CLIENT = "engine-adapter/zenbpm-client/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/client"
   }
 }

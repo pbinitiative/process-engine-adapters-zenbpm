@@ -79,7 +79,7 @@ module. It covers the properties, tests and gaps the README names as well.
 
 ### S11.1.2 Quickstart and testing pages
 
-- [ ] **Depends on:** S10.1.2.
+- [x] **Depends on:** S10.1.2.
 
 **Instructions**
 
@@ -96,6 +96,20 @@ convention test of S11.1.1, which could compare its table of settings with `ZenB
 
 **Note from E10, 2026-12-31.** The quickstart can take its engine from `examples/java-zenbpm/docker-compose.yaml`: health check, ports by variables, user interface behind a profile. `greeting.bpmn` is the smallest model with an output mapping and an error, and "Running it" in the example's README has commands that CI runs. The image of
 the engine is in no registry, so a new project outside this repository needs `bin/build-engine-image.sh` first. A client that has to know when the application is ready reads the log line of the lifecycle's phase `RUNNING`, because Spring's "Started" comes before the wait for the engine.
+
+**Built on 2026-12-31.**
+
+- *One project for the page and for CI.* `docs/quickstart-zenbpm.md` shows each file of `examples/quickstart` in full, and the testing page shows its two tests. `PagesConventionTest` compares them, without the licence header of the files, and `bin/run-quickstart.sh` builds and runs the project.
+- *The engine* is started with one `docker run`, not with the compose file of the example: the project has nothing else to start. `EnginePinConventionTest` holds the image in that command to the pin.
+- *What goes with the first release* stands in "Until the first release" of the quickstart, in the paragraph "Nothing is released yet" of the README, and in the last sentence under "Dependencies" of the testing page.
+- *The testing page* has a scenario in Java and in Kotlin, the test of an application, and a table of what each assertion means. The notes of E07 on paused contexts and on `enabled=false` are there.
+- *The README* has the compatibility table, whose versions of the API and of Spring Boot are checked against the root POM. What it said about start, end, health and tests is on the two pages and was taken out. Both lists of what the adapter will and will not offer are gone.
+
+**The trial, 2026-12-31.** Files and commands were taken out of the page by a script and followed in an empty folder, with Maven 3.9.12 and JDK 21. Two things differed from the page: the clone was a copy of this checkout, because `main` does not have the BOM yet, and Maven got an empty local repository, so everything but the adapter came from
+Maven Central. `./mvnw install` took a minute; the image of the engine existed already. `mvn package` and the application worked, the log had both lines, and the answer to `curl` had `"state":"completed"` and `"greeting":"Hello Kermit"`. Ctrl+C ended the application. Without the engine it failed after a minute with the text the page names.
+The two Java tests and the Kotlin scenario of the testing page, which no check compiles, passed in that project as well, the Kotlin one with the array of settings the page shows.
+
+**Evidence.** `PagesConventionTest` (46 tests) and `EnginePinConventionTest` (9), with 19 mutants of the new parts, all killed; two survived first and got a test.
 
 ## F11.2 Release
 

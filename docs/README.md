@@ -19,8 +19,8 @@ trials against that engine. On 2026-12-29 the pin moved to the commit that carri
 | 7 | [plan/00-roadmap.md](plan/00-roadmap.md) | In which order is it built, and what proves each step? |
 | 8 | [open-questions.md](open-questions.md) | What must the ZenBPM maintainers and the adapter owners answer? |
 
-Two pages are no plan and speak to whoever uses the adapter: [reference-zenbpm.md](reference-zenbpm.md) says what it does and where ZenBPM differs, and [testing-zenbpm.md](testing-zenbpm.md) how to test a process. They have the shape of the pages of the
-other adapters. `PagesConventionTest` holds them to the code: their properties, settings, calls, gaps, links and the tests they name.
+Three pages are no plan and speak to whoever uses the adapter: [quickstart-zenbpm.md](quickstart-zenbpm.md) builds a first application, [reference-zenbpm.md](reference-zenbpm.md) says what the adapter does and where ZenBPM differs, and [testing-zenbpm.md](testing-zenbpm.md) how to test a
+process and an application. They have the shape of the pages of the other adapters. `PagesConventionTest` holds them to the code: their properties, settings, calls, gaps, links, the tests they name, and the files of the quickstart.
 
 ## Who owns what
 

@@ -4,32 +4,159 @@ title: Testing on ZenBPM
 
 `process-engine-adapter-zenbpm-testing` runs process tests written with
 [process-engine-api-testing](https://github.com/bpm-crafters/process-engine-api-testing) on ZenBPM. The tests name no engine but in the
-qualifier `zenbpm`. This page is a first form: it says what is there, and which scenarios of the contract are left out.
+qualifier `zenbpm`, and an application can be tested on the same engine. A name such as `ZenBpmAssertApiIT` is the test of the adapter that holds what is said before it.
 
 ## Dependencies
 
-Both with the scope `test`. Nothing is published yet, so this works with a version you built yourself.
+Import the BOM of the adapter, as in [the quickstart](quickstart-zenbpm.md#create-the-project). It has the versions of both:
 
 ```xml
 <dependency>
   <groupId>dev.bpm-crafters.process-engine-api-testing</groupId>
   <artifactId>process-engine-api-testing-jgiven</artifactId>
-  <version>${process-engine-api-testing.version}</version>
   <scope>test</scope>
 </dependency>
 <dependency>
   <groupId>org.pbinitiative.zenbpm</groupId>
   <artifactId>process-engine-adapter-zenbpm-testing</artifactId>
-  <version>${zenbpm-adapter.version}</version>
   <scope>test</scope>
 </dependency>
 ```
 
-The engine runs in a container, so Docker has to run, and until a release of ZenBPM is pinned its image has to be built once with `bin/build-engine-image.sh`. The [README][readme] shows a first test.
+The engine runs in a container, so Docker has to run. Until there is a release its image has to be built once, see [the quickstart](quickstart-zenbpm.md#until-the-first-release).
+
+## Testing a process
+
+This is a test of the process of the quickstart. It needs the model and nothing of the application: the test does the task itself.
+
+`src/test/java/com/example/greeting/GreetingProcessTest.java`:
+
+```java
+package com.example.greeting;
+
+import dev.bpmcrafters.processengineapi.testing.config.UseProcessTestInitializer;
+import dev.bpmcrafters.processengineapi.testing.jgiven.ActionStage;
+import dev.bpmcrafters.processengineapi.testing.jgiven.AssertStage;
+import dev.bpmcrafters.processengineapi.testing.jgiven.ProcessScenarioTest;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+@UseProcessTestInitializer(qualifier = "zenbpm")
+class GreetingProcessTest extends ProcessScenarioTest<GreetingProcessTest.Actions, GreetingProcessTest.Assertions> {
+
+  @Test
+  void theProcessEndsWithAGreeting() {
+    given()
+      .processIsDeployed("greeting.bpmn");
+    when()
+      .processIsStartedByDefinition("greeting", Map.of("name", "Kermit"))
+      .and()
+      .externalTaskIsCompleted("greet", Map.of("greeting", "Hello Kermit"));
+    then()
+      .processIsFinished()
+      .and()
+      .processHasPassedInOrder("asked", "greet", "greeted")
+      .and()
+      .processPayloadContains(Map.of("greeting", "Hello Kermit"));
+  }
+
+  static class Actions extends ActionStage<Actions> {}
+
+  static class Assertions extends AssertStage<Assertions> {}
+}
+```
+
+The same in Kotlin:
+
+```kotlin
+@UseProcessTestInitializer(qualifier = "zenbpm")
+class GreetingProcessTest : ProcessScenarioTest<GreetingActions, GreetingAssertions>() {
+
+  @Test
+  fun `the process ends with a greeting`() {
+    given {
+      processIsDeployed("greeting.bpmn")
+    }
+    whenever {
+      processIsStartedByDefinition("greeting", mapOf("name" to "Kermit"))
+      externalTaskIsCompleted("greet", mapOf("greeting" to "Hello Kermit"))
+    }
+    then {
+      processIsFinished()
+      processHasPassedInOrder("asked", "greet", "greeted")
+      processPayloadContains(mapOf("greeting" to "Hello Kermit"))
+    }
+  }
+}
+
+open class GreetingActions : ActionStage<GreetingActions>()
+
+open class GreetingAssertions : AssertStage<GreetingAssertions>()
+```
+
+An action such as `externalTaskIsCompleted` waits for its task. A test that wants its own handler to do the work subscribes it, as an application does.
+
+## Testing an application
+
+Here the application starts with its own handlers, on the engine the process tests use as well. `ZenBpmEngineContainer.shared()` starts it once for all tests of the JVM.
+
+`src/test/java/com/example/greeting/GreetingApplicationTest.java`:
+
+```java
+package com.example.greeting;
+
+import org.junit.jupiter.api.Test;
+import org.pbinitiative.zenbpm.processengineapi.adapter.client.ZenBpmRestClient;
+import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.time.Duration;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+/** The application with its own handlers, on the engine the process tests use as well. */
+@SpringBootTest
+// Ends the application behind this class. Otherwise its handlers would take the tasks of the process tests.
+@DirtiesContext
+class GreetingApplicationTest {
+
+  @DynamicPropertySource
+  static void engine(DynamicPropertyRegistry properties) {
+    ZenBpmEngineContainer engine = ZenBpmEngineContainer.shared();
+    properties.add("dev.bpm-crafters.process-api.adapter.zenbpm.engine.rest-address", engine::getRestAddress);
+    properties.add("dev.bpm-crafters.process-api.adapter.zenbpm.engine.grpc-address", engine::getGrpcAddress);
+  }
+
+  @Autowired
+  GreetingProcess process;
+
+  @Autowired
+  ZenBpmRestClient engine;
+
+  @Test
+  void theApplicationGreets() {
+    long instance = Long.parseLong(process.start("Piggy"));
+
+    await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+      assertThat(engine.instance(instance).getVariables()).isEqualTo(Map.of("name", "Piggy", "greeting", "Hello Piggy")));
+  }
+}
+```
+
+- **End an application behind its tests,** as `@DirtiesContext` does here. Spring keeps a test context for later, and the handlers of that application go on: they take the tasks of the process tests on the same engine.
+- **A context that Spring paused delivers nothing any more** (`ZenBpmHealthIT`). Spring pauses a context it keeps when a test class with another one comes. Where several test classes with different contexts need their deliveries, set `spring.test.context.cache.pause=never` in `src/test/resources/spring.properties`.
+- **A test without an engine** sets the property `enabled` of the adapter to `false`. There is no bean of the adapter then (`ZenBpmAdapterPropertiesTest`), so no `StartProcessApi` and no other API either. The test brings those the application injects, for example with `@MockitoBean`.
 
 ## Settings
 
-They are given as `configuration` of `@UseProcessTestInitializer`, or by a property provider named there. A system property is none.
+They are given as `configuration` of `@UseProcessTestInitializer`, or by a property provider named there, as in `@UseProcessTestInitializer(qualifier = "zenbpm", configuration = ["zenbpm.timeout=PT30S"])`; Java takes the text without the brackets. A system property is none.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -51,12 +178,31 @@ A setting that begins with `zenbpm.` and is unknown is refused (`ZenBpmProcessTe
 - **`timePasses` moves the timers and not the time.** Every timer that waits becomes due earlier, on the whole engine: those of other tests too, and those of processes that begin with one. Do not run such tests in parallel. `now()`, the pause before a next attempt and the locks stay, and a timer that is created afterwards waits its full time, so two timers one after the other take two calls. A process that begins with an endless
   cycle starts one more instance at each call for as long as the engine runs ([gap 20][gaps]).
 - **A completion reaches the process only through output mappings** ([gap 4][gaps]). A task of the model whose result the process uses has to declare them.
-- **What the assertions mean**, for example that an element counts as passed when the instance has entered it, and what of a called process they see, stands in [decision 49][decisions].
 - **Handlers of user tasks run on the thread of the test**, while it queries or waits in an assertion, and at no other time.
 - **A handler gets the tasks of others too.** Queries and assertions look into the instances of the test alone, and a subscription does not: it gets every task of its key on the engine, as that of an application does, also one that an earlier test left behind or a test beside it started. With `zenbpm.rest-address` it may complete the tasks of whoever else uses that engine.
   Give it a key of its own, or restrict it to the process with `processDefinitionKey` (`ZenBpmQueryApiIT`).
 - **A query looks once.** It waits for nothing, and fails when the engine does not answer (`ZenBpmQueryApiTest`). An assertion looks until it holds.
 - **Task keys.** An external task is found by its job type, a user task by the id of its element.
+
+## What the assertions mean
+
+An instance is meant with its sub-processes and multi-instance elements, at any depth. A process it calls is an instance of its own, and its elements are not those of the caller (`ZenBpmAssertApiIT`).
+
+| Assertion | When it holds |
+|---|---|
+| `processWaitsInUserTask` | Exactly one user task fits, and it belongs to this instance. For the task of a called process use `userTaskIsSelected`. |
+| `userTaskIsSelected`, `externalTaskIsSelected` | Exactly one task fits among those of the instances the test started and of the processes these called. |
+| `processWaitsInElement` | The element is active and has not failed. |
+| `processHasPassed` | The instance has entered each of the elements, also one where it still waits. A boundary event and an event sub-process count from when they are triggered. A step that failed at its very beginning was not passed, for example a gateway without a way out. |
+| `processHasPassedInOrder` | The same, in this order. Other elements may be between them. An element of a loop may be named as often as it was passed, and a multi-instance element once for each item. |
+| `processHasNotPassed` | The elements were not passed **at the moment it looks.** The instance may still be on its way to them, so assert first where it is. |
+| `processIsFinished` | The instance has completed. One that was cancelled fails the assertion at once, and one with an incident when the time is over. |
+| `processHasIncidents` | There is an incident, or there was one that is resolved. |
+| `processPayloadContains`, `selectedTaskPayloadContains` | The variables have these values when it looks. It does not wait. |
+
+- **The others wait** for up to `zenbpm.timeout`, unless they can never hold any more. The text of a failure says where the instance stands (`ZenBpmAssertApiIT`).
+- **A restriction** that does not fit the instance fails the assertion. `activityId`, `activityInstanceId` and `executionId` restrict tasks, incidents and `processWaitsInElement`, and are refused elsewhere. A tenant has no effect (`ZenBpmAssertApiIT`).
+- **The payload of a user task** is the one its handler would get now (`ZenBpmPayloadApiIT`).
 
 ## The contract
 
@@ -75,5 +221,3 @@ The adapter runs the compatibility suites of `process-engine-api-testing-contrac
 CI lists the skipped tests by name in the summary of its job, and fails when any other test is skipped (`bin/list-skipped-tests.py`). `ContractRepetitionIT` runs the suites again on the same engine, with their scenarios in either order.
 
 [gaps]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/GAPS.md
-[decisions]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/DECISIONS.md
-[readme]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/README.md#testing-a-process

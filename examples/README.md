@@ -9,7 +9,7 @@ engine to the other, and what does not.
 | `java-common-fixture` | the application: REST requests, use cases, the handlers of the tasks. It uses the Process Engine API and names no engine. |
 | `java-zenbpm` | the starter of the adapter, the configuration, the process models, a worker with an annotation, and the tests |
 
-None of it is published.
+None of it is published. Whoever begins with the adapter finds a smaller application in [the quickstart](../docs/quickstart-zenbpm.md); its project is in `quickstart`.
 
 ## Running it
 

@@ -36,8 +36,8 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   an application, `run-quickstart.sh` builds and runs the quickstart from there, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
 - `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the models, a worker of `process-engine-worker` and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
   list or is not made. `docker-compose.yaml` names the pinned engine image. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
-- `examples/quickstart`: the project of the quickstart, and the only one here that is built as an application outside this repository is: it has Spring Boot's parent and our BOM, and it is no module of this build. `bin/run-quickstart.sh` builds it.
-- `docs`: the pages for whoever uses the adapter, `reference-zenbpm.md` and `testing-zenbpm.md`, and beside them the plan and the architecture.
+- `examples/quickstart`: the project of the quickstart, and the only one here that is built as an application outside this repository is: it has Spring Boot's parent and our BOM, and it is no module of this build. `bin/run-quickstart.sh` builds it. The quickstart shows its files in full and the testing page its tests, so a change to one goes onto the page as well.
+- `docs`: the pages for whoever uses the adapter, `quickstart-zenbpm.md`, `reference-zenbpm.md` and `testing-zenbpm.md`, and beside them the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
 A module only depends on modules below it: starter and testing on core, core on client. `zenbpm-test-container` depends on
@@ -181,7 +181,7 @@ refuses such a model.
   the number after the highest in use, in `DECISIONS.md` or in the draft it came from. Numbers are never reused.
 - **A claim about behaviour names its test.** That holds for documentation, for a gap and for a decision that says what
   the engine or the adapter does.
-- **The pages for users are held to the code** by `PagesConventionTest`: properties and settings with their defaults, the calls to the engine, the open gaps, the tests they name, their links. Whether a test proves the sentence in front of it, only a reader finds out. A link that leaves these
+- **The pages for users are held to the code** by `PagesConventionTest`: properties and settings with their defaults, the calls to the engine, the open gaps, the tests they name, the files of the quickstart, the versions the README and the quickstart name, their links. Whether a test proves the sentence in front of it, only a reader finds out. A link that leaves these
   pages is an address on GitHub in full, because the site of the Process Engine API takes the pages alone. They name no decision, epic or story.
 - Before editing, look for the usages, tests and wiring of the same thing. Keep a change in the module it belongs to.
 - Prefer an explicit failure to a guess. A command that failed is reported as failed.

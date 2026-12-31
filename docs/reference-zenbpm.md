@@ -2,7 +2,7 @@
 title: ZenBPM Reference
 ---
 
-What the adapter does with the Process Engine API on [ZenBPM](https://github.com/pbinitiative/zenbpm). How to test a process says [the testing page](testing-zenbpm.md).
+What the adapter does with the Process Engine API on [ZenBPM](https://github.com/pbinitiative/zenbpm). Whoever begins with it finds a first application in the [quickstart](quickstart-zenbpm.md), and process tests on [the testing page](testing-zenbpm.md).
 
 A name such as `DeploymentApiIT` is the test that holds what is said before it. The tests stand in [engine-adapter][tests] and in the examples beside it. A number such as [gap 4][gaps] names a row of the list of what the engine does not carry, with the place in its source and the engine change that would close the gap.
 

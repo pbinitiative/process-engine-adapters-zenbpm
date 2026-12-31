@@ -14,21 +14,24 @@ internal class MarkdownPage private constructor(private val lines: List<Line>) {
   /** The page without its code blocks. */
   val prose: List<String> = lines.filterNot { it.code }.map { it.text }
 
-  /** Each code block with the language behind its fence. */
+  /** Each code block with the language behind its fence, and with the file whose name stands on a line of its own right in front of it. */
   val codeBlocks: List<CodeBlock>
     get() = buildList {
+      var before = ""
       var open: MutableList<String>? = null
-      lines.filter { it.code }.map { it.text }.forEach { line ->
+      lines.forEach { line ->
         val block = open
-        if (block == null) open = mutableListOf(line)
-        else if (line.trim() == FENCE) {
-          add(CodeBlock(block.first().trim().removePrefix(FENCE), block.drop(1).joinToString("") { "$it\n" }))
+        if (!line.code) before = line.text.ifBlank { before }
+        else if (block == null) open = mutableListOf(line.text)
+        else if (line.text.trim() == FENCE) {
+          add(CodeBlock(block.first().trim().removePrefix(FENCE), FILE.matchEntire(before)?.groupValues?.get(1), block.drop(1).joinToString("") { "$it\n" }))
           open = null
-        } else block.add(line)
+          before = ""
+        } else block.add(line.text)
       }
     }
 
-  class CodeBlock(val language: String, val content: String)
+  class CodeBlock(val language: String, val file: String?, val content: String)
 
   /** What stands under a heading, up to the next one of its level or a higher one. */
   fun section(title: String): MarkdownPage {
@@ -62,6 +65,7 @@ internal class MarkdownPage private constructor(private val lines: List<Line>) {
 
   private companion object {
     const val FENCE = "```"
+    val FILE = Regex("""`(\S+)`:""")
     val HEADING = Regex("""(#{1,6}) (.+)""")
     val DEFINITION = Regex("""\[([^]]+)]: (\S+)""")
     val LINK = Regex("""]\(([^)\s]+)\)""")
