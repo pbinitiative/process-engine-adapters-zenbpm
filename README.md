@@ -49,8 +49,8 @@ dev:
             delivery-strategy: SCHEDULED
 ```
 
-The application then injects `StartProcessApi`, `DeploymentApi`, `TaskSubscriptionApi` and the other interfaces of the Process Engine API. Every property stands in
-[docs/architecture/01-architecture.md, section 7](docs/architecture/01-architecture.md#7-configuration).
+The application then injects `StartProcessApi`, `DeploymentApi`, `TaskSubscriptionApi` and the other interfaces of the Process Engine API. [The reference page](docs/reference-zenbpm.md) has
+every property, what each API does and where ZenBPM differs from what the API promises.
 
 - **Start.** The application waits for the engine for a minute (`engine.startup-wait`) and does not start without it. Tasks are delivered from the lifecycle's phase `RUNNING` on. While it waits, the web server
   runs already, and Spring Boot's `liveness` and `readiness` are down. Give a pod a startup probe that allows for more than `engine.startup-wait`, or a liveness probe restarts it before the wait is over.

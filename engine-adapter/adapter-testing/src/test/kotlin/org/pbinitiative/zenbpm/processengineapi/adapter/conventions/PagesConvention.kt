@@ -1,0 +1,175 @@
+/*
+ * Copyright (c) 2026 Process Builders Initiative
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.pbinitiative.zenbpm.processengineapi.adapter.conventions
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.io.path.exists
+import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
+import kotlin.io.path.readText
+
+/**
+ * Holds the pages for users to what they speak of: the properties and settings with their defaults, the calls to the engine, the open gaps, the tests they name, and where
+ * their links lead. Each is read where a reader looks for it, in its table or its section, so that a word somewhere else on the page satisfies nothing. Whether a
+ * sentence is true, and whether the test it names proves it, a person has to read.
+ */
+internal class PagesConvention(private val repository: RepositoryFiles) {
+
+  private val pages: Map<String, MarkdownPage> = PAGES.associateWith(::page)
+  private val reference = pages.getValue(REFERENCE)
+  private val withReadme = pages + (README to page(README))
+
+  fun violations(): List<String> = properties() + settings() + deviations() + tests() + calls() + links() + form()
+
+  private fun page(name: String) = MarkdownPage(repository.root.resolve(name).readText())
+
+  // the properties of the starter
+
+  private class Property(val default: String?, val required: Boolean)
+
+  private fun properties(): List<String> {
+    val metadata = ObjectMapper().readTree(repository.root.resolve(METADATA).toFile())["properties"].associate { property ->
+      val default = property["defaultValue"]?.let { value -> if (value.isArray) value.joinToString(", ") { it.asText() } else value.asText() }
+      property["name"].asText().removePrefix(PREFIX) to Property(default, property["description"].asText().startsWith("Required."))
+    }
+    val described = reference.section("Configuration Overview").table("Property").associate { (name, default) -> name.removeSurrounding("`") to default }
+
+    return difference("the table of properties on $REFERENCE", metadata.keys, described.keys) +
+      described.filter { (name, default) -> metadata[name]?.let { !it.isShownAs(default) } ?: false }
+        .map { (name, default) -> "$REFERENCE says that the default of '$name' is $default, and the starter says ${metadata.getValue(name).default}" } +
+      withReadme.flatMap { (file, page) ->
+        (PROPERTY.findAll(page.prose.joinToString("\n")).map { it.groupValues[1] } + page.codeBlocks.filter { it.language == "yaml" }.flatMap { yamlProperties(it.content) })
+          .filter { it !in metadata }.map { "$file names the property '$it', which does not exist" }
+      }
+  }
+
+  /** A value is shown as code. Where there is none, the page says so in words. */
+  private fun Property.isShownAs(cell: String): Boolean = if (default != null) cell == "`$default`" else "`" !in cell && required == (cell == "required")
+
+  /** The properties of the adapter a YAML block sets. It knows maps of one value for each line, which is all the pages have. */
+  private fun yamlProperties(yaml: String): List<String> {
+    val path = mutableListOf<Pair<Int, String>>()
+    return yaml.lines().filter { ":" in it }.mapNotNull { line ->
+      val indent = line.indexOfFirst { it != ' ' }
+      path.removeAll { it.first >= indent }
+      path += indent to line.trim().substringBefore(":")
+      path.joinToString(".") { it.second }.takeIf { line.substringAfter(":").isNotBlank() && it.startsWith(PREFIX) }?.removePrefix(PREFIX)
+    }
+  }
+
+  // the settings of process tests
+
+  private fun settings(): List<String> {
+    val source = repository.root.resolve(SETTINGS).readText()
+    val names = Regex("""const val \w+ = "\$\{PREFIX}([\w-]+)"""").findAll(source).map { "zenbpm.${it.groupValues[1]}" }.toSet()
+    val (interval, timeout) = found(Regex("""ProcessTestPollingConfiguration\(Duration\.ofMillis\((\d+)\), Duration\.ofSeconds\((\d+)\)\)"""), source, SETTINGS)
+    val described = pages.getValue(TESTING).section("Settings").table("Setting").flatMap { (names, _, default) -> names.split(", ").map { it.removeSurrounding("`") to default } }.toMap()
+
+    val defaults = mapOf("zenbpm.poll-interval" to "`${Duration.ofMillis(interval.toLong())}`", "zenbpm.timeout" to "`${Duration.ofSeconds(timeout.toLong())}`")
+    return difference("the table of settings on $TESTING", names, described.keys) +
+      defaults.filter { (name, default) -> name in described && described[name] != default }
+        .map { (name, default) -> "$TESTING says that the default of '$name' is ${described[name]}, and the testing module says $default" }
+  }
+
+  // the gaps
+
+  private fun deviations(): List<String> {
+    val rows = Regex("""(?m)^\| (\d+) \| (.*)$""").findAll(repository.root.resolve("GAPS.md").readText()).associate { it.groupValues[1] to it.groupValues[2] }
+    check(rows.isNotEmpty()) { "GAPS.md has no row." }
+    val open = rows.filterValues { !it.startsWith("*Closed") }.keys
+    // An entry says at its end what holds it. A gap or a test in the middle of its text is no more than a mention.
+    val entries = reference.section("Deviations").prose.filter { it.startsWith("**") }
+    val ends = entries.associateWith { Regex("""\(((?:[^()]|\([^()]*\))*)\)$""").find(it)?.groupValues?.get(1).orEmpty() }
+
+    return difference("the section 'Deviations' of $REFERENCE", open.map { "gap $it" }.toSet(), ends.values.flatMap(::gaps).toSet()) +
+      ends.filter { (entry, end) -> !TEST.containsMatchIn(end) && "no test holds it" !in entry }.keys.map { "$REFERENCE names no test at the end of: $it" } +
+      withReadme.flatMap { (file, page) -> gaps(page.prose.joinToString("\n")).filter { it.removePrefix("gap ") !in rows }.map { "$file names $it, which GAPS.md does not have" } }
+  }
+
+  private fun gaps(text: String): Set<String> = Regex("""\bgap \d+""", RegexOption.IGNORE_CASE).findAll(text).map { it.value.lowercase() }.toSet()
+
+  // the tests
+
+  private fun tests(): List<String> {
+    val classes = repository.matching { file -> file.isSource() && Regex("""\bclass ${file.nameWithoutExtension}\b""").containsMatchIn(file.readText()) }.map { it.nameWithoutExtension }.toSet()
+    return withReadme.flatMap { (file, page) ->
+      TEST.findAll(page.prose.joinToString("\n")).map { it.groupValues[1] }.filter { it !in classes }.map { "$file names the test '$it', which does not exist" }
+    }
+  }
+
+  private fun Path.isSource() = name.endsWith(".kt") || name.endsWith(".java")
+
+  // the calls to the engine
+
+  private fun calls(): List<String> {
+    val sources = repository.withExtension("kt").filter { repository.nameOf(it).startsWith("$CLIENT/kotlin/") }.joinToString("\n") { it.readText() }
+    val calls = Regex("""EngineCall\("([A-Z]+)", "([^"]+)"""").findAll(sources)
+      .map { "${it.groupValues[1]} ${it.groupValues[2].replace(Regex("""\$\{[^}]*}|\$\w+"""), "{}")}" }.toSet()
+    // A call in a form this check cannot read would be missing on the page, and nobody would notice.
+    val unread = Regex("""(?<!class )EngineCall\((?!"[A-Z]+", ")""").findAll(sources).count()
+    val (service, method) = found(Regex("""service (\w+) \{\s*rpc (\w+)\("""), repository.root.resolve("$CLIENT/proto/zenbpm.proto").readText(), "the copy of zenbpm.proto")
+
+    // A parameter is "{}" on both sides, whatever the code calls it.
+    val described = reference.section("Engine calls").table("Method").map { (verb, path) -> "${verb.removeSurrounding("`")} ${path.removeSurrounding("`").replace(Regex("""\{\w+}"""), "{}")}" }
+    return difference("the table of calls on $REFERENCE", calls + "gRPC $service/$method", described.toSet()) +
+      listOfNotNull("$unread calls of the client have a form in which this check finds no method and no path".takeIf { unread > 0 })
+  }
+
+  // the links
+
+  private fun links(): List<String> = pages.flatMap { (file, page) -> page.links.mapNotNull { target -> broken(page, target)?.let { "$file links to '$target', $it" } } }
+
+  /** The site of the Process Engine API takes these pages alone, so everything else has to be named in full. */
+  private fun broken(page: MarkdownPage, target: String): String? {
+    val file = target.substringBefore("#")
+    val anchor = target.substringAfter("#", "")
+    val named = when {
+      file.isEmpty() -> return missingAnchor(page, anchor)
+      "docs/$file" in pages -> repository.root.resolve("docs").resolve(file)
+      file.startsWith(ON_MAIN) -> repository.root.resolve(file.removePrefix(ON_MAIN).substringAfter("/main/"))
+      Regex("https?://.+").matches(file) -> return null
+      else -> return "which is none of these pages and no address in full"
+    }
+    return when {
+      !named.exists() -> "which does not exist"
+      anchor.isEmpty() -> null
+      else -> missingAnchor(MarkdownPage(named.readText()), anchor)
+    }
+  }
+
+  private fun missingAnchor(page: MarkdownPage, anchor: String) = "whose heading does not exist".takeIf { anchor !in page.anchors }
+
+  // the form: people read the pages on GitHub first
+
+  private fun form(): List<String> = pages.flatMap { (file, page) ->
+    listOfNotNull("$file does not begin with a title between two lines of dashes".takeIf { !Regex("""---\ntitle: \S.*\n---\n(?s:.*)""").matches(page.prose.joinToString("\n")) }) +
+      page.anchors.groupBy { it }.filterValues { it.size > 1 }.keys.map { "$file has two headings a link names '#$it'" } +
+      page.prose.filter { Regex("""\s*(!!!|\?\?\?\+?|===) .*""").matches(it) }.map { "$file has a line only MkDocs understands: $it" }
+  }
+
+  private fun difference(place: String, wanted: Set<String>, found: Set<String>): List<String> =
+    (wanted - found).map { "$place lacks '$it'" } + (found - wanted).map { "$place has '$it', which does not exist" }
+
+  private fun found(regex: Regex, text: String, place: String): List<String> =
+    checkNotNull(regex.find(text)) { "$place does not have what this check reads there: $regex" }.groupValues.drop(1)
+
+  companion object {
+    const val REFERENCE = "docs/reference-zenbpm.md"
+    const val TESTING = "docs/testing-zenbpm.md"
+    private const val README = "README.md"
+    private val PAGES = listOf(REFERENCE, TESTING)
+
+    private const val PREFIX = "dev.bpm-crafters.process-api.adapter.zenbpm."
+    private const val METADATA = "engine-adapter/zenbpm-spring-boot-starter/src/main/resources/META-INF/spring-configuration-metadata.json"
+    private const val SETTINGS = "engine-adapter/zenbpm-testing/src/main/kotlin/org/pbinitiative/zenbpm/processengineapi/adapter/testing/ZenBpmProcessTestSettings.kt"
+    private const val CLIENT = "engine-adapter/zenbpm-client/src/main"
+    private const val ON_MAIN = "https://github.com/pbinitiative/process-engine-adapters-zenbpm/"
+
+    private val PROPERTY = Regex("""`((?:engine|service-tasks|user-tasks|correlation)\.[\w.-]+)`""")
+    private val TEST = Regex("""`(\w+(?:Test|IT))`""")
+  }
+}

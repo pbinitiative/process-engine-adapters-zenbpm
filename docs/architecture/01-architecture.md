@@ -321,42 +321,11 @@ A handler must expect to see a task more than once (G15).
 
 ## 7. Configuration
 
-Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer to question 12).
+The properties, their defaults and what they mean stand on [the reference page](../reference-zenbpm.md#configuration-overview). `PagesConventionTest` holds its table to the metadata of the starter, and `ZenBpmAdapterPropertiesTest` the metadata to
+`ZenBpmAdapterProperties`. *Until 2026-12-31 the table was here.*
 
-| Property | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | turns the adapter on; without it there is no bean of the adapter |
-| `engine.rest-address` | `http://localhost:8080` | base address of the REST API, without `/v1` |
-| `engine.grpc-address` | `localhost:9090` | address of the stream |
-| `engine.grpc-plaintext` | `true` | `false` for TLS at a proxy |
-| `engine.client-id` | host name plus a random suffix | identifies this application instance on the stream; must be unique. A random one is made at every start. |
-| `engine.request-timeout` | `PT10S` | per REST call, the question of the health indicator included |
-| `engine.command-retry-time` | `PT30S` | how long a call that is safe to repeat is repeated (D7) |
-| `engine.startup-wait` | `PT1M` | how long the start waits for the engine to be ready. Then it fails. The last question may take `engine.request-timeout` more. `PT0S` asks once (decision 48 in [DECISIONS.md](../../DECISIONS.md)). |
-| `engine.headers.*` | none | fixed headers on every call, for a proxy that authenticates. Their values are taken out of every text the client quotes. |
-| `service-tasks.delivery-strategy` | required | `SUBSCRIPTION` or `CUSTOM` |
-| `service-tasks.max-active-jobs` | `32` | per job type: how many jobs may run or wait for a thread. Tasks that are open after their handler returned come on top (D42). |
-| `service-tasks.handler-threads` | `32` | how many handlers run at once, over all job types (D39) |
-| `service-tasks.lock-time-in-seconds` | `300` | sent as `lock_duration_ms`; overridden by `workerLockDurationInMilliseconds`, the longest among the subscriptions of a type (D8) |
-| `service-tasks.max-lock-time` | `PT1H` | how long the adapter keeps extending a lock for an open task |
-| `service-tasks.retry-timeout-in-seconds` | none | backoff of a failure whose command names none; without it the model's `retryBackoff` decides (D15) |
-| `service-tasks.unmatched-max-backoff` | `PT1M` | the longest pause of a job that matches no subscription (D10) |
-| `service-tasks.shutdown-grace` | `PT20S` | how long `STOPPING` waits for running handlers of both kinds and for commands about service tasks that are under way. The end can take seven seconds more, and a web server ends only after that (D30). |
-| `user-tasks.delivery-strategy` | required | `SCHEDULED` polls; `CUSTOM` creates no delivery and leaves it to the application; `DISABLED` does not poll and refuses subscriptions for user tasks (D17) |
-| `user-tasks.schedule-delivery-fixed-rate-in-seconds` | `5` | time between two looks, from the end of one to the beginning of the next |
-| `user-tasks.job-types` | `user-task-type` | the job types that are user tasks |
-| `correlation.retry-window` | `PT0S` | how long a `404` on a correlation is repeated. A `404` can follow a message that was taken (G25); a repeat then sends a second one, which can start an instance, or leave one more failed instance each time (D25). |
-
-Names follow `C8AdapterProperties` where a counterpart exists, and so do defaults, except
+Prefix `dev.bpm-crafters.process-api.adapter.zenbpm` (D30; settled by the answer to question 12). Names follow `C8AdapterProperties` where a counterpart exists, and so do defaults, except
 `service-tasks.retry-timeout-in-seconds` (5 there).
-
-A value that is missing or cannot work stops the start and is reported with the full name of its property (decision 30 in [DECISIONS.md](../../DECISIONS.md)). A duration is written as `20s` or
-`PT20S`; Spring Boot takes a bare number for milliseconds.
-
-Each property can be set as an environment variable by Spring Boot's rule: dots become underscores, dashes are
-dropped, upper case. `user-tasks.delivery-strategy` is
-`DEV_BPMCRAFTERS_PROCESSAPI_ADAPTER_ZENBPM_USERTASKS_DELIVERYSTRATEGY`. The name of a header loses its case and its dashes on that way, so `X-Api-Key` arrives as `xapikey`: write the names
-into a file, and their values as `${API_KEY}`.
 
 ## 8. Tests
 

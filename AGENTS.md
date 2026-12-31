@@ -22,7 +22,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
     `ZenBpmUserTaskModificationApiImpl` changes them.
   - `zenbpm-spring-boot-starter`: what Spring Boot adds. `ZenBpmAdapterProperties` are the properties, `ZenBpmClientAutoConfiguration` and `ZenBpmAdapterAutoConfiguration` the beans,
     `ZenBpmStartupCheck` waits for the engine, `ZenBpmDeliveryLifecycle` starts and stops the deliveries, and `ZenBpmHealthIndicator` is the health. The metadata an IDE reads,
-    `spring-configuration-metadata.json`, is written by hand: a property goes into it and into the class, and `ZenBpmAdapterPropertiesTest` compares them.
+    `spring-configuration-metadata.json`, is written by hand: a property goes into it, into the class and into the table on the reference page. `ZenBpmAdapterPropertiesTest` and `PagesConventionTest` compare them.
   - `zenbpm-testing`: the engine-neutral process tests of `process-engine-api-testing`, on ZenBPM. `ZenBpmProcessTestInitializer` is found under the qualifier
     `zenbpm`; `ZenBpmProcessTestContext` is an application instance for one test, on the engine all tests of the JVM share, and cancels what the test started.
   - `zenbpm-test-container`: the engine in a container, and a relay that cuts a connection, for tests.
@@ -37,7 +37,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
 - `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the models, a worker of `process-engine-worker` and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
   list or is not made. `docker-compose.yaml` names the pinned engine image. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
 - `examples/quickstart`: the project of the quickstart, and the only one here that is built as an application outside this repository is: it has Spring Boot's parent and our BOM, and it is no module of this build. `bin/run-quickstart.sh` builds it.
-- `docs`: the plan and the architecture.
+- `docs`: the pages for whoever uses the adapter, `reference-zenbpm.md` and `testing-zenbpm.md`, and beside them the plan and the architecture.
 - `DECISIONS.md`, `GAPS.md`: the logs (section 5).
 
 A module only depends on modules below it: starter and testing on core, core on client. `zenbpm-test-container` depends on
@@ -176,11 +176,13 @@ refuses such a model.
   this form and no other: `see decision 36 in the repository's DECISIONS.md`. The entry has to exist. `CitationConventionTest`
   fails the build otherwise, and on a gap, story, epic, question or issue cited in a source file. Documents may use the shorthands of the
   plan.
-- **[GAPS.md](GAPS.md) holds what the engine does not carry.** A row enters with the story that measures it.
+- **[GAPS.md](GAPS.md) holds what the engine does not carry.** A row enters with the test that measures it, and gets an entry under "Deviations" on the reference page.
 - **A decision is replaced only after asking the owners.** The old entry stays and names its successor; the new one takes
   the number after the highest in use, in `DECISIONS.md` or in the draft it came from. Numbers are never reused.
 - **A claim about behaviour names its test.** That holds for documentation, for a gap and for a decision that says what
   the engine or the adapter does.
+- **The pages for users are held to the code** by `PagesConventionTest`: properties and settings with their defaults, the calls to the engine, the open gaps, the tests they name, their links. Whether a test proves the sentence in front of it, only a reader finds out. A link that leaves these
+  pages is an address on GitHub in full, because the site of the Process Engine API takes the pages alone. They name no decision, epic or story.
 - Before editing, look for the usages, tests and wiring of the same thing. Keep a change in the module it belongs to.
 - Prefer an explicit failure to a guess. A command that failed is reported as failed.
 - See a new guard fail once: switch it off, or break what it guards, and restore it.

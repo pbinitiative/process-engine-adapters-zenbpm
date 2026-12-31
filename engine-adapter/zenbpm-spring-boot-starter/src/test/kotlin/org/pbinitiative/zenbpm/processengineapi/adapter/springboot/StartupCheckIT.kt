@@ -18,8 +18,12 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.fixtures.TestModel
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.TcpRelay
 import org.pbinitiative.zenbpm.processengineapi.adapter.testcontainer.ZenBpmEngineContainer
 import org.springframework.beans.factory.SmartInitializingSingleton
+import org.springframework.boot.availability.ApplicationAvailability
+import org.springframework.boot.availability.LivenessState
+import org.springframework.boot.availability.ReadinessState
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.context.ApplicationContext
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.context.support.GenericApplicationContext
 import java.util.concurrent.CompletableFuture
@@ -66,6 +70,27 @@ internal class StartupCheckIT {
           assertThat(output.all.lines().single { line -> "PROCESS-ENGINE-ZENBPM-014" in line }).contains("commit ${client.status().commit}")
         }
         assertThat(output.all).doesNotContain("PROCESS-ENGINE-ZENBPM-015")
+      }
+    }
+  }
+
+  /** Why a pod needs a startup probe: a liveness probe asks for the first of the two. */
+  @Test
+  fun `the application is neither live nor ready while it waits`(output: CapturedOutput) {
+    TcpRelay.to(engine).use { relay ->
+      relay.cut()
+      val context = CompletableFuture<ApplicationContext>()
+      val application = starting("engine.rest-address=http://${relay.address}") { context.complete(this) }
+      eventually { "PROCESS-ENGINE-ZENBPM-012" in output.all }
+
+      val availability = context.get().getBean(ApplicationAvailability::class.java)
+      assertThat(availability.livenessState).isEqualTo(LivenessState.BROKEN)
+      assertThat(availability.readinessState).isEqualTo(ReadinessState.REFUSING_TRAFFIC)
+      relay.restoreTo(engine)
+
+      application.get(60, TimeUnit.SECONDS).use {
+        assertThat(availability.livenessState).isEqualTo(LivenessState.CORRECT)
+        assertThat(availability.readinessState).isEqualTo(ReadinessState.ACCEPTING_TRAFFIC)
       }
     }
   }

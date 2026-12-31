@@ -14,7 +14,7 @@ the VanillaBP adapter (`bin/release.sh`, its decisions 65, 66 and 75).
 
 ### S11.1.1 Reference page
 
-- [ ] **Depends on:** S7.2.2, S8.2.2.
+- [x] **Depends on:** S7.2.2, S8.2.2.
 
 **Instructions**
 
@@ -58,6 +58,24 @@ Two warnings: a business knowledge model is left out, and a decision that calls 
 **Note from E10, 2026-12-31, for the reference page.** What the example of the Camunda 8 adapter ran into when it moved, in this order: results that need output mappings (gap 4); a signal that has to become a message, which needs a correlation key (gap 1); a message that is dropped when nothing waits for it yet, so a client that sends
 one too early has to wait (gap 6); a second instance that waits for the same message with the same key, which fails with an incident although its start was answered (gap 28); a task without `retries` has one attempt (gap 14); candidate users and groups, which the example gave up (gap 10). [The README of the example](../../examples/README.md) has the list. For the section on completion: the payload supplier is asked on the caller's thread and what it throws is thrown, while a
 value that cannot be written as JSON and a refusal of the engine fail the future only, so a handler has to look at it (decision 51). For workers of `process-engine-worker`: `spring-tx`, a public class, an output mapping for each returned value; the table is under S10.1.3.
+
+**Built on 2026-12-31.** `docs/reference-zenbpm.md`, with the headings of `reference-c8.md` and "Deployment and start", "Decisions", "Deviations" and "Engine calls". Architecture 01, section 7, and architecture 03, section 3, point to it and are no second copy.
+
+*Where the notes went.* E03: "Deployment and start", and what may be left behind an error under "Deviations". E04: "Service Tasks", "Ending a task", and "Deviations" (gaps 4, 14, 15, 33, and the variables of an error). E05: "Message Correlation", "Deployment and start", and "Deviations" (1, 7, 25, 34, 35, 36).
+E06: "Deviations" (11, the output mapping first). E07: "Process application lifecycle" and "Configuration Overview"; that a paused test context delivers nothing and that a test with `enabled=false` has no API concerns tests and goes to the testing page with S11.1.2. E09: "Deployment and start", "Decisions", "Configuration Overview" (Jackson, `VariablesConverter`)
+and "Deviations" (18, 21, 40 to 45). E10: "Deviations", whose first section has its order; "Ending a task" for decision 51, which E04 and E06 did not know yet; and "Service Tasks" for the worker library.
+
+*Where the rows of `GAPS.md` went.* Each open one has an entry under "Deviations". The closed ones, 8 and 27, have none. Two rows of the draft had never been measured and are now: 3 (no authentication) and 22 (elements the engine does not know).
+
+*Found while measuring 22:* the draft says that the deployment fails. That holds for tasks, gateways, and catch and boundary events. A start or an end event for a condition or an escalation runs as a plain one, and a loop marker is ignored, both without an error.
+
+*Three sentences of the page name no test:* the `404` of a start by message during a rolling update and gap 39 were seen in trials, and the page says so; the seven seconds behind the grace are a sum of time limits, of which one has a test.
+
+*Decided by the Implementor.* An entry under "Deviations" names its tests and its gap in the parentheses at its end, and only there the check looks for them, because a mention in the middle of another entry is none. The check reads the names and defaults of the settings of process tests from the source, since the module of the conventions cannot depend on the testing
+module. It covers the properties, tests and gaps the README names as well.
+
+**Evidence.** `PagesConventionTest` (33 tests) for the page and for each violation, with 42 mutants, all killed in the end; eight survived first and got a test, and a condition that no test could need was taken out. New engine tests: `DeploymentApiIT` (three, for gap 22), `ZenBpmRestClientIT` ("the engine asks for no credentials, and looks at none") and `StartupCheckIT`
+("the application is neither live nor ready while it waits").
 
 ### S11.1.2 Quickstart and testing pages
 

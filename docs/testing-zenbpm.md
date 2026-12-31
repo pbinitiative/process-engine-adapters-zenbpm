@@ -1,4 +1,6 @@
-# Testing a process on ZenBPM
+---
+title: Testing on ZenBPM
+---
 
 `process-engine-adapter-zenbpm-testing` runs process tests written with
 [process-engine-api-testing](https://github.com/bpm-crafters/process-engine-api-testing) on ZenBPM. The tests name no engine but in the
@@ -23,7 +25,7 @@ Both with the scope `test`. Nothing is published yet, so this works with a versi
 </dependency>
 ```
 
-The engine runs in a container, so Docker has to run, and until a release of ZenBPM is pinned its image has to be built once with `bin/build-engine-image.sh`. The [README](../README.md#testing-a-process) shows a first test.
+The engine runs in a container, so Docker has to run, and until a release of ZenBPM is pinned its image has to be built once with `bin/build-engine-image.sh`. The [README][readme] shows a first test.
 
 ## Settings
 
@@ -43,13 +45,13 @@ A setting that begins with `zenbpm.` and is unknown is refused (`ZenBpmProcessTe
 ## What a test has to know
 
 - **One engine for all tests of the JVM.** Nobody cleans it. When a test ends, the process instances it started are cancelled, with their sub-processes and the processes they called. An instance that a timer or a correlated message started is not, because nobody tells the test of it; for the same reason no assertion finds it by itself (`ZenBpmProcessTestContextIT`).
-- **What a test deployed stays,** for as long as the engine runs. Only one process may begin with a message, so a second one with the same message name is refused, also in another test class ([gap 35](../GAPS.md)). Give the processes of each test message names of their own, or deploy the same process everywhere.
-- **What an operation sets off is there when its future is done.** The engine answers before the sub-processes and the called processes have run, and the module waits for them, up to `zenbpm.timeout` ([gap 38](../GAPS.md)). That holds for a start, a completion, a failure, a message and `timePasses` (`ZenBpmRuntimeApisIT`). A message and `timePasses`
+- **What a test deployed stays,** for as long as the engine runs. Only one process may begin with a message, so a second one with the same message name is refused, also in another test class ([gap 35][gaps]). Give the processes of each test message names of their own, or deploy the same process everywhere.
+- **What an operation sets off is there when its future is done.** The engine answers before the sub-processes and the called processes have run, and the module waits for them, up to `zenbpm.timeout` ([gap 38][gaps]). That holds for a start, a completion, a failure, a message and `timePasses` (`ZenBpmRuntimeApisIT`). A message and `timePasses`
   wait for the instances the test started, and for no other.
 - **`timePasses` moves the timers and not the time.** Every timer that waits becomes due earlier, on the whole engine: those of other tests too, and those of processes that begin with one. Do not run such tests in parallel. `now()`, the pause before a next attempt and the locks stay, and a timer that is created afterwards waits its full time, so two timers one after the other take two calls. A process that begins with an endless
-  cycle starts one more instance at each call for as long as the engine runs ([gap 20](../GAPS.md)).
-- **A completion reaches the process only through output mappings** ([gap 4](../GAPS.md)). A task of the model whose result the process uses has to declare them.
-- **What the assertions mean**, for example that an element counts as passed when the instance has entered it, and what of a called process they see, stands in [decision 49](../DECISIONS.md).
+  cycle starts one more instance at each call for as long as the engine runs ([gap 20][gaps]).
+- **A completion reaches the process only through output mappings** ([gap 4][gaps]). A task of the model whose result the process uses has to declare them.
+- **What the assertions mean**, for example that an element counts as passed when the instance has entered it, and what of a called process they see, stands in [decision 49][decisions].
 - **Handlers of user tasks run on the thread of the test**, while it queries or waits in an assertion, and at no other time.
 - **A handler gets the tasks of others too.** Queries and assertions look into the instances of the test alone, and a subscription does not: it gets every task of its key on the engine, as that of an application does, also one that an earlier test left behind or a test beside it started. With `zenbpm.rest-address` it may complete the tasks of whoever else uses that engine.
   Give it a key of its own, or restrict it to the process with `processDefinitionKey` (`ZenBpmQueryApiIT`).
@@ -66,8 +68,12 @@ The adapter runs the compatibility suites of `process-engine-api-testing-contrac
 | `UserTaskProcessCompatibilitySuite` | both | pass |
 | `UserTaskAssignmentCompatibilitySuite` | both | pass |
 | `AlternateStartCompatibilitySuite` | both | pass |
-| `TimerCompatibilitySuite` | its only one | passes, on an engine in test mode ([gap 20](../GAPS.md)) |
-| `MessageAndSignalCompatibilitySuite` | "adapter correlates a message to the waiting process" | passes, with a model of its own: the suite expects the instance to wait for a signal next, and ZenBPM refuses a model with a signal catch event. A second message stands in its place ([gap 1](../GAPS.md)) |
-| | **"adapter delivers a signal to the waiting process"** | **left out.** The engine has no signals ([gap 1](../GAPS.md)) |
+| `TimerCompatibilitySuite` | its only one | passes, on an engine in test mode ([gap 20][gaps]) |
+| `MessageAndSignalCompatibilitySuite` | "adapter correlates a message to the waiting process" | passes, with a model of its own: the suite expects the instance to wait for a signal next, and ZenBPM refuses a model with a signal catch event. A second message stands in its place ([gap 1][gaps]) |
+| | **"adapter delivers a signal to the waiting process"** | **left out.** The engine has no signals ([gap 1][gaps]) |
 
 CI lists the skipped tests by name in the summary of its job, and fails when any other test is skipped (`bin/list-skipped-tests.py`). `ContractRepetitionIT` runs the suites again on the same engine, with their scenarios in either order.
+
+[gaps]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/GAPS.md
+[decisions]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/DECISIONS.md
+[readme]: https://github.com/pbinitiative/process-engine-adapters-zenbpm/blob/main/README.md#testing-a-process
