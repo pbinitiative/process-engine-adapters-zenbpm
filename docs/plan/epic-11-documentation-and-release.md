@@ -187,7 +187,7 @@ was built and tested from the staged release as well. The upload of a snapshot w
 
 ### S11.2.3 Listing
 
-- [ ] **Depends on:** S11.1.2. The answer to question 13 leaves the listing itself for later.
+- [x] **Depends on:** S11.1.2. The answer to question 13 leaves the listing itself for later.
 
 **Instructions**
 
@@ -198,6 +198,36 @@ was built and tested from the staged release as well. The upload of a snapshot w
 **Tests**
 
 - This repository's pages show the three pages.
+
+**Built on 2026-12-31.** The README and [docs/README.md](../README.md) link the three pages, and GitHub shows them. No pull request was opened anywhere, and question 13 keeps its answer: the listing is for later. The box is ticked for what this repository does. Instructions 2 and 3 are left for the maintainer, with these texts.
+
+*For `mkdocs.yml` of `process-engine-api-docs`.* The entries of the other adapters import `docs/**/*.md`. Here that would bring in the plan and the architecture as well, so this one names the pages. Under `nav_repos`:
+
+```yaml
+        - name: process-engine-adapters-zenbpm
+          import_url: https://github.com/pbinitiative/process-engine-adapters-zenbpm?edit_uri=/blob/main/&branch=main
+          imports: [ docs/quickstart-zenbpm.md, docs/reference-zenbpm.md, docs/testing-zenbpm.md ]
+```
+
+Under `nav`, one line in "Quick Start" and two in "Adapters":
+
+```yaml
+    - ZenBPM: process-engine-adapters-zenbpm/docs/quickstart-zenbpm.md
+
+    - ZenBPM: process-engine-adapters-zenbpm/docs/reference-zenbpm.md
+    - ZenBPM Testing: process-engine-adapters-zenbpm/docs/testing-zenbpm.md
+```
+
+*For the README of `awesome-bpm-tools`,* under "Process Engine Clients & Frameworks", behind the other adapters:
+
+```markdown
+- [process-engine-adapters-zenbpm](https://github.com/pbinitiative/process-engine-adapters-zenbpm) - Process Engine API adapter for ZenBPM.
+```
+
+Both are better sent once there is a release: until then the quickstart begins with building the adapter and the engine.
+
+**Tried on 2026-12-31.** The three pages in the folder the import gives them, with the `markdown_extensions` of the site and the entries of `nav` above, and with the check of anchors switched on: `mkdocs build --strict` in the image `squidfunk/mkdocs-material:9` (MkDocs 1.6.1) ended without a warning, and it failed for an anchor broken on purpose. All tables, lists and code
+blocks of the pages are in the HTML as such. The plugin `multirepo`, which fetches the pages from GitHub, was not part of the trial, because `main` does not have them yet.
 
 **Note from E06, 2026-12-30, for the reference page.** The page on user tasks has to name the four limits of gap 11, and the second one first: after `UpdatePayloadTaskCmd` an output mapping of the task still reads the old value, so an application sends what it changed with the completion. That is easy to miss, because the
 task shows the new value. The text is in architecture 03, section 3.
