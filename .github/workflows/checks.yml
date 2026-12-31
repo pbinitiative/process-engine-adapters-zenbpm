@@ -38,30 +38,8 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: maven
-      # No registry has an image of the pinned commit, so it is built here, see decision 6 in the repository's DECISIONS.md.
-      # It takes minutes, so it is kept by the commit and by the script that builds it. A wrong image under the right name
-      # would not pass: a test compares the commit the running engine reports with the pin.
-      - name: Read the engine pin
-        id: engine
-        run: |
-          echo "commit=$(sed -nE 's|^ *<zenbpm\.commit>([0-9a-f]{40})</zenbpm\.commit> *$|\1|p' pom.xml)" >> "$GITHUB_OUTPUT"
-          echo "image=$(sed -nE 's|^ *<zenbpm\.image>([^<]+)</zenbpm\.image> *$|\1|p' pom.xml)" >> "$GITHUB_OUTPUT"
-      - name: Restore the engine image
-        id: engine-image
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/zenbpm-image.tar
-          key: zenbpm-image-${{ steps.engine.outputs.commit }}-${{ hashFiles('bin/build-engine-image.sh') }}
-      - name: Load the engine image
-        if: steps.engine-image.outputs.cache-hit == 'true'
-        run: docker load --input "$RUNNER_TEMP/zenbpm-image.tar"
-      - name: Build the engine image
-        run: bin/build-engine-image.sh
-      - name: Save the engine image for the cache
-        if: steps.engine-image.outputs.cache-hit != 'true'
-        env:
-          IMAGE: ${{ steps.engine.outputs.image }}
-        run: docker save --output "$RUNNER_TEMP/zenbpm-image.tar" "$IMAGE"
+      - name: Make the engine image
+        uses: ./.github/actions/engine-image
       - name: Build and test
         run: ./mvnw clean verify -U -B -ntp
       # Maven counts the skipped tests and names none. This names them, and fails for one that is not a known exclusion, see
@@ -87,6 +65,38 @@ jobs:
             **/target/failsafe-reports/**
           retention-days: 7
           if-no-files-found: warn
+
+  # Every commit of main becomes the snapshot the root POM names, in the GitHub Packages of this repository. The tests have just passed on it, so
+  # they do not run again.
+  snapshots:
+    name: snapshots
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'pbinitiative/process-engine-adapters-zenbpm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      # One at a time, and none is cancelled: stopped in the middle, it would leave modules of two builds behind.
+      group: snapshots
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+          server-id: github
+          # Maven 3.10 hands credentials to no other place than the one they are for.
+          mvn-server-repository-origins: github:https://maven.pkg.github.com
+      - name: Publish the snapshots
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bin/publish-snapshots.sh
 
   # Nothing else reads the workflows before they run, and a typo in an 'if:' shows only on the run that takes that branch.
   lint:

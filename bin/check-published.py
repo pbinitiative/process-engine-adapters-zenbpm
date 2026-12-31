@@ -85,6 +85,8 @@ def problems_of(artifact, pom, version, poms):
 
 
 def problems_of_bom(poms):
+    if text(poms[BOM], "packaging") != "pom":
+        yield "is no <packaging>pom</packaging>, so it would have to come with a jar"
     managed = {key: version for key, (version, _) in dependencies(poms[BOM]).items()}
     needed = {(GROUP, artifact): text(pom, "version") for artifact, pom in poms.items() if artifact != BOM}
     for artifact, pom in poms.items():

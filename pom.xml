@@ -38,6 +38,15 @@
     <url>https://github.com/pbinitiative/process-engine-adapters-zenbpm</url>
   </scm>
 
+  <!-- What the job 'snapshots' of the workflow Checks publishes. There is no repository for releases on purpose, so that a 'deploy' of one
+       fails: a release has a way of its own, see decision 52 in the repository's DECISIONS.md. -->
+  <distributionManagement>
+    <snapshotRepository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/pbinitiative/process-engine-adapters-zenbpm</url>
+    </snapshotRepository>
+  </distributionManagement>
+
   <modules>
     <module>engine-adapter/zenbpm-test-container</module>
     <module>engine-adapter/adapter-testing</module>
@@ -58,6 +67,8 @@
     <!-- The oldest JVM the adapter runs on, and the oldest JDK that builds it: the bytecode it is compiled to, the JDK API it may
          call and the bytecode its dependencies may have, see decision 45 in the repository's DECISIONS.md. -->
     <jvm.version>21</jvm.version>
+    <!-- 'true' in a module that is not published -->
+    <maven.deploy.skip>false</maven.deploy.skip>
     <maven.compiler.release>${jvm.version}</maven.compiler.release>
 
     <kotlin.version>2.4.21</kotlin.version>
@@ -512,6 +523,108 @@
   </build>
 
   <profiles>
+    <!-- Maven Central asks for a javadoc jar. It takes ten seconds for each module, so only the scripts that publish or stage ask for it, with
+         -Djavadoc. A module that is not deployed gets none. -->
+    <profile>
+      <id>javadoc</id>
+      <activation>
+        <property>
+          <name>javadoc</name>
+        </property>
+        <!-- both have to hold: this POM and the BOM have nothing to write about -->
+        <file>
+          <exists>${basedir}/src/main/kotlin</exists>
+        </file>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jetbrains.dokka</groupId>
+            <artifactId>dokka-maven-plugin</artifactId>
+            <version>2.3.1</version>
+            <configuration>
+              <skip>${maven.deploy.skip}</skip>
+              <outputDir>${project.build.directory}/javadoc</outputDir>
+            </configuration>
+            <executions>
+              <execution>
+                <id>write-javadoc</id>
+                <phase>prepare-package</phase>
+                <goals>
+                  <goal>javadoc</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-jar-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>pack-javadoc</id>
+                <phase>package</phase>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+                <configuration>
+                  <classifier>javadoc</classifier>
+                  <classesDirectory>${project.build.directory}/javadoc</classesDirectory>
+                  <skipIfEmpty>true</skipIfEmpty>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-antrun-plugin</artifactId>
+            <executions>
+              <!-- behind Dokka, which is bound to the same phase and stands in front of it -->
+              <execution>
+                <id>add-licence-to-javadoc</id>
+                <phase>prepare-package</phase>
+                <goals>
+                  <goal>run</goal>
+                </goals>
+                <configuration>
+                  <skip>${maven.deploy.skip}</skip>
+                  <target>
+                    <copy todir="${project.build.directory}/javadoc/META-INF">
+                      <fileset dir="${maven.multiModuleProjectDirectory}" includes="LICENSE,NOTICE"/>
+                    </copy>
+                  </target>
+                </configuration>
+              </execution>
+              <execution>
+                <id>check-licence-in-javadoc</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>run</goal>
+                </goals>
+                <configuration>
+                  <skip>${maven.deploy.skip}</skip>
+                  <target>
+                    <fail message="${project.artifactId}: the javadoc jar lacks META-INF/LICENSE or META-INF/NOTICE.">
+                      <condition>
+                        <and>
+                          <not>
+                            <equals arg1="${project.packaging}" arg2="pom"/>
+                          </not>
+                          <not>
+                            <resourcecount count="2">
+                              <zipfileset src="${project.build.directory}/${project.build.finalName}-javadoc.jar" includes="META-INF/LICENSE,META-INF/NOTICE"/>
+                            </resourcecount>
+                          </not>
+                        </and>
+                      </condition>
+                    </fail>
+                  </target>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!-- Part of every build, unless it is given -DskipExamples. -->
     <profile>
       <id>examples</id>

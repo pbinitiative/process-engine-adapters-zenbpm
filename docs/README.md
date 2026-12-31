@@ -22,6 +22,8 @@ trials against that engine. On 2026-12-29 the pin moved to the commit that carri
 Three pages are no plan and speak to whoever uses the adapter: [quickstart-zenbpm.md](quickstart-zenbpm.md) builds a first application, [reference-zenbpm.md](reference-zenbpm.md) says what the adapter does and where ZenBPM differs, and [testing-zenbpm.md](testing-zenbpm.md) how to test a
 process and an application. They have the shape of the pages of the other adapters. `PagesConventionTest` holds them to the code: their properties, settings, calls, gaps, links, the tests they name, and the files of the quickstart.
 
+[releasing.md](releasing.md) is for the maintainers: how a version is released, and what has to be done before the first one.
+
 ## Who owns what
 
 | Document | Becomes | Owner |

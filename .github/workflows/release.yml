@@ -1,0 +1,172 @@
+# The one way a version of the adapter is released, see decision 52 in the repository's DECISIONS.md. A pushed tag such as 2027.01.1 is checked,
+# built and tested, and refused before anything is uploaded. Then the job 'publish' waits for a reviewer, signs exactly what was staged and
+# uploads it to Maven Central. Every other run is a dry run and publishes nothing. docs/releasing.md describes both.
+# ReleaseWorkflowTest holds this file to it.
+name: Release
+
+on:
+  push:
+    # Wider than the form of a version, so that a tag of a wrong form is refused and not ignored.
+    tags: ['20*']
+  # A pull request that touches what a release runs. The root POM is not among it: nearly every update of a dependency changes it.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/**
+      - bin/release.sh
+      - bin/stage-artifacts.sh
+      - bin/publish-snapshots.sh
+      - bin/published-artifacts.sh
+      - bin/check-published.py
+      - bom/**
+  # On main, before a tag is pushed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A run for a tag is never cancelled.
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A release and its dry run are the same steps, so the dry run shows that they work. Not named 'build': the ruleset of main requires the check
+  # of that name, and this is another one.
+  stage:
+    name: ${{ github.event_name == 'push' && 'stage the release' || 'release dry run' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # the rules of the environment 'release'
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          version="$(bin/release.sh version "$TAG")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Before the job 'publish', whose environment GitHub would create without any rule if it did not exist.
+      - name: Refuse a release that must not be
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bin/release.sh documents "$VERSION"
+          bin/release.sh source
+          bin/release.sh approval
+          bin/release.sh engine
+          mkdir -p "$RUNNER_TEMP/release"
+          bin/release.sh notes "$VERSION" "$RUNNER_TEMP/release/notes.md"
+      # What refuses today has to refuse, or nobody would notice a check that does not work any more. The reasons go away one by one on the way
+      # to the first release, and each takes its name off this list. Two belong to the dry run itself: the commit of a pull request is not on
+      # main, and there is no tag yet.
+      - name: Rehearse the refusals
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BEFORE_THE_FIRST_RELEASE: approval engine
+          OF_A_DRY_RUN: ${{ github.event_name == 'pull_request' && 'source notes' || 'notes' }}
+        run: |
+          read -ra expected <<< "$BEFORE_THE_FIRST_RELEASE $OF_A_DRY_RUN"
+          bin/release.sh refusals "$VERSION" "${expected[@]}"
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - name: Make the engine image
+        uses: ./.github/actions/engine-image
+      - name: Build, test and stage the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bin/release.sh stage "$VERSION" "$RUNNER_TEMP/release"
+      - name: Rehearse the bundle for Maven Central with a throw-away key
+        run: bin/release.sh rehearse "$RUNNER_TEMP/release"
+      # The job that publishes them runs on main only, so this is where a change to it is seen.
+      - name: Rehearse the publication of the snapshots
+        if: github.event_name != 'push'
+        run: bin/publish-snapshots.sh "$RUNNER_TEMP/snapshots"
+      - name: Hand the staged release on
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload the reports of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-reports
+          path: |
+            **/target/surefire-reports/**
+            **/target/failsafe-reports/**
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Write the summary
+        if: always()
+        env:
+          KIND: ${{ github.event_name == 'push' && 'The release' || 'The dry run, which publishes nothing, of the release' }}
+          VERSION: ${{ steps.version.outputs.version }}
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "$KIND \`${VERSION:-without a version}\` ended with \`$RESULT\`."
+            if [ -d "$RUNNER_TEMP/release/repository" ]; then
+              echo
+              bin/published-artifacts.sh "$VERSION" | sed "s/.*/- \`&\`/"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The only job that writes, and for a pushed tag only. It runs no Maven, so that no plugin and no dependency ever runs where the signing key is.
+  # The environment makes it wait for a reviewer. Nothing on Maven Central can be changed or taken back, so that is the last moment to stop.
+  publish:
+    name: publish
+    needs: stage
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/20')
+    runs-on: ubuntu-latest
+    # 'upload' waits up to 45 minutes and then says how to go on, which this limit must not cut off.
+    timeout-minutes: 75
+    environment: release
+    permissions:
+      # creates the release on GitHub
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Sign the staged files and pack them for Maven Central
+        env:
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: bin/release.sh bundle "$RUNNER_TEMP/release"
+      - name: Upload the bundle to Maven Central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+        run: bin/release.sh upload "$RUNNER_TEMP/release"
+      # A job that is run again may find the one it created before.
+      - name: Create the release on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME is there already."
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release/notes.md"
+          fi

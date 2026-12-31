@@ -32,6 +32,6 @@ written="$(mktemp -d)"
 trap 'rm -rf "$written"' EXIT
 
 (cd "$root" && ./mvnw --batch-mode --no-transfer-progress "-Dmaven.repo.local=$written" "-Dmaven.repo.local.tail=$HOME/.m2/repository" \
-  -DskipExamples -Dmaven.install.skip=true "$@" "-DaltDeploymentRepository=staged::file://$staged" deploy)
+  -DskipExamples -Djavadoc -Dmaven.install.skip=true "$@" "-DaltDeploymentRepository=staged::file://$staged" deploy)
 
 "$root/bin/check-published.py" "$staged"

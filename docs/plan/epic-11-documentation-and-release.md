@@ -146,7 +146,7 @@ the process test work with them, so nothing has to be done about it. The tree wa
 
 ### S11.2.2 Release pipeline
 
-- [ ] **Depends on:** S11.2.1. Questions 9, 11 and 17 are answered: Apache-2.0, coordinates of D2, the copies of the engine's files under Apache-2.0 as well.
+- [~] **Depends on:** S11.2.1. Questions 9, 11 and 17 are answered: Apache-2.0, coordinates of D2, the copies of the engine's files under Apache-2.0 as well.
 
 **Instructions**
 
@@ -158,6 +158,32 @@ the process test work with them, so nothing has to be done about it. The tree wa
 **Tests**
 
 - A release candidate is staged and its POMs pass the Central validation.
+
+**Built on 2026-12-31, and nothing is released.** The workflow `Release`, `bin/release.sh` and `docs/releasing.md`, ported from the VanillaBP adapter; the job `snapshots` of the workflow `Checks`; decision 52 for the name of a version and the way of a release.
+
+*Left, for people,* in this order; [Before the first release](../releasing.md#before-the-first-release) has the details of each:
+
+1. an engine release that contains the pin, and the move of the pin to it;
+2. the environment `release` with a reviewer, the secrets, and a ruleset for the tags `20*`;
+3. the pull request that names the release and takes out what speaks of the time before it, among it "Until the first release" of the quickstart;
+4. the first tag and its approval. Only then Maven Central itself has validated a bundle; that part of the story's test needs a token this repository does not have;
+5. the limit of Dependabot, and the nightly run of S1.1.3, which waits for the engine as well.
+
+*Decided by the Implementor.*
+
+- **A dry run is the same job as the release,** under another name and with another step for the checks, so that it proves the steps a release has. It runs for pull requests that touch the release files, and when somebody starts it.
+- **What has to refuse stands on a list in the workflow.** An unexpected refusal, a missing one, and a check without an answer all make the dry run fail. `bin/release.sh` ends with 3 for a refusal and with 1 for no answer, so that the two are not taken for each other. `ReleaseWorkflowTest` asks to take `engine` off the list as soon as an engine release is pinned.
+- **The version comes from the tag,** and the quickstart has to name it already. The VanillaBP adapter has a property of its own for that.
+- **Dokka writes the javadoc jars.** It works with Kotlin 2.4.21 and takes up to seven seconds for each module, so only the scripts that stage or publish ask for it (`-Djavadoc`).
+- **An older commit publishes no snapshot** once `main` has moved on. Its run may be slower than that of the newer one and would replace the newer snapshot.
+- **The steps for the engine's image** are an action of this repository now, shared by both workflows.
+
+*Checked without Maven Central,* from its page of requirements: `bin/check-published.py` has the elements of a POM, the sources and javadoc jars, one version, no snapshot in a release, and the packaging of the BOM; `bin/release.sh rehearse` has the signatures and the checksums.
+
+**Rehearsed on 2026-12-31** on this branch, with the commands of the workflow: `refusals` with the real answers of GitHub and of the engine's repository, where all five checks refused, the engine because its tag `v1.11.0` points to another commit than the pin; `stage 2026.12.1` with every test, 14 minutes, 21 files; `rehearse`, all 21 signed and unchanged; `publish-snapshots.sh` into a folder. The project of the quickstart
+was built and tested from the staged release as well. The upload of a snapshot was not tried: it needs the token of a run on `main`.
+
+**Evidence.** `ReleaseScriptTest` (88 tests), `ReleaseWorkflowTest` (10), `PublishSnapshotsTest` (5) and `PublishedArtifactsTest` (26), with 66 mutants, all killed. The check for the licence in the javadoc jar failed without the licence. On the first real artifacts `bin/check-published.py` found a javadoc jar for the BOM and its `distributionManagement`; both are gone.
 
 ### S11.2.3 Listing
 

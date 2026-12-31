@@ -80,6 +80,9 @@
           <!-- Keeps the entries above, with the properties that hold their versions, and drops those of the root POM, which would overrule
                the versions an application has. The other modes keep both or neither. -->
           <flattenMode>bom</flattenMode>
+          <pomElements>
+            <distributionManagement>remove</distributionManagement>
+          </pomElements>
         </configuration>
       </plugin>
     </plugins>

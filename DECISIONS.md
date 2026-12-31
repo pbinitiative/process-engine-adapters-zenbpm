@@ -140,6 +140,8 @@ origin and its licence in its first lines.
 `LICENSE` and `NOTICE` are in `META-INF` of every jar and sources jar. The build reads both jars of each module and fails
 where one of the files is missing.
 
+*Since 2026-12-31 a published module has a javadoc jar as well, with both files in it, and the build that makes it checks that one too (decision 52).*
+
 ### 37. The build has its own root POM and no parent
 
 The bpm-crafters adapters inherit `dev.bpm-crafters.maven.parent:maven-parent`, which carries the Kotlin setup and
@@ -151,7 +153,24 @@ Three things differ from that parent on purpose. The root POM declares no `<depe
 dependencies of every published artifact. Failsafe's `verify` goal is bound, so a failing `*IT` fails the build. The
 compiler plugin `spring` is on in the starter only, and `no-arg` nowhere.
 
-*Since 2026-12-31 the root POM is a matter of this build alone: it is not published. The flatten plugin writes the POM of each published artifact so that it needs no parent, with the version of every dependency and without the tests (`bin/check-published.py`).*
+*Since 2026-12-31 the root POM is a matter of this build alone: it is not published. The flatten plugin writes the POM of each published artifact so that it needs no parent, with the version of every dependency and without the tests (`bin/check-published.py`). The release configuration is that of decision 52.*
+
+### 52. A release is named `YYYY.MM.N` and goes to Maven Central, from a tag and through a reviewer; snapshots of `main` go to GitHub Packages
+
+**The name.** Two digits for the month, no zero in front of the number, and the tag is the bare version. The adapters of bpm-crafters are named that way, and an application that uses several engines finds one scheme. It says when a release was made and nothing about what changed, so the notes have to say what an application has to do. The
+repository of the Camunda 8 adapter has both `2026.11.1` and `2026.11.01`, so the form is checked.
+
+**The snapshot** `revision` in the root POM names the lowest version the next release can have. Whoever released moves it to the next number. The tag gives the version of the release and overrides it, so nobody has to move it with the calendar.
+
+**One place for releases, another one for snapshots.** Maven Central is open to everybody, and GitHub Packages asks for a token even to read, so a release goes to Maven Central alone. The root POM names a repository for snapshots and none for releases, so that Maven has nowhere to upload a release to.
+
+**The build cannot publish, and the job that publishes cannot build.** The one runs every plugin and every test and has no secret. The other one has the signing key, runs no Maven, and signs exactly what was staged. Between them stands a person, because nothing on Maven Central can be taken back.
+
+**What a release refuses** is in [docs/releasing.md](docs/releasing.md). Its dry run fails also when a check does not refuse although it should: before the first release these refusals are the only thing that shows that the checks work.
+
+**The javadoc jar** Maven Central asks for is written by Dokka, with `-Djavadoc`, which the scripts that stage or publish give. It takes up to seven seconds for each module, so other builds do without. `LICENSE` and `NOTICE` are in it as decision 36 asks.
+
+*Decided by the pipeline on 2026-12-31 in the owners' place. The steps and most of the script are those of the VanillaBP adapter (its decisions 65, 66 and 75), whose versions are `v<major>.<minor>.<patch>`.* `ReleaseScriptTest`, `ReleaseWorkflowTest` and `PublishedArtifactsTest` hold this. No release has been made yet.
 
 ### 43. The client, the core and the test container run on JVM 17; the starter, the testing module and the examples need JVM 21
 

@@ -78,6 +78,8 @@ bin/build-engine-image.sh   # once per engine pin, takes some minutes
 The tests start the engine in a container, so Docker has to run. The build needs JDK 21 or newer and refuses an older one;
 CI builds on 21. [AGENTS.md](AGENTS.md) describes the modules, the conventions and how to run a single test.
 
+[docs/releasing.md](docs/releasing.md) says how a version is named and released, what the snapshots of `main` are, and what is missing for the first release.
+
 ## Supported engine
 
 The adapter is written and tested against exactly one build of the engine and promises nothing for another.

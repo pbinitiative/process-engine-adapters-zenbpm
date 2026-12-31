@@ -33,7 +33,7 @@ project in Kotlin, modelled on `process-engine-adapters-camunda-8`. It is built 
   nothing else goes into it, and `bin/check-published.py` holds it to that.
 - `bin`: `build-engine-image.sh` builds the image of the pinned engine, `check-engine-copies.sh` compares the copies of the engine's
   files with the engine, `run-example.sh` runs the example as its README says, `stage-artifacts.sh` puts what would be published into a folder, where `check-published.py` checks it against `published-artifacts.sh` and the needs of
-  an application, `run-quickstart.sh` builds and runs the quickstart from there, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
+  an application, `run-quickstart.sh` builds and runs the quickstart from there, `release.sh` has the steps of a release and of its dry run, `publish-snapshots.sh` publishes the snapshots, `add-bpmn-diagram.py` gives a model a diagram, `list-skipped-tests.py` names the tests the last build skipped.
 - `examples`: the example application of the Camunda 8 adapter on ZenBPM, in plain Java. `java-common-fixture` names no engine, `java-zenbpm` has the starter, the models, a worker of `process-engine-worker` and the tests. [Its README](examples/README.md) lists every difference to the original: a change to a ported file goes into that
   list or is not made. `docker-compose.yaml` names the pinned engine image. Nothing here is published. `-DskipExamples` leaves the modules out of a build.
 - `examples/quickstart`: the project of the quickstart, and the only one here that is built as an application outside this repository is: it has Spring Boot's parent and our BOM, and it is no module of this build. `bin/run-quickstart.sh` builds it. The quickstart shows its files in full and the testing page its tests, so a change to one goes onto the page as well.
@@ -66,6 +66,7 @@ newer Java than 21, whatever JDK it runs on.
 
 - `*Test` is a unit test (Surefire), `*IT` a test against a running engine (Failsafe). Both fail the build.
 - A test method returns nothing. JUnit leaves out one that returns a value, as an expression body easily does, and the build fails on it.
+- CI makes the image of the engine with the action `.github/actions/engine-image`, for `Checks` and for `Release`.
 - After the build CI runs `bin/run-example.sh`, on the jar of that build: compose file, application, the requests of `simple-process-demo.http`, and the question whether the instances have ended. It takes a minute and a half, and `EXAMPLE_PORT`, `ZENBPM_REST_PORT` and
   `ZENBPM_GRPC_PORT` give it other ports.
 - Then CI runs `bin/run-quickstart.sh`, which takes less than a minute. This build and the examples have the versions of the root POM; an application has those of its Spring Boot, which are older for JUnit, Kotlin and Awaitility. Only the
@@ -114,7 +115,9 @@ newer Java than 21, whatever JDK it runs on.
 - Kotlin goes to `src/main/kotlin` and `src/test/kotlin`, Java to `src/main/java` and `src/test/java`. Both are compiled for Java 21.
 - What is published stands on its own: the flatten plugin takes the parent, the tests and the build out of each POM and writes the versions in. Look at `target/.flattened-pom.xml` after a change to a POM. A module that is not
   published sets `maven.deploy.skip`, and one that is goes into `bin/published-artifacts.sh`.
-- The version of all modules is `revision` in the root POM.
+- The version of all modules is `revision` in the root POM. It is always a snapshot, and a release gets its version from the tag (decision 52).
+- A script a release needs goes into the paths of `.github/workflows/release.yml`; `ReleaseWorkflowTest` asks for it. No other job may be named `build`: the ruleset of `main` requires the check of that name.
+- Do not run Maven's `deploy` yourself. `bin/stage-artifacts.sh` puts what it would upload into a folder, with the javadoc jars (`-Djavadoc`).
 - Versions are managed in the root POM. A module that imports a BOM of its own, as the starter does with Spring Boot's, imports
   the root's BOMs in front of it; Maven would prefer the module's otherwise.
 - The root POM declares no `<dependencies>` and a module no `<resources>`; both have their reason beside them.

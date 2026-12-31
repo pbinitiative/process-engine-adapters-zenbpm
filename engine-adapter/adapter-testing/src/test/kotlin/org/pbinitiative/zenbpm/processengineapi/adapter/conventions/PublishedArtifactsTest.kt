@@ -87,6 +87,7 @@ internal class PublishedArtifactsTest {
       "bom|<api>1.8</api>|<api>1.7</api>|bom: does not manage process-engine-api in the version 1.8",
       "bom|testing-jgiven<|testing-other<|bom: does not manage process-engine-api-testing-jgiven",
       "bom|<dependencies>|<dependencies><dependency><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>6.1.3</version></dependency>|bom: manages junit-bom, which is the application's to choose",
+      "bom|<packaging>pom<|<packaging>jar<|bom: is no <packaging>pom</packaging>, so it would have to come with a jar",
       "bom|<version>1</version>|<version>1</version><scope>import</scope>|bom: names process-engine-api-testing-jgiven with the scope import",
       "bom|<version>1</version>|<version>1-SNAPSHOT</version>|bom: is a release and names the snapshot process-engine-api-testing-jgiven 1-SNAPSHOT",
     ],
@@ -112,12 +113,13 @@ internal class PublishedArtifactsTest {
     LIBRARIES.forEach { module ->
       file(module, version, ".jar").createParentDirectories().writeText("")
       file(module, version, "-sources.jar").writeText("")
+      file(module, version, "-javadoc.jar").writeText("")
       file(module, version, ".pom").writeText(pom(module, version, dependenciesOf(module, version)))
     }
     val managed = LIBRARIES.joinToString("") { ours(it, "\${project.version}") } + api("process-engine-api", "\${api}") +
       "<dependency><groupId>dev.bpm-crafters.process-engine-api-testing</groupId><artifactId>process-engine-api-testing-jgiven</artifactId><version>1</version></dependency>"
     file("bom", version, ".pom").createParentDirectories()
-      .writeText(pom("bom", version, "<properties><api>1.8</api></properties><dependencyManagement><dependencies>$managed</dependencies></dependencyManagement>"))
+      .writeText(pom("bom", version, "<packaging>pom</packaging><properties><api>1.8</api></properties><dependencyManagement><dependencies>$managed</dependencies></dependencyManagement>"))
     // Maven adds these to every upload.
     file("bom", version, ".pom").let { it.copyTo(it.resolveSibling("${it.fileName}.sha1")) }
     file("bom", version, ".pom").resolveSibling("maven-metadata.xml").writeText("")

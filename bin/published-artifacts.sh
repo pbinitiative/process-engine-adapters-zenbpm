@@ -21,6 +21,7 @@ version="$1"
     artifact="process-engine-adapter-zenbpm-$module"
     echo "$artifact/$artifact-$version.jar"
     echo "$artifact/$artifact-$version-sources.jar"
+    echo "$artifact/$artifact-$version-javadoc.jar"
     echo "$artifact/$artifact-$version.pom"
   done
   echo "process-engine-adapter-zenbpm-bom/process-engine-adapter-zenbpm-bom-$version.pom"
