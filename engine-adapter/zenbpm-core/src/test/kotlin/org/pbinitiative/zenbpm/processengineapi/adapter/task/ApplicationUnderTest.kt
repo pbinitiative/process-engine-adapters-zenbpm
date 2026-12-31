@@ -105,3 +105,6 @@ internal val TaskInformation.reason get() = meta[TaskInformation.REASON]
 internal fun eventually(condition: () -> Boolean) {
   await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(20)).until { condition() }
 }
+
+/** A value the engine takes and Jackson does not read. */
+internal val TOO_DEEP = "{\"a\":".repeat(1_100) + "1" + "}".repeat(1_100)

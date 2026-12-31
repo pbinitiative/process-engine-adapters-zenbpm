@@ -38,6 +38,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.C
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.job
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.jobRef
 import org.pbinitiative.zenbpm.processengineapi.adapter.task.DeliveryUnderTest.Companion.unavailable
+import org.pbinitiative.zenbpm.processengineapi.adapter.task.ListedTasks.Companion.refused
 import org.pbinitiative.zenbpm.processengineapi.adapter.within
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
@@ -705,5 +706,70 @@ internal class ZenBpmServiceTaskCompletionApiImplTest {
     underTest.push(job(3))
     assertThat(tasks.await().taskId).isEqualTo("3")
     assertThat(tasks.ended).isEmpty()
+  }
+
+  // Two commands for one task
+
+  @ParameterizedTest
+  @CsvSource("true, false", "false, false", "true, true", "false, true")
+  fun `a command that comes too late leaves the end to the one that made it`(isError: Boolean, cameAgain: Boolean) {
+    val (begun, lateBegun, late) = List(3) { CountDownLatch(1) }
+    whenever(client.failJob(any(), any())).doAnswer { begun.countDown(); answer.await() }
+    whenever(client.completeJob(any(), any())).doAnswer { lateBegun.countDown(); late.await(); throw gone(409) }
+    whenever(client.job(1)).doReturn(jobRef(1, JobState.FAILED))
+    val tasks = delivered()
+
+    val first = if (isError) api.completeTaskByError(CompleteTaskByErrorCmd("1", "code", null)) else api.failTask(FailTaskCmd("1", "no", null))
+    begun.await()
+    val second = api.completeTask(CompleteTaskCmd("1"))
+    lateBegun.await()
+    if (cameAgain) underTest.push(job(1, attempt = 2, token = 2))
+    late.countDown()
+    assertThat(second.failure()).isInstanceOf(ZenBpmException.Gone::class.java)
+    assertThat(tasks.ended).isEmpty()
+    answer.countDown()
+    first.within()
+
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.COMPLETE)
+  }
+
+  @Test
+  fun `when all commands come too late, the last one tells the end`() {
+    val gates = List(2) { CountDownLatch(1) }
+    val asked = AtomicInteger()
+    whenever(client.completeJob(any(), any())).doAnswer { gates[asked.getAndIncrement()].await(); throw gone(409) }
+    val tasks = delivered()
+
+    val futures = List(2) { api.completeTask(CompleteTaskCmd("1")).also { _ -> eventually { asked.get() == it + 1 } } }
+    gates[0].countDown()
+    futures[0].failure()
+    assertThat(tasks.ended).isEmpty()
+    gates[1].countDown()
+    futures[1].failure()
+
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.DELETE)
+  }
+
+  // A completion whose work outlasts its delivery
+
+  @ParameterizedTest
+  @CsvSource("false", "true")
+  fun `a completion whose work outlasts the delivery ends the one that is open by then`(laterStepFails: Boolean) {
+    if (laterStepFails) {
+      whenever(client.completeJob(any(), any())).doThrow(refused(path = "/v1/jobs/1/complete"))
+      whenever(client.job(1)).doReturn(jobRef(1, JobState.COMPLETED))
+    }
+    val tasks = delivered()
+
+    val future = api.completeTask(CompleteTaskCmd("1", PayloadSupplier {
+      underTest.push(job(1, attempt = 2, token = 2))
+      tasks.await(2)
+      emptyMap()
+    }))
+
+    if (laterStepFails) assertThat(future.failure()).hasMessageContaining("completed all the same") else future.within()
+    assertThat(tasks.ended.map { it.reason }).containsExactly(TaskInformation.DELETE, TaskInformation.COMPLETE)
+    assertThat(underTest.openDeliveries[1]).isNull()
+    assertThat(underTest.repository.getActiveSubscriptionForTask("1")).isNull()
   }
 }

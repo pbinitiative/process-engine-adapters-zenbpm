@@ -44,7 +44,7 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
   // The payload the handler was given last, see [digestOf]. The payload itself may be large.
   private var shown: List<Byte>? = null
 
-  // The variables the application deleted. The job has a copy of them for as long as it lives.
+  // The variables the application deleted. The job has a copy of them, also when it has ended.
   private val deleted = mutableSetOf<String>()
 
   // Failures in a row, and the look the task is offered at again.
@@ -119,6 +119,10 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     chosen = null
     failures = 0
     offeredAt = 0
+    // They belong to the job as it was. Now that it is active again, the engine has mapped its inputs anew. A late answer to an earlier command cannot follow: no task is revived before that.
+    deleted.clear()
+    changed = false
+    checkAt = null
     true
   }
 
@@ -189,8 +193,6 @@ internal class OpenUserTask(val key: Long, private val repository: SubscriptionR
     seen = null
     if (before != null) return null
     owed = null
-    // They belong to the job as it was. If it becomes active again, the engine maps its inputs anew.
-    deleted.clear()
     val registered = repository.deactivateSubscriptionForTask(taskId)
     // Without a delivery of the adapter's own, that of the application may have registered the task.
     val task = delivered ?: registered?.let { DeliveredTask(it, TaskInformation(taskId, emptyMap())) } ?: return null

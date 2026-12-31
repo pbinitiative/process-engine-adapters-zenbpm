@@ -38,7 +38,7 @@ import java.time.Instant
 
 /**
  * The JSON of the engine's REST API. Its mapper is the client's own, and nobody can configure it, see decision 44 in the
- * repository's DECISIONS.md. Every `Map<String, Any?>` in an answer holds variables, and goes through [variables].
+ * repository's DECISIONS.md. Every `Map<String, Any?>` in an answer holds variables, and goes through [variables] when it is asked for, see [LateVariables].
  *
  * A field the adapter does not know is ignored, because the engine adds some between releases. A field the contract promises and
  * the answer lacks is an [UnreadableAnswer], and never becomes `0` or `null`: a key of `0` would be used in the next call.
@@ -125,7 +125,7 @@ internal class RawJsonDeserializer : JsonDeserializer<RawJson>() {
 
 private class VariablesDeserializer(private val variables: VariablesConverter) : JsonDeserializer<Map<String, Any?>>() {
 
-  override fun deserialize(parser: JsonParser, context: DeserializationContext) = variables.fromJson(parser.currentStructure())
+  override fun deserialize(parser: JsonParser, context: DeserializationContext) = LateVariables(parser.currentStructure(), variables)
 }
 
 private object InstantDeserializer : JsonDeserializer<Instant>() {

@@ -17,6 +17,7 @@ import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessInstan
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.ProcessType
 import org.pbinitiative.zenbpm.processengineapi.adapter.client.api.everyPage
 import org.pbinitiative.zenbpm.processengineapi.adapter.command.EngineCalls
+import javax.xml.stream.XMLStreamException
 
 /**
  * Reads what a test asks of an instance. The engine keeps a sub-process and the body of a multi-instance element as rows of their own, and says nothing of what is in them at the row
@@ -45,6 +46,22 @@ internal class InstanceReader(private val calls: EngineCalls, private val histor
 
   /** The sub-processes a row entered itself, each under the key a token has that waits there. An event sub-process is none of them. */
   fun subProcessesEnteredBy(row: ProcessInstanceRef): Map<Long, HistoryEntry> = enteredBy(row).filter { it.elementType == "SUB_PROCESS" }.associateBy { it.key }
+
+  /** The first element a row entered, or `null` when it has not entered any. */
+  fun firstEnteredBy(row: ProcessInstanceRef): HistoryEntry? = enteredBy(row).filterNot { it.isSequenceFlow }.minWithOrNull(IN_ORDER)
+
+  /** The sub-processes of the model a row runs. */
+  fun modelOf(row: ProcessInstanceRef): SubProcessesOfModel {
+    val bpmn = checkNotNull(calls.once { processDefinition(row.processDefinitionKey) }?.bpmnData) { "The engine does not tell the model of the process instance ${row.key}." }
+    return try {
+      SubProcessesOfModel(bpmn)
+    } catch (e: XMLStreamException) {
+      throw IllegalStateException("The model of the process instance ${row.key} cannot be read.", e)
+    }
+  }
+
+  /** Whether an incident of the row itself is still open. */
+  fun hasOpenIncident(row: ProcessInstanceRef): Boolean = incidentsOf(listOf(row)).any { it.resolvedAt == null }
 
   private fun enteredBy(row: ProcessInstanceRef): List<HistoryEntry> = everyPage { calls.once { history(row.key, it, historyPageSize) } }.toList()
 

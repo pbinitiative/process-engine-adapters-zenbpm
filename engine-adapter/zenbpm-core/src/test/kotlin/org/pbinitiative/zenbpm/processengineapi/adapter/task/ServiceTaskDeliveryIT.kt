@@ -207,6 +207,21 @@ internal class ServiceTaskDeliveryIT {
     }
   }
 
+  /** The variables of the instance are those of the job here. Reading them too early would hand the job back forever. */
+  @Test
+  fun `a job with a variable that cannot be read becomes an incident, and its handler is not called`() = application {
+    val process = deployed(TestModel.bpmn("service-task"))
+    val tasks = Tasks()
+    subscribe(process.id, tasks)
+
+    val answer = engine.requests.post("/v1/process-instances", """{"bpmnProcessId": "${process.id}", "variables": {"deep": ${TOO_DEEP}}}""")
+    assertThat(answer.statusCode()).isEqualTo(201)
+
+    eventually { jobs(process.id).single().state == JobState.FAILED }
+    assertThat(jobs(process.id).single().lastFailureMessage).contains("The variables are no JSON object that can be read")
+    assertThat(tasks.all).isEmpty()
+  }
+
   private fun application(configuration: ServiceTaskDeliveryConfiguration = ServiceTaskDeliveryConfiguration(), test: ApplicationUnderTest.() -> Unit) =
     ApplicationUnderTest(engine, configuration).use { it.start().test() }
 

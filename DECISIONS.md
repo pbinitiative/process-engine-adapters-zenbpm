@@ -310,12 +310,13 @@ application that mapper is usually one of Jackson 3, while Quarkus has Jackson 2
 - `EngineJson` writes the requests and reads the answers with a mapper of the client's own, on Jackson 2. Quarkus uses that one,
   Spring Boot 4 manages it beside its own Jackson 3, and the Camunda 8 adapter and the VanillaBP adapter use it.
 - `VariablesConverter` turns a map into JSON, JSON into a map, and one JSON value into a type that is asked for, which is what the result of a decision needs (decision 29). It is all an application's mapper has to do with. An
-  application's own converter has to write all three: a default that goes through the map would lose digits. A failure quotes no data, neither in its text nor in a cause. The client
+  application's own converter has to write all three: a default that goes through the map would lose digits. A value that cannot be read is not quoted, neither in the text of the failure nor in a cause. One that cannot be written fails with
+  what Jackson says as the cause, since nobody would find the getter that failed without it. The client
   brings `JacksonVariablesConverter` for Jackson 2; one for Jackson 3 is a class of a few lines. A variable that is `null` is sent
   whatever the mapper is told, because the engine tells it from a variable that is missing. `JacksonVariablesConverterTest` holds that.
 
 The answers are read through annotated constructors and without `jackson-module-kotlin`, which would bring `kotlin-reflect` into every
-application. A field the contract promises and an answer lacks makes the answer unreadable, and so does an empty place in a list, and an enum value the adapter does not
+application. Variables are turned into a map when somebody asks for them, so one the converter cannot read keeps neither the rest of its row nor the other rows of the page away. A field the contract promises and an answer lacks makes the answer unreadable, and so does an empty place in a list, and an enum value the adapter does not
 know becomes `UNKNOWN`, so that one row does not take its page with it (`EngineJsonTest`). The starter does bring `kotlin-reflect`, because Spring needs it to
 use the default values of a Kotlin class, and nothing else in a Java application has it. The client and the core stay without.
 
@@ -401,7 +402,7 @@ on the thread of the command the exception ended in a future nobody looked at: t
 - The supplier is asked once, also when the call to the engine is repeated.
 - It runs before the command begins for the task. Behind that, one that throws would leave a command that never ends, and a handler's own failure would wait for it.
 - **The command belongs to the delivery that was open when the call was made** (decision 40), however long the supplier works. When the job was delivered anew meanwhile, an error is sent in the name of the old delivery, and the engine refuses it. Otherwise it would end the next attempt with what came of the last
-  one. A completion names no delivery, and the engine takes it from anybody (decision 40).
+  one. A completion names no delivery, and the engine takes it from anybody (decision 40). So it also ends the delivery that is open by then, which is told `complete`.
 - The map it returns is copied, so a caller may change its own afterwards. The values in it are not copied.
 - **What happens later still fails the future only,** a value that cannot be written as JSON and a refusal of the engine included. A handler that does not look at the future does not learn of them.
 - The other commands ask on the thread of the command, as 41 says. In the Camunda 8 adapter a start and a correlation do so too.
@@ -1020,7 +1021,7 @@ The termination handler of the application runs on a thread of its own when the 
 it does not fail its task at once: the task fails when the command did not end it. No thread waits for that. The lock keeper goes on extending the lock, since the repetitions of the command end with
 it, and ends nothing meanwhile: a job it finds completed, or a lock that was given back, is then the work of that command.
 The same holds when the failure of the handler was sent first, and when the next delivery arrives: the end is told with `complete` as soon as a command was accepted, and with `delete` when the
-last one was refused. So the future of a command waits for the termination handler in these cases too.
+last one was refused. A refused command does not know what ended the task, so it leaves that to the others that are still under way. So the future of a command waits for the termination handler in these cases too.
 
 **A lock that is lost** is an extension answered `409`, and it has two causes that look the same. Either somebody else has the job, or the stream broke: then the engine gave up every lock at once, and
 the job comes again when the stream is back, after a second at best and thirty or more at worst. The plan ended the task at the first `409`. That would end it just before the repeat arrives, and the handler would be
@@ -1089,7 +1090,8 @@ else fits; what it says of itself is remembered.
 
 **A page the engine refuses with `500` is read again in smaller ones.** The jobs of a page may have more variables together than the engine can answer with (gap 21), and would have at every look: no task behind that page would ever be
 delivered, and no end told. The status does not say that this is the reason, and no code reads the text (decision 7). So the adapter asks for 50 jobs, 25, 5 and single ones. A job that is refused even alone is passed over, with one warning that names its type and position, and the look
-counts as complete, because whether a missing task has ended is asked of its own job. When five neighbours are all refused alone, size is not taken for the reason, and the look has failed as with any other failure.
+counts as complete, because whether a missing task has ended is asked of its own job. When five neighbours are all refused alone, the reason may be another one. Then a page far behind the last job is asked for: it is empty and
+cannot be too large. When the engine answers it, the look goes on behind the five, and otherwise it has failed as with any other failure.
 
 **The look repeats nothing else within itself:** the next one is the repetition. An outage is one warning and not one per look. The tasks of the pages that were read before a failure are delivered.
 
@@ -1179,7 +1181,7 @@ For a task of a multi-instance element the order is reversed: the job's input va
 assignee changed as well. What the command supplies is asked for once, and an empty payload or list sends nothing.
 
 - *A name that does not exist* is answered `404`, and that is what was asked for. So a command with several names does not stop halfway.
-- *A deleted variable* would come back from the job's copy. The application instance that deleted it hides the copy until the task ends. If the task comes again (decision 17), it has new inputs, and none is hidden. Another instance still shows the old value. The row is never hidden: when anybody sets the variable again, it is there.
+- *A deleted variable* would come back from the job's copy. The application instance that deleted it hides the copy, in a process test also after the task has ended (decision 49). If the task comes again (decision 17), it has new inputs, and none is hidden. Another instance still shows the old value. The row is never hidden: when anybody sets the variable again, it is there.
 - *What belongs to one iteration* of a multi-instance element, its item and its mapped inputs, cannot be changed: a `PATCH` changes the row of all iterations, and neither what this task shows nor what it is completed with. So a command that names one of them is refused, with `UnsupportedOperationException` in the
   future, before anything is sent. The other variables of the row can be changed. When the row cannot be read for two seconds, nobody can tell, and the command fails without a change.
 - *Other tasks that show the same row*, parallel ones or other iterations, have the new value when they are read or delivered next, and are not told of it: the `update` goes to the task the command named.
@@ -1241,7 +1243,13 @@ within two seconds. It is compared as JSON with one kind of number, which rounds
 
 **What an operation set off is there when its future is done.** `ProcessTestRuntimeApis` asks for that, and the engine answers earlier (gap 38). So the futures of a start, a completion, an error, a failure and a message wait until the instance has come to rest: none of its tokens runs, nor one of the rows below it, and a second look finds the same. The end of a sub-process is
 an exception: the engine stores it first and only then moves the instance around it, and no token runs in between. That takes as long as its writes do, so no pause between two looks is long enough. It is told from what is stored: a token still waits at a sub-process that has completed. The engine does not say which child a token belongs to, so
-the children are given to the entries of the history in the order of both, each to one. A task leads to the outermost instance
+the model tells the element of each child, by the first element it entered, and the children of one element are given to its entries in the history in the order of both, each to one. No token waits for an event sub-process. Behind one the variables are waited for that its output mappings name. When the
+instance had a variable of such a name before, nothing shows whether it has the new value yet, and a test may read the old one.
+
+Some states look as if something followed, and nothing does: a token of an instance that has failed stays running until the incident is resolved, and a few ends of a sub-process are never followed by anything. So when no row has changed for two seconds, such a state is taken for one that lasts, with one
+warning, and is not waited for again in this test. Under heavy load the engine took up to 1.3 seconds. A token that runs in an instance without a failure is waited for in full.
+
+A task leads to the outermost instance
 around it. The API does not tell whom a message reached, so there all instances of the test are waited for, and before the timers are moved as well. After `zenbpm.timeout` the wait is given up with a warning. It fails nothing, because the operation was carried out, and an instance that goes in circles never rests.
 
 **A query asks once.** The contract has it never wait, so it is not repeated either while the engine cannot be reached. An assertion is.

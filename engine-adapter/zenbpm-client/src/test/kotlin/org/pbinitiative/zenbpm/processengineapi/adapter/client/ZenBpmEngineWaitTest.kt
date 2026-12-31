@@ -219,4 +219,31 @@ internal class ZenBpmEngineWaitTest {
   private companion object {
     const val COMMIT = "a1c174fe0ba20c19ae63fa77334af8fe79d8f7a2"
   }
+
+  @Test
+  fun `a wait that is given up while the engine says which one it is ends as given up, and says nothing of an engine that is ready`() {
+    listOf(200, 500).forEach { answer ->
+      val asked = CountDownLatch(1)
+      val go = CountDownLatch(1)
+      LocalEngine {
+        if (it.requestURI.path == "/system/status") {
+          asked.countDown()
+          go.await(20, TimeUnit.SECONDS)
+          answering(answer, status(COMMIT))(it)
+        } else {
+          answering(200, "{}")(it)
+        }
+      }.use { engine ->
+        engine.wait { wait ->
+          val outcome = CompletableFuture<Throwable?>()
+          thread { outcome.complete(runCatching { wait.awaitReady(Duration.ZERO) }.exceptionOrNull()) }
+          assertThat(asked.await(20, TimeUnit.SECONDS)).isTrue()
+          wait.cancel()
+          go.countDown()
+
+          assertThat(outcome.get(20, TimeUnit.SECONDS)).describedAs("status $answer").isInstanceOf(ZenBpmNotReadyException::class.java).hasMessageContaining("the application ends")
+        }
+      }
+    }
+  }
 }

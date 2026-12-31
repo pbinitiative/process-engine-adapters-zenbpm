@@ -192,8 +192,42 @@ internal class PullUserTaskDeliveryTest {
 
     val log = logged { application.look() }
 
-    assertThat(engine.requests).containsExactlyElementsOf(listOf("list 1", "list 1 of 50", "list 1 of 25", "list 1 of 5") + (1..5).map { "list $it of 1" })
+    assertThat(engine.requests).containsExactlyElementsOf(listOf("list 1", "list 1 of 50", "list 1 of 25", "list 1 of 5") + (1..5).map { "list $it of 1" } + "list 1000000000 of 1")
     assertThat(log).contains("ZENBPM-140").doesNotContain("ZENBPM-151")
+  }
+
+  @Test
+  fun `five neighbours that are all too large keep no other task away, and no end`() {
+    engine.pages = listOf((1L..12L).map { userTask(it) })
+    val tasks = Tasks().also { application.subscribe(it) }
+    application.look()
+    assertThat(tasks.all).hasSize(12)
+    engine.pages = listOf((1L..11L).map { userTask(it) } + userTask(13))
+    engine.job = { key -> userTask(key, state = if (key == 12L) JobState.COMPLETED else JobState.ACTIVE) }
+    engine.refuses = { jobs -> jobs.any { it.key <= 10 } }
+    engine.requests.clear()
+
+    val log = logged { application.look() }
+
+    assertThat(tasks.all.map { it.taskId }.drop(12)).containsExactly("13")
+    assertThat(tasks.ended.map { it.taskId }).containsExactly("12")
+    assertThat(log).contains("ZENBPM-151", "'user-task-type' 10").doesNotContain("ZENBPM-140")
+    // That it is the size is asked once in a look.
+    assertThat(engine.requests.filter { it == "list 1000000000 of 1" }).hasSize(1)
+  }
+
+  @Test
+  fun `a task whose variables cannot be read waits for a later look, and the others are delivered`() {
+    val unreadable = object : AbstractMap<String, Any?>() {
+      override val entries: Set<Map.Entry<String, Any?>> get() = throw IllegalArgumentException("The variables cannot be read.")
+    }
+    engine.pages = listOf(listOf(userTask(1), userTask(2, variables = unreadable), userTask(3)))
+    val tasks = Tasks().also { application.subscribe(it) }
+
+    val log = logged { application.look() }
+
+    assertThat(tasks.all.map { it.taskId }).containsExactly("1", "3")
+    assertThat(log).contains("ZENBPM-137", "The user task 2 ", "The variables cannot be read.")
   }
 
   // One look at a time

@@ -7,6 +7,7 @@ package org.pbinitiative.zenbpm.processengineapi.adapter.client
 import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.core.StreamReadConstraints
+import com.fasterxml.jackson.core.StreamWriteConstraints
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -15,10 +16,10 @@ import java.io.StringWriter
 
 /**
  * Variables through Jackson 2. Without a mapper of the application's own, numbers come back as Jackson reads them: an `Int` where
- * it fits, else a `Long` or a `BigInteger`, and a `Double` for a fraction. Such a mapper also reads a text of any length; one of the
+ * it fits, else a `Long` or a `BigInteger`, and a `Double` for a fraction. Such a mapper also reads a text and a name of any length; one of the
  * application's own stops at the limit it has, which in Jackson is 20 million characters.
  */
-class JacksonVariablesConverter(private val mapper: ObjectMapper = JsonMapper.builder(jsonOfAnySize()).build()) : VariablesConverter {
+class JacksonVariablesConverter(private val mapper: ObjectMapper = JsonMapper.builder(jsonForVariables()).build()) : VariablesConverter {
 
   // A root name would wrap every value, and is meant for documents of the application.
   private val writer = mapper.writer().without(SerializationFeature.WRAP_ROOT_VALUE)
@@ -62,7 +63,15 @@ class JacksonVariablesConverter(private val mapper: ObjectMapper = JsonMapper.bu
   private fun cannotBeRead(type: Class<*>, reason: Exception) = IllegalArgumentException("It cannot be read as ${type.name} (${reason.javaClass.simpleName}).")
 }
 
-/** Nothing bounds what an instance holds and a job carries, so no limit of Jackson's may make one unreadable. */
+/** For an answer as a whole, in which variables are passed on as they are. Nothing bounds what an instance holds and a job carries, so no limit of Jackson's may make one unreadable. */
 internal fun jsonOfAnySize(): JsonFactory = JsonFactory.builder()
-  .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Int.MAX_VALUE).build())
+  .streamReadConstraints(
+    StreamReadConstraints.builder().maxStringLength(Int.MAX_VALUE).maxNameLength(Int.MAX_VALUE).maxNumberLength(Int.MAX_VALUE).maxNestingDepth(Int.MAX_VALUE).build()
+  )
+  .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(Int.MAX_VALUE).build())
+  .build()
+
+/** For variables that become objects. How deep they are nested stays bounded: whoever goes through them needs a piece of the stack for each level. */
+private fun jsonForVariables(): JsonFactory = JsonFactory.builder()
+  .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Int.MAX_VALUE).maxNameLength(Int.MAX_VALUE).build())
   .build()

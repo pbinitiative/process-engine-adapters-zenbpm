@@ -25,6 +25,8 @@ import dev.bpmcrafters.processengineapi.task.ChangeDatesModifyTaskCmd.SetFollowU
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.ClearPayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.DeletePayloadTaskCmd
 import dev.bpmcrafters.processengineapi.task.ChangePayloadModifyTaskCmd.UpdatePayloadTaskCmd
+import dev.bpmcrafters.processengineapi.task.CompleteTaskByErrorCmd
+import dev.bpmcrafters.processengineapi.task.CompleteTaskCmd
 import dev.bpmcrafters.processengineapi.task.CompositeModifyTaskCmd
 import dev.bpmcrafters.processengineapi.task.ModifyTaskCmd
 import org.assertj.core.api.Assertions.assertThat
@@ -629,5 +631,38 @@ internal class ZenBpmUserTaskModificationApiImplTest {
     application.look(2)
 
     assertThat(tasks.all.single().let { it.information.reason to it.payload }).isEqualTo("create" to emptyMap<String, Any?>())
+  }
+
+  @Test
+  fun `a deletion that is answered after the task ended hides nothing of the task that comes again`() {
+    val tasks = deliveredWith(mapOf("mapped" to 1))
+    whenever(client.deleteVariable(1001, "mapped")).doAnswer {
+      row = emptyMap()
+      application.completion.completeTaskByError(CompleteTaskByErrorCmd("1", "nobody-catches-it", null)).within()
+      true
+    }
+
+    delete("mapped").within()
+    engine.pages = listOf(listOf(userTask(1, variables = mapOf("mapped" to 2))))
+    application.ahead = Duration.ofSeconds(2)
+    application.look()
+
+    assertThat(tasks.reasons).containsExactly("create", "create")
+    assertThat(tasks.all.last().payload).isEqualTo(mapOf("mapped" to 2))
+  }
+
+  @Test
+  fun `what was deleted stays deleted when the task has ended, for whoever keeps all tasks`() {
+    val open = OpenUserTasks(ConcurrentSubscriptionRepository(), keepsAll = true)
+    val calls = engine.commands.calls
+    val snapshots = TaskSnapshots(calls, JobEnricher(calls), open)
+    var state = JobState.ACTIVE
+    engine.job = { userTask(it, state = state, variables = mapOf("amount" to 1, "obsolete" to true)) }
+
+    ZenBpmUserTaskModificationApiImpl(engine.commands, open).update(DeletePayloadTaskCmd("1", listOf("obsolete"))).within()
+    ZenBpmUserTaskCompletionApiImpl(engine.commands, open).completeTask(CompleteTaskCmd("1")).within()
+    state = JobState.COMPLETED
+
+    assertThat(snapshots.payloadOf("1")).isEqualTo(mapOf("amount" to 1))
   }
 }
